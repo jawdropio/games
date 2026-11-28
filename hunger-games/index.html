@@ -10,39 +10,47 @@
   #arcade { position:fixed; top:12px; left:12px; z-index:5; color:#fff; background:rgba(0,0,0,.45); padding:6px 10px; border-radius:10px; text-decoration:none; font-weight:700; }
   #titleBtns { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:5; display:none; gap:12px; }
   #titleBtns select { max-width:230px; } #titleBtns a, #titleBtns button, #titleBtns select { color:#fff; background:#5a43c0; border:3px solid #ffe066; padding:10px 18px; border-radius:12px; text-decoration:none; font-weight:800; font-size:20px; cursor:pointer; font-family:inherit; }
+  #exitBtn { position:fixed; top:12px; right:112px; z-index:5; display:none; font-size:16px; font-weight:700; color:#fff; background:rgba(120,20,20,.6); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
   #pauseBtn { position:fixed; top:12px; right:12px; z-index:5; font-size:16px; font-weight:700; color:#fff; background:rgba(0,0,0,.45); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
 </style>
 </head>
 <body>
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
+<button id="exitBtn">🚪 Exit</button>
 <div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
 <script>
+/* HUNGER GAMES - how this file is organized (search for the section names):
+   settings -> state -> sound -> map loading -> terrain (hills) -> setup (training, arena) -> input
+   -> survival actions (eat, wood, fire, hide) -> Peacekeeper powers -> weather and sounds -> combat
+   -> update (player, ghost, bots, animals, survival, pickups) -> 3D drawing (sky, ground, sprites)
+   -> HUD and screens -> main loop. The game runs 60 updates a second and draws as fast as it can. */
 (() => {
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
-  const titleBtns = document.getElementById('titleBtns');
+  const titleBtns = document.getElementById('titleBtns'), exitBtn = document.getElementById('exitBtn');
   // The 3D view is drawn on this hidden canvas, then smoothly stretched to fit the window
   const buf = document.createElement('canvas');
   const b = buf.getContext('2d');
   const tcan = document.createElement('canvas'), tctx = tcan.getContext('2d');
-  let timg = null, T32 = null, snap = null, wallPerp = null, resScale = 1, workEma = 8, workN = 0, EYEABS = 30, CAMGH = 0;
+  let timg = null, T32 = null, snap = null, wallPerp = null, qualityLevel = 2, benchN = 0, benchSum = 0, benchDone = false, EYEABS = 30, CAMGH = 0;
   let vw = 800, vh = 600, dpr = 1;
   let RW = 360, RH = 200, img = null, focal = 200, colCos, colSin, colTan, zbuf;
   const FOV = 1.2, EYE = 30;
   let eye = EYE;
+  const QH = [200, 280, 360, 440];   // picture sizes: Low, Medium, High, Ultra
   const stepT = [];
-  { let tt = 6; while (tt < 3000) { stepT.push(tt); tt += 1.5 + tt * 0.012; } }
+  { let tt = 6; while (tt < 3000) { stepT.push(tt); tt += 1.6 + tt * 0.018; } }
   const NSTEPS = stepT.length;
 
   function resize() {
     dpr = window.devicePixelRatio || 1;
     vw = window.innerWidth; vh = window.innerHeight;
     canvas.width = vw * dpr; canvas.height = vh * dpr;
-    RH = Math.max(200, Math.min(Math.round(420 * resScale), Math.round(vh * 0.8)));
+    RH = Math.max(200, Math.min(QH[qualityLevel], Math.round(vh * 0.8)));
     RW = Math.max(320, Math.min(860, Math.round(RH * vw / vh)));
     buf.width = RW; buf.height = RH;
     img = null; tcan.width = RW; tcan.height = RH; timg = tctx.createImageData(RW, RH); T32 = new Uint32Array(timg.data.buffer); snap = new Float32Array(NSTEPS * RW); wallPerp = new Float32Array(RW);
@@ -65,17 +73,17 @@
   const NAMES = ['Zippy', 'Bonk', 'Waffle', 'Turbo', 'Pickle', 'Blaze', 'Nugget', 'Noodle'];
   const COLORS = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#da77f2', '#f783ac', '#63e6be'];
   const K = { GRASS: 0, FOREST: 1, SNOW: 2, SAND: 3, WATER: 4, LAVA: 5, ROCKY: 6, MOUNT: 7, TALL: 8, RUINS: 9, MINE: 10, BRIDGE: 11, FIELD: 12 };
-  const WALLH = { 7: 170, 8: 340, 9: 420 };
 
   const WEAPONS = {
     sling: { name: 'Slingshot', icon: '🪀', dmg: 12, speed: 9,  cd: 22, life: 70,  count: 1, spread: 0,    col: '#d9d9d9', size: 6 },
     bow:   { name: 'Bow',       icon: '🏹', dmg: 28, speed: 13, cd: 40, life: 90,  count: 1, spread: 0,    col: '#ffd8a8', size: 5 },
     knives:{ name: 'Knives',    icon: '🔪', dmg: 9,  speed: 10, cd: 34, life: 55,  count: 3, spread: 0.26, col: '#e9ecef', size: 6 },
-    boom:  { name: 'Boom Pop',  icon: '💥', dmg: 45, speed: 7,  cd: 70, life: 80,  count: 1, spread: 0,    col: '#ff922b', size: 12, explode: 75 }
+    boom:  { name: 'Boom Pop',  icon: '💥', dmg: 45, speed: 7,  cd: 70, life: 80,  count: 1, spread: 0,    col: '#ff922b', size: 12, explode: 75 },
+    rpg:   { name: 'RPG',       icon: '🚀', dmg: 90, speed: 6.5, cd: 45, life: 140, count: 1, spread: 0,    col: '#aab2a0', size: 12, explode: 130, homing: true }
   };
-  const ORDER = ['sling', 'bow', 'knives', 'boom'];
-  const GRAV = { sling: 0.012, bow: 0.006, knives: 0.01, boom: 0.03 };
+  const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg'];
   const AMMO_PACK = { bow: 10, knives: 12, boom: 4 };
+  const REASON = { lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing! Make a campfire (E then F) or find a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
   const CAUSE = { lava: 'fell into the lava! 🔥', hunger: 'starved 🍖', thirst: 'ran out of water 💧', cold: 'froze ❄️', boar: 'was charged by a boar 🐗', blast: 'was caught in a volcano blast 🌋', fire: 'was caught in a wildfire 🔥', wall: 'was caught by the red wall 🔴' };
 
   // ---------- state ----------
@@ -91,6 +99,7 @@
   let trainScore = 0, trainLeft = 0, trainTried = {}, rating = 0, tributes = [];
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
   let wasNight = false, warned = {}, lastCount = -1, pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gEye = 80, sprintNow = false, woodMsg = 0;
+  let dmgReason = '', dmgReasonT = 0, vigGrad = null, vigW = 0, vigH = 0;
   let pitch = 0, kick = 0, drawT = 0, HOR = 100, lightning = 0, thunderT = 0, pkSel = -1, pkFollow = false, speedIdx = 2, allianceOn = false;
   let waterSpots = [], floods = [], blazes = [];
   let weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: 4800 };
@@ -100,6 +109,12 @@
   try { const s = JSON.parse(localStorage.getItem('hunger-games-best') || 'null'); if (s) best = s; } catch (e) {}
   function saveBest() { try { localStorage.setItem('hunger-games-best', JSON.stringify(best)); } catch (e) {} }
 
+  // The NEWS page remembers which coin codes you used. Using the big coin code there unlocks the RPG here.
+  let rpgUnlocked = false, unlockPoll = 0;
+  function checkUnlock() {
+    try { const done = JSON.parse(localStorage.getItem('dailyjaw-coins-claimed') || '[]'); rpgUnlocked = Array.isArray(done) && done.indexOf(1908337233) >= 0; } catch (e) { rpgUnlocked = false; }
+  }
+  checkUnlock();
   // world and map
   let NT = 40, WORLD = 4000, tkind = null, tcol = null, hasSolid = false, platFlag = null, ZX = 2000, ZY = 2000, mini = null, miniCtx = null;
   let DI = { t: 0.25, e: 1, light: 1, warm: 0, day: 1 };
@@ -130,7 +145,7 @@
     } catch (e) {}
   }
   const sfx = {
-    shoot: k => k === 'boom' ? beep(180, 0.2, 'sawtooth', 0.09, -100) : k === 'bow' ? beep(500, 0.12, 'triangle', 0.08, -250) : beep(700, 0.07, 'square', 0.05, -300),
+    shoot: k => (k === 'boom' || k === 'rpg') ? beep(180, 0.2, 'sawtooth', 0.09, -100) : k === 'bow' ? beep(500, 0.12, 'triangle', 0.08, -250) : beep(700, 0.07, 'square', 0.05, -300),
     hit: () => beep(220, 0.08, 'sawtooth', 0.07, -100),
     boom: () => beep(110, 0.35, 'sawtooth', 0.14, -80),
     pick: () => { beep(600, 0.08, 'sine', 0.09); setTimeout(() => beep(900, 0.1, 'sine', 0.09), 70); },
@@ -336,8 +351,8 @@
   function makeFighter(x, y, isPlayer, name, color, rate) {
     const hp = isPlayer ? 100 : 80 + rate * 4;
     return { x, y, lx: x, ly: y, gz: 0, r: 16, hp, maxhp: hp, angle: 0, isPlayer, name, color, alive: true, rating: rate || 0,
-      cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0 }, cd: 0, flash: 0, kills: 0,
-      hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
+      cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0, rpg: 0 }, cd: 0, flash: 0, kills: 0,
+      hidden: false, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
       tx: x, ty: y, wander: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, px: x, py: y, stuckT: 0, noChase: 0,
       aimJit: Math.max(0.12, 0.5 - (rate || 0) * 0.035) };
   }
@@ -415,12 +430,13 @@
 
   function setupTraining() {
     resetCommon('training');
+    checkUnlock();
     peacekeeper = false; watching = false;
     tkind = null; hasSolid = false; WORLD = 2200; ZX = TC; ZY = TC;
     buildTrainTerrain();
     player = makeFighter(TC, TC + 60, true, 'You', '#ffffff', 0);
     player.angle = -Math.PI / 2;
-    ORDER.forEach(k => { player.ammo[k] = Infinity; });
+    ORDER.forEach(k => { player.ammo[k] = (k === 'rpg' && !rpgUnlocked) ? 0 : Infinity; });
     fighters.push(player);
     genTrainObstacles(7, 480, 150);
     for (let i = 0; i < 12; i++) targets.push(makeTarget(i >= 7));
@@ -443,6 +459,7 @@
   function setupArenaWithMap(opts) {
     opts = opts || {};
     resetCommon('arena');
+    checkUnlock();
     peacekeeper = !!opts.peacekeeper; watching = false;
     camMode = opts.cam || 0; nextEvent = COUNTDOWN + 100 * 60;
     const maps = window.HG_MAPS || [];
@@ -511,6 +528,7 @@
       if (rating >= 5) player.ammo.bow += 8;
       if (rating >= 8) player.ammo.knives += 10;
       if (rating >= 10) { player.ammo.boom += 3; player.maxhp = 120; player.hp = 120; }
+      if (rpgUnlocked) { player.ammo.rpg = 12; addFeed('🚀 Secret RPG unlocked! Press 5. It finds enemies by itself!'); }
     }
     // the Cornucopia is a big golden horn
     obstacles.push({ x: corn.x, y: corn.y, r: 55, cr: 55, kind: 'corn', S: 170, ww: 190 });
@@ -626,7 +644,8 @@
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     if (k === 'p') { if (state === 'play') { togglePause(); if (!paused) lockMouse(); } return; }
-    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); return; }
+    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating') quitToTitle(); return; }
+    if (k === 'x' && (state === 'over' || (state === 'play' && paused))) { quitToTitle(); return; }
     if (state !== 'play') {
       if (k === 'enter' || k === ' ') advance();
       if (k === 't' && state === 'over') startTraining();
@@ -635,6 +654,7 @@
     }
     keys[k] = true;
     if (paused) return;
+    if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { camMode = ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3; addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
     if (peacekeeper) {
       if (k >= '1' && k <= '9') pkPower(+k);
@@ -645,11 +665,11 @@
       return;
     }
     if (!player.alive) { if (k === 'tab') pkCycle(); if (k === 'w' || k === 'a' || k === 's' || k === 'd') pkFollow = false; return; }
-    if (k >= '1' && k <= '4') selectWeapon(ORDER[+k - 1]);
+    if (k >= '1' && k <= '5') selectWeapon(ORDER[+k - 1]);
     if (k === 'q') cycleWeapon(1);
-    if (k === 'r') startReload();
     if (k === 'e' && mode === 'arena') { if (!eatNearby()) gatherWood(); }
     if (k === 'f' && mode === 'arena') buildFire();
+    if (k === 'h' && mode === 'arena') toggleHide();
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; if (state === 'play' && !paused) togglePause(); });
@@ -663,7 +683,7 @@
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
     if (document.pointerLockElement === canvas || mouse.down) {
       player.angle += (e.movementX || 0) * 0.0025;
-      pitch = Math.max(-0.3, Math.min(0.3, pitch - (e.movementY || 0) * 0.0016));
+      if (ghostMode()) pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
     }
   });
 
@@ -708,6 +728,15 @@
     if (paused) unlockMouse();
   }
   document.getElementById('pauseBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePause(); if (!paused) lockMouse(); });
+  // leave the game and go back to the title screen
+  function quitToTitle() {
+    state = 'title'; paused = false; peacekeeper = false; watching = false;
+    for (const k in keys) keys[k] = false;
+    mouse.down = false; touch.moveId = null; touch.lookId = null; touch.fireId = null;
+    document.getElementById('pauseBtn').textContent = '⏸ Pause';
+    unlockMouse();
+  }
+  exitBtn.addEventListener('click', e => { e.currentTarget.blur(); quitToTitle(); });
   document.getElementById('pkBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ peacekeeper: true }); });
   document.getElementById('camBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ cam: 1 }); });
   {
@@ -717,10 +746,13 @@
     sel.addEventListener('change', () => { mapChoice = parseInt(sel.value, 10); sel.blur(); });
   }
 
-  function selectWeapon(k) { if (player.ammo[k] > 0) player.cur = k; }
+  function selectWeapon(k) { if (player.ammo[k] > 0 && (k !== 'rpg' || rpgUnlocked)) player.cur = k; }
   function cycleWeapon(d) {
     let i = ORDER.indexOf(player.cur);
-    for (let n = 0; n < 4; n++) { i = (i + d + 4) % 4; if (player.ammo[ORDER[i]] > 0) { player.cur = ORDER[i]; return; } }
+    for (let n = 0; n < ORDER.length; n++) {
+      i = (i + d + ORDER.length) % ORDER.length;
+      if (player.ammo[ORDER[i]] > 0 && (ORDER[i] !== 'rpg' || rpgUnlocked)) { player.cur = ORDER[i]; return; }
+    }
   }
 
   // ---------- survival actions ----------
@@ -741,6 +773,19 @@
     else { drops.splice(drops.indexOf(fd.ref), 1); p.hunger = Math.min(100, p.hunger + 38); p.hp = Math.min(p.maxhp, p.hp + 10); }
     sfx.eat(); addFeed('😋 Yum! ' + fd.icon);
     return true;
+  }
+  function nearHideSpot() {
+    let best = null, bd = 80;
+    for (const bu of bushes) { const d = dist(player, bu); if (d < bd) { bd = d; best = bu; } }
+    for (const sc of scenery) if (sc.t === 'shrub' && sc.S >= 30) { const d = Math.hypot(sc.x - player.x, sc.y - player.y); if (d < bd) { bd = d; best = sc; } }
+    return best;
+  }
+  function toggleHide() {
+    if (player.hidden) { player.hidden = false; addFeed('You came out of the bush.'); return; }
+    const sp = nearHideSpot();
+    if (!sp) { addFeed('Walk up to a bush 🌿 and press H to hide.'); return; }
+    player.hidden = true; player.x = sp.x; player.y = sp.y; player.noiseT = 0;
+    addFeed('🌿 Hiding! Bots can hardly see you. Move or press H to come out.');
   }
   function gatherWood() {
     let bt = null, bd = 120;
@@ -870,9 +915,11 @@
       } else if (weather.shown === 'fog') { ctx.fillStyle = 'rgba(215,220,225,' + (0.22 * wi) + ')'; ctx.fillRect(0, 0, vw, vh); }
     }
     if (lightning > 0) { ctx.fillStyle = 'rgba(255,255,255,' + (lightning / 12 * 0.6) + ')'; ctx.fillRect(0, 0, vw, vh); }
-    const g = ctx.createRadialGradient(vw / 2, vh / 2, vh * 0.4, vw / 2, vh / 2, vh);
-    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.4)');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
+    if (!vigGrad || vigW !== vw || vigH !== vh) {
+      vigGrad = ctx.createRadialGradient(vw / 2, vh / 2, vh * 0.4, vw / 2, vh / 2, vh);
+      vigGrad.addColorStop(0, 'rgba(0,0,0,0)'); vigGrad.addColorStop(1, 'rgba(0,0,0,.4)'); vigW = vw; vigH = vh;
+    }
+    ctx.fillStyle = vigGrad; ctx.fillRect(0, 0, vw, vh);
   }
 
   // ----- real-life sounds: footsteps, rain, thunder -----
@@ -924,36 +971,50 @@
 
   // ---------- combat ----------
   function spark(x, y, col, n, spd, life, size) {
+    if (parts.length > 400) return;
     for (let i = 0; i < n; i++) parts.push({ x, y, z: rand(10, 36), vx: rand(-spd, spd), vy: rand(-spd, spd), vz: rand(-0.5, 2.5), life, max: life, col, size: size || 6 });
   }
 
-  function startReload() {
-    if (player.cur === 'sling' && player.mag < 6 && player.reload <= 0) { player.reload = 60; addFeed('♻ Reloading the slingshot...'); }
-  }
-
-  function fire(f, mul, jit, aimD, charge) {
+  function fire(f, mul, jit) {
     if (f.cd > 0 || !f.alive || tick < COUNTDOWN && mode === 'arena') return;
-    if (f.cur === 'sling' && f.reload > 0) return;
-    const w = WEAPONS[f.cur];
-    charge = charge === undefined ? 1 : charge;
-    const spd = w.speed * (f.cur === 'bow' ? 0.55 + 0.45 * charge : 1);
-    const dmgMul = f.cur === 'bow' ? 0.4 + 0.6 * charge : 1;
-    const baseZ = f.crouch ? 18 : 26;
-    // arrows and stones fall as they fly. Aim up (mouse up) to shoot farther!
-    const vz = f.isPlayer ? ((pitch + kick) * RH / focal) * spd : GRAV[f.cur] * 0.5 * ((aimD || 300) / spd);
+    const w = WEAPONS[f.cur], hz = f.crouch ? 18 : 26, g0 = surfH(f.x, f.y);
     for (let i = 0; i < w.count; i++) {
       const a = f.angle + (w.count > 1 ? (i - (w.count - 1) / 2) * w.spread : 0) + (Math.random() - 0.5) * jit;
-      bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), z: (f.gz || 0) + baseZ, vz,
-        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, dmg: w.dmg * mul * dmgMul, owner: f, life: w.life, key: f.cur });
+      bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), hz, z: g0 + hz, lastG: g0, ang: a, tgt: null,
+        vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, dmg: w.dmg * mul, owner: f, life: w.life, key: f.cur });
     }
     f.cd = w.cd * (f.isPlayer ? 1 : 1.8);
-    if (f.cur === 'sling') { f.mag--; if (f.mag <= 0) { f.reload = 80; if (f.isPlayer) addFeed('♻ Reloading...'); } }
     if (f.ammo[f.cur] !== Infinity) {
       f.ammo[f.cur]--;
       if (f.ammo[f.cur] <= 0) f.cur = 'sling';
     }
-    if (f.isPlayer) { f.noiseT = 120; kick = Math.min(0.12, kick + (w.explode ? 0.05 : f.cur === 'bow' ? 0.02 : 0.012)); }
+    if (f.isPlayer) f.noiseT = 120;
     if (f.isPlayer || dist(f, player) < 700) sfx.shoot(f.cur);
+  }
+
+  // the RPG's seeker: it finds the closest enemy in front of it and steers toward them
+  function steerMissile(bl, w) {
+    if (!bl.tgt || !bl.tgt.alive) {
+      bl.tgt = null;
+      let bd = 900;
+      const consider = o => {
+        if (!o.alive) return;
+        const d = Math.hypot(o.x - bl.x, o.y - bl.y);
+        if (d >= bd) return;
+        const a = Math.atan2(o.y - bl.y, o.x - bl.x);
+        if (Math.abs(Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang))) > 1.3) return;
+        bd = d; bl.tgt = o;
+      };
+      for (const f of fighters) if (f !== bl.owner && !isAlly(bl.owner, f)) consider(f);
+      if (mode === 'training') for (const t of targets) consider(t);
+      if (!bl.tgt) for (const a of animals) consider(a);
+    }
+    if (bl.tgt) {
+      const a = Math.atan2(bl.tgt.y - bl.y, bl.tgt.x - bl.x), da = Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang));
+      bl.ang += Math.max(-0.07, Math.min(0.07, da));
+      bl.vx = Math.cos(bl.ang) * w.speed; bl.vy = Math.sin(bl.ang) * w.speed;
+    }
+    if (tick % 2 === 0) spark(bl.x, bl.y, '#c8c8c8', 1, 0.4, 14, 5);   // smoke trail
   }
 
   function checkEnd() {
@@ -970,6 +1031,7 @@
   function hurt(f, dmg, by, cause) {
     if (!f.alive || mode === 'training') return;
     f.hp -= dmg;
+    if (f.isPlayer) { dmgReason = REASON[cause] || (by && by.name ? '⚔ Hit by ' + by.name + '!' : 'Ouch!'); dmgReasonT = 90; }
     const quiet = cause && cause !== 'boar' && cause !== 'blast';
     if (quiet) { if (f.isPlayer) dmgFlash = Math.max(dmgFlash, 4); }
     else {
@@ -983,7 +1045,7 @@
       sfx.die(); setTimeout(() => sfx.cannon(), 500);
       spark(f.x, f.y, f.color, 20, 4, 35, 8);
       fallen.push({ name: f.isPlayer ? 'You' : f.name, color: f.color });
-      ORDER.slice(1).forEach(k => { if (f.ammo[k] > 0) crates.push({ x: f.x + rand(-30, 30), y: f.y + rand(-30, 30), r: 16, kind: k }); });
+      ORDER.slice(1, 4).forEach(k => { if (f.ammo[k] > 0) crates.push({ x: f.x + rand(-30, 30), y: f.y + rand(-30, 30), r: 16, kind: k }); });
       if (by && by !== f) {
         by.kills++; addFeed(by.name + ' eliminated ' + f.name + '!');
         if (by === player) banner = { t: '💥 You eliminated ' + f.name + '!', life: 110 };
@@ -1086,6 +1148,7 @@
     if (keys['arrowleft']) f.angle -= 0.045;
     if (keys['arrowright']) f.angle += 0.045;
     if (!armed) { fwd = 0; str = 0; }
+    if (f.hidden) { if (fwd || str || keys['shift']) { f.hidden = false; addFeed('You came out of the bush.'); } else { fwd = 0; str = 0; } }
     let l = Math.hypot(fwd, str);
     if (l > 1) { fwd /= l; str /= l; l = 1; }
     const wantSprint = (keys['shift'] || (usingTouch && l > 0.95)) && fwd > 0.3 && !tired;
@@ -1114,15 +1177,8 @@
     bobT += l * (speed > 3 ? 0.24 : 0.15) * (crouching ? 0.7 : 1);
     f.stepAcc += Math.hypot(f.x - ox, f.y - oy);
     if (f.stepAcc > (crouching ? 55 : 80)) { f.stepAcc = 0; stepSound(kd, crouching ? 0.35 : sprintNow ? 1.4 : 1); }
-    // shooting. The bow has to be drawn back: hold, then let go!
     const holding = mouse.down || keys[' '] || touch.fireId !== null;
-    if (!armed) drawT = 0;
-    else if (f.cur === 'bow') {
-      if (holding && f.cd <= 0) drawT = Math.min(40, drawT + 1);
-      else if (!holding && drawT >= 8) { fire(f, 1, 0.02, 0, drawT / 40); drawT = 0; }
-      else if (!holding) drawT = 0;
-    } else { drawT = 0; if (holding) fire(f, 1, 0.03); }
-    kick *= 0.9;
+    if (armed && holding && !f.hidden) fire(f, 1, 0.03);
     if (f.noiseT > 0) f.noiseT--;
     if (f.hp < 30 && tick % 55 === 0) beep(70, 0.12, 'sine', 0.12);          // heartbeat
     if (tired && tick % 45 === 0) noiseBurst(0.25, 1200, 0.05);               // out of breath
@@ -1195,6 +1251,7 @@
       if (g.crouch) r *= 0.5;
       if (sprintNow) r *= 1.3;
       if (g.noiseT > 0) r *= 1.5;
+      if (g.hidden) r *= 0.12;
     }
     if (DI.light < 0.4) r *= 0.7;
     const w = weather.shown;
@@ -1327,8 +1384,8 @@
     const kd = kindAt(f.x, f.y), rate = f.isPlayer ? 1 : 0.5;
     const night = 1 - smooth(0.12, 1, DI.light);
     const rn = (weather.shown === 'rain' || weather.shown === 'storm') ? weather.i : 0, sn = weather.shown === 'snow' ? weather.i : 0;
-    f.hunger = Math.max(0, f.hunger - 0.0075 * rate);
-    f.thirst = Math.max(0, f.thirst - ((f.isPlayer && sprintNow) ? 0.02 : 0.011) * rate);
+    f.hunger = Math.max(0, f.hunger - 0.0045 * rate);
+    f.thirst = Math.max(0, f.thirst - ((f.isPlayer && sprintNow) ? 0.012 : 0.007) * rate);
     if (rn > 0.2) f.thirst = Math.min(100, f.thirst + 0.04 * rn);      // rain water!
     if (kd === K.WATER) {
       f.thirst = Math.min(100, f.thirst + 1.4);
@@ -1336,15 +1393,15 @@
     }
     let near = false;
     for (const fr of fires) if (Math.hypot(fr.x - f.x, fr.y - f.y) < 170) { near = true; break; }
-    let cold = kd === K.SNOW ? 0.028 + 0.02 * night : (night > 0.5 ? 0.006 : 0);
-    cold += 0.012 * rn + 0.014 * sn;                                     // wet and snowy weather is cold
+    let cold = kd === K.SNOW ? 0.016 + 0.012 * night : (night > 0.5 ? 0.004 : 0);
+    cold += 0.008 * rn + 0.008 * sn;                                     // wet and snowy weather is cold
     if (near) f.warmth = Math.min(100, f.warmth + 0.3);
     else if (cold > 0) f.warmth = Math.max(0, f.warmth - cold * (f.cloak > 0 ? 0.15 : 1) * rate);
     else f.warmth = Math.min(100, f.warmth + 0.05);
     if (f.cloak > 0) f.cloak--;
-    if (f.hunger <= 0) hurt(f, 0.05, null, 'hunger');
-    if (f.thirst <= 0) hurt(f, 0.05, null, 'thirst');
-    if (f.warmth <= 0) hurt(f, 0.06, null, 'cold');
+    if (f.hunger <= 0) hurt(f, 0.03, null, 'hunger');
+    if (f.thirst <= 0) hurt(f, 0.03, null, 'thirst');
+    if (f.warmth <= 0) hurt(f, 0.035, null, 'cold');
     if (f.hunger > 50 && f.thirst > 50 && f.warmth > 50 && f.hp < f.maxhp && f.alive) f.hp = Math.min(f.maxhp, f.hp + 0.02);
     if (!f.isPlayer) return;
     const warn = (key, low, msg) => { if (low && !warned[key]) { warned[key] = 1; addFeed(msg); } if (!low) warned[key] = 0; };
@@ -1435,11 +1492,10 @@
       if (!f.isPlayer) updateBot(f);
       if (f.cd > 0) f.cd--;
       if (f.flash > 0) f.flash--;
-      if (f.reload > 0 && --f.reload === 0) f.mag = 6;
       pickups(f);
       if (mode === 'arena' && started) {
         const kd = kindAt(f.x, f.y);
-        if (kd === K.LAVA) hurt(f, 0.3, null, 'lava');
+        if (kd === K.LAVA) hurt(f, 0.2, null, 'lava');
         if (Math.hypot(f.x - ZX, f.y - ZY) > zoneR()) hurt(f, 0.14, null, 'wall');
         updateSurvival(f);
       }
@@ -1470,27 +1526,30 @@
     }
     for (let i = bullets.length - 1; i >= 0; i--) {
       const bl = bullets[i], w = WEAPONS[bl.key];
-      bl.x += bl.vx; bl.y += bl.vy; bl.z += bl.vz; bl.vz -= GRAV[bl.key]; bl.life--;
-      let dead = bl.life <= 0 || bl.z <= surfH(bl.x, bl.y);
+      if (w.homing) steerMissile(bl, w);
+      bl.x += bl.vx; bl.y += bl.vy; bl.life--;
+      const g = surfH(bl.x, bl.y);
+      let dead = bl.life <= 0 || g - bl.lastG > 7;       // a cliff or steep hill stops it
+      bl.lastG = g; bl.z = g + bl.hz;                    // shots fly along the ground like before
       if (!dead && tkind && solidAt(bl.x, bl.y)) dead = true;
       if (!dead) for (const o of obstacles) { if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
       if (!dead) for (const f of fighters) {
         if (!f.alive || f === bl.owner || isAlly(bl.owner, f)) continue;
-        if (bl.z - (f.gz || 0) <= (f.crouch ? 34 : 48) && bl.z - (f.gz || 0) >= -4 && Math.hypot(bl.x - f.x, bl.y - f.y) < f.r + 4) {
+        if (Math.hypot(bl.x - f.x, bl.y - f.y) < f.r + 4) {
           dead = true;
           if (!w.explode) hurt(f, bl.dmg, bl.owner);
           break;
         }
       }
       if (!dead) for (const a of animals) {
-        if (a.alive && bl.z - (a.gz || 0) <= 26 && Math.hypot(bl.x - a.x, bl.y - a.y) < a.r + 4) {
+        if (a.alive && Math.hypot(bl.x - a.x, bl.y - a.y) < a.r + 4) {
           dead = true;
           if (!w.explode) hurtAnimal(a, bl.dmg, bl.owner);
           break;
         }
       }
       if (!dead && mode === 'training') for (const t of targets) {
-        if (t.alive && bl.z <= 64 && Math.hypot(bl.x - t.x, bl.y - t.y) < t.r + 4) {
+        if (t.alive && Math.hypot(bl.x - t.x, bl.y - t.y) < t.r + 4) {
           dead = true;
           if (!w.explode) hitTarget(t, bl.key);
           break;
@@ -1498,7 +1557,7 @@
       }
       if (dead) {
         if (w.explode) explode(bl.x, bl.y, bl.owner, bl.dmg, w.explode);
-        else spark(bl.x, bl.y, bl.z <= surfH(bl.x, bl.y) + 1 ? '#a58b6a' : '#ffffff', 2, 1.5, 6, 3);
+        else spark(bl.x, bl.y, '#ffffff', 2, 1.5, 6, 3);
         bullets.splice(i, 1);
       }
     }
@@ -1512,6 +1571,7 @@
     for (let i = pops.length - 1; i >= 0; i--) if (--pops[i].life <= 0) pops.splice(i, 1);
     if (hitMarker > 0) hitMarker--;
     if (dmgFlash > 0) dmgFlash--;
+    if (dmgReasonT > 0) dmgReasonT--;
     if (shake > 0) shake = Math.max(0, shake - 0.4);
     if (banner && --banner.life <= 0) banner = null;
     if (endTimer > 0 && --endTimer === 0) {
@@ -1526,7 +1586,6 @@
 
   // ---------- 3D drawing ----------
   let HZ = [200, 100, 70];
-  let lr = 0, lg = 0, lb = 0;
   const SKY = { dayTop: [64, 132, 222], dayBot: [176, 218, 255], nightTop: [5, 7, 26], nightBot: [22, 30, 72], duskTop: [92, 78, 150], duskBot: [255, 150, 84] };
   const mixc = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
   const SUN_AZ = 0.9;
@@ -1535,13 +1594,6 @@
   const clouds = [];
   for (let i = 0; i < 8; i++) clouds.push({ az: i * 0.8 + Math.random() * 0.4, el: 0.45 + Math.random() * 0.35, w: 22 + Math.random() * 22 });
 
-  function rgbs(c, s, fog) {
-    return 'rgb(' + ((c[0] * s * fog + HZ[0] * (1 - fog)) | 0) + ',' + ((c[1] * s * fog + HZ[1] * (1 - fog)) | 0) + ',' + ((c[2] * s * fog + HZ[2] * (1 - fog)) | 0) + ')';
-  }
-  function lava(wx, wy, tm) {
-    const v = Math.sin(wx * 0.03 + tm * 1.2) + Math.sin(wy * 0.035 - tm * 1.6) + Math.sin((wx + wy) * 0.02 + tm);
-    lr = 205 + v * 22; lg = 75 + v * 28; lb = 12;
-  }
   function skyX(az) {
     let d = az - player.angle;
     d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1634,9 +1686,9 @@
     }
     // the ground (hills, lakes, mountains and the red wall)
     marchTerrain(px, py, cpa, spa, hor, fogEnd, zr, tm, wetMul, training, light);
+    drawSprites(cpa, spa, tm, fogEnd);
     tctx.putImageData(timg, 0, 0);
     b.drawImage(tcan, 0, 0);
-    drawSprites(cpa, spa, tm, fogEnd);
   }
 
   // Walk along every screen column from near to far. Whatever pokes up higher than before is drawn.
@@ -1726,7 +1778,7 @@
       CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75;
     } else {
       camDist += (0 - camDist) * 0.3;
-      CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.crouch ? 18 : EYE);
+      CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.hidden ? 12 : player.crouch ? 18 : EYE);
     }
     CAMGH = surfH(CAMX, CAMY);
   }
@@ -1776,20 +1828,53 @@
     ctx.restore();
   }
 
-  // sprite slices: P(v0, v1, color) paints a vertical piece (0 = top of sprite, 1 = bottom)
-  let spX = 0, spTop = 0, spH = 0, spClip = 0;
+  // sprite slices: P(v0, v1, color) paints a vertical piece (0 = top of sprite, 1 = bottom).
+  // Everything is written straight into the picture buffer (T32), which is much faster than canvas calls.
+  let spX = 0, spTop = 0, spH = 0, spClip = 0, spAlpha = 1;
+  const COLI = Object.create(null);
+  function cparse(c) {
+    let r = 128, g = 128, b2 = 128, m;
+    if ((m = /^#([0-9a-f]{6})$/i.exec(c))) { const n = parseInt(m[1], 16); r = n >> 16; g = (n >> 8) & 255; b2 = n & 255; }
+    else if ((m = /^#([0-9a-f]{3})$/i.exec(c))) { r = parseInt(m[1][0], 16) * 17; g = parseInt(m[1][1], 16) * 17; b2 = parseInt(m[1][2], 16) * 17; }
+    return (0xFF000000 | (b2 << 16) | (g << 8) | r) >>> 0;
+  }
+  function blendPx(idx, ci, a) {
+    const d = T32[idx], da = (d >>> 24) / 255, sr = ci & 255, sg = (ci >> 8) & 255, sb = (ci >> 16) & 255;
+    if (da === 0) { T32[idx] = ((((a * 255) | 0) << 24) | (sb << 16) | (sg << 8) | sr) >>> 0; return; }
+    const oa = a + da * (1 - a), k1 = a / oa, k2 = 1 - k1;
+    const r = sr * k1 + (d & 255) * k2, g = sg * k1 + ((d >> 8) & 255) * k2, bl = sb * k1 + ((d >> 16) & 255) * k2;
+    T32[idx] = ((((oa * 255) | 0) << 24) | ((bl | 0) << 16) | ((g | 0) << 8) | (r | 0)) >>> 0;
+  }
   function P(v0, v1, col) {
-    const y0 = Math.round(spTop + v0 * spH);
-    let y1 = Math.round(spTop + v1 * spH);
+    let y0 = Math.round(spTop + v0 * spH), y1 = Math.round(spTop + v1 * spH);
+    if (y0 < 0) y0 = 0;
     if (y1 > spClip) y1 = spClip;
+    if (y1 > RH) y1 = RH;
     if (y1 <= y0) return;
-    b.fillStyle = col; b.fillRect(spX, y0, 1, y1 - y0);
+    const ci = COLI[col] || (COLI[col] = cparse(col));
+    let idx = y0 * RW + spX;
+    if (spAlpha >= 0.99) for (let y = y0; y < y1; y++, idx += RW) T32[idx] = ci;
+    else for (let y = y0; y < y1; y++, idx += RW) blendPx(idx, ci, spAlpha);
   }
   function blob(u, cx, cy, rx, ry, col) {
     const d = (u - cx) / rx;
     if (d <= -1 || d >= 1) return;
     const h = ry * Math.sqrt(1 - d * d);
     P(cy - h, cy + h, col);
+  }
+  function fillPx(x0, y0, w, h, ci, a) {
+    for (let y = Math.max(0, Math.round(y0)); y < Math.min(RH, Math.round(y0 + h)); y++) for (let x = Math.max(0, Math.round(x0)); x < Math.min(RW, Math.round(x0 + w)); x++) { if (a < 1) blendPx(y * RW + x, ci, a); else T32[y * RW + x] = ci; }
+  }
+  function shadowEll(cx, sy, rx, ry, fz, a) {
+    const x0 = Math.max(0, Math.floor(cx - rx)), x1 = Math.min(RW - 1, Math.ceil(cx + rx));
+    for (let x = x0; x <= x1; x++) {
+      const clip = clipYAt(x, fz);
+      if (clip < 0) continue;
+      const dx = (x + 0.5 - cx) / rx;
+      if (dx * dx >= 1) continue;
+      const h = ry * Math.sqrt(1 - dx * dx), y0 = Math.max(0, Math.round(sy - h)), y1 = Math.min(Math.round(sy + h), clip, RH);
+      for (let y = y0, idx = y0 * RW + x; y < y1; y++, idx += RW) blendPx(idx, 0xFF000000, a);
+    }
   }
   // which rows are hidden behind hills in front of this distance? (-1 = hidden by the red wall)
   function clipYAt(x, fz) {
@@ -1823,7 +1908,7 @@
     }
   }
   function drawBirch(o, u, au) {
-    if (au < 0.06) { P(0.35, 1, '#e8e4da'); if (u < 0.02) { P(0.55, 0.58, '#333'); P(0.7, 0.73, '#333'); P(0.85, 0.87, '#333'); } }
+    if (au < 0.06) { P(0.35, 1, '#e8e4da'); if (u < 0.02) { P(0.55, 0.58, '#333333'); P(0.7, 0.73, '#333333'); P(0.85, 0.87, '#333333'); } }
     const B = [[0, 0.2, 0.34, 0.2], [-0.18, 0.36, 0.3, 0.18], [0.2, 0.34, 0.28, 0.17]];
     for (const q of B) blob(u, q[0], q[1], q[2], q[3], '#4a8f3a');
     for (const q of B) blob(u, q[0] - 0.04, q[1] - 0.03, q[2] * 0.82, q[3] * 0.78, '#6fb04c');
@@ -1852,16 +1937,18 @@
   function sliceSprite(s, u, tm) {
     const au = Math.abs(u), o = s.o;
     switch (s.type) {
-      case 'bot':
+      case 'bot': {
+        const fl = o.flash > 0, col = o.color;
         if (au > 0.1 && au < 0.42) P(0.72, 1, '#3b3b4f');
-        if (au < 0.5) P(0.3, 0.74, o.flash ? '#fff' : o.col);
-        else if (au < 0.66) P(0.32, 0.62, o.flash ? '#fff' : o.col);
+        if (au < 0.5) P(0.3, 0.74, fl ? '#ffffff' : col);
+        else if (au < 0.66) P(0.32, 0.62, fl ? '#ffffff' : col);
         if (au < 0.3) {
           const h = 0.13 * Math.sqrt(1 - (au / 0.3) * (au / 0.3));
-          P(0.17 - h, 0.17 + h, o.flash ? '#fff' : '#ffd8b0');
-          if (au > 0.07 && au < 0.17) P(0.14, 0.19, '#222');
+          P(0.17 - h, 0.17 + h, fl ? '#ffffff' : '#ffd8b0');
+          if (au > 0.07 && au < 0.17) P(0.14, 0.19, '#222222');
         }
         break;
+      }
       case 'tree':
         switch (o.tt) { case 'pine': drawPine(o, u, au); break; case 'birch': drawBirch(o, u, au); break; case 'palm': drawPalm(o, u, au); break; case 'dead': drawDead(o, u, au); break; case 'cactus': drawCactus(o, u, au); break; default: drawOak(o, u, au); }
         break;
@@ -1903,8 +1990,8 @@
         break;
       }
       case 'tuft': {
-        const hv = o.h | 0, ux = [-0.45, 0, 0.4];
-        const cols = o.kd === K.SAND ? ['#c9a85a', '#b8963f', '#d9bc6a'] : o.kd === K.SNOW ? ['#c8d8c8', '#b0c4b0', '#dce8dc'] : o.kd === K.FOREST ? ['#2f7a34', '#3a8f3f', '#256a2c'] : ['#4f9a3f', '#62b04c', '#3f8a35'];
+        const hv = s.h | 0, ux = [-0.45, 0, 0.4];
+        const cols = s.kd === K.SAND ? ['#c9a85a', '#b8963f', '#d9bc6a'] : s.kd === K.SNOW ? ['#c8d8c8', '#b0c4b0', '#dce8dc'] : s.kd === K.FOREST ? ['#2f7a34', '#3a8f3f', '#256a2c'] : ['#4f9a3f', '#62b04c', '#3f8a35'];
         for (let q = 0; q < 3; q++) {
           const bu = ux[q] + (((hv >> (q * 5)) & 15) - 8) * 0.02, top = 0.06 + 3.2 * Math.abs(u - bu) + ((hv >> (q * 3)) & 3) * 0.05;
           if (top < 1) P(top, 1, cols[q]);
@@ -1925,7 +2012,7 @@
         break;
       }
       case 'fire': {
-        const fl = 0.6 + 0.4 * Math.sin(tm * 14 + o.ph);
+        const fl = 0.6 + 0.4 * Math.sin(tm * 14 + s.ph);
         if (au < 0.95) P(0.15 + au * 0.7 / fl * 0.8, 0.85, '#ff9f1c');
         if (au < 0.4) P(0.3 + au * 0.5, 0.85, '#ffe066');
         if (au < 0.9) P(0.85, 1, '#5c3b1e');
@@ -1941,7 +2028,7 @@
           P(0.15, 1, o.kind === 'supplies' ? '#37b24d' : o.kind === 'cloak' ? '#4dabf7' : '#f59f00');
           if (au > 0.85) P(0.15, 1, '#5c3b1e');
           P(0.15, 0.3, o.kind === 'supplies' ? '#8ce99a' : o.kind === 'cloak' ? '#a5d8ff' : '#ffd43b');
-          if (au < 0.4) P(0.45, 0.85, o.col);
+          if (au < 0.4) P(0.45, 0.85, WEAPONS[o.kind] ? WEAPONS[o.kind].col : '#ffffff');
         }
         break;
       case 'apple': {
@@ -1960,39 +2047,39 @@
       }
       case 'meat':
         if (au < 0.8) { const h = Math.sqrt(1 - (au / 0.8) * (au / 0.8)) * 0.3; P(0.5 - h, 0.5 + h, '#b5651d'); }
-        if (u > 0.6) P(0.42, 0.58, '#fff');
+        if (u > 0.6) P(0.42, 0.58, '#ffffff');
         break;
       case 'rabbit':
-        if (au < 0.8) { const h = Math.sqrt(1 - (au / 0.8) * (au / 0.8)) * 0.25; P(0.72 - h, 0.72 + h, o.flash ? '#fff' : '#e9d8c4'); }
-        if (au > 0.05 && au < 0.3) P(0.05, 0.5, o.flash ? '#fff' : '#e9d8c4');
+        if (au < 0.8) { const h = Math.sqrt(1 - (au / 0.8) * (au / 0.8)) * 0.25; P(0.72 - h, 0.72 + h, o.flash > 0 ? '#ffffff' : '#e9d8c4'); }
+        if (au > 0.05 && au < 0.3) P(0.05, 0.5, o.flash > 0 ? '#ffffff' : '#e9d8c4');
         if (au > 0.12 && au < 0.22) P(0.12, 0.45, '#f4a6b8');
-        if (au > 0.25 && au < 0.4) P(0.55, 0.62, '#222');
+        if (au > 0.25 && au < 0.4) P(0.55, 0.62, '#222222');
         break;
       case 'deer':
-        if (au < 0.7) P(0.45, 0.82, o.flash ? '#fff' : '#b5651d');
+        if (au < 0.7) P(0.45, 0.82, o.flash > 0 ? '#ffffff' : '#b5651d');
         if (au > 0.1 && au < 0.6) P(0.82, 1, '#7c4a1d');
-        if (au < 0.18) P(0.12, 0.5, o.flash ? '#fff' : '#b5651d');
+        if (au < 0.18) P(0.12, 0.5, o.flash > 0 ? '#ffffff' : '#b5651d');
         if (au > 0.18 && au < 0.5) P(0.02, 0.2, '#f1e3c8');
-        if (au > 0.05 && au < 0.15) P(0.22, 0.27, '#222');
+        if (au > 0.05 && au < 0.15) P(0.22, 0.27, '#222222');
         break;
       case 'boar':
-        if (au < 0.9) { const h = Math.sqrt(1 - (au / 0.9) * (au / 0.9)) * 0.38; P(0.62 - h, 0.62 + h, o.flash ? '#fff' : '#5c4033'); }
+        if (au < 0.9) { const h = Math.sqrt(1 - (au / 0.9) * (au / 0.9)) * 0.38; P(0.62 - h, 0.62 + h, o.flash > 0 ? '#ffffff' : '#5c4033'); }
         if (au > 0.15 && au < 0.6) P(0.85, 1, '#3d2b22');
         if (au < 0.25) P(0.45, 0.65, '#e8a0a0');
-        if (au > 0.2 && au < 0.3) P(0.4, 0.46, o.angry ? '#ff0000' : '#111');
-        if (au > 0.28 && au < 0.36) P(0.62, 0.78, '#fff');
+        if (au > 0.2 && au < 0.3) P(0.4, 0.46, o.angry ? '#ff0000' : '#111111');
+        if (au > 0.28 && au < 0.36) P(0.62, 0.78, '#ffffff');
         break;
       case 'dot': case 'part': {
         const h = Math.sqrt(1 - au * au) * 0.5;
-        P(0.5 - h, 0.5 + h, o.col);
-        if (o.core && au < 0.5) { const h2 = Math.sqrt(1 - (au / 0.5) * (au / 0.5)) * 0.25; P(0.5 - h2, 0.5 + h2, o.core); }
+        P(0.5 - h, 0.5 + h, s.col);
+        if (s.core && au < 0.5) { const h2 = Math.sqrt(1 - (au / 0.5) * (au / 0.5)) * 0.25; P(0.5 - h2, 0.5 + h2, s.core); }
         break;
       }
       case 'beam':
-        P(0, 1, o.col);
+        P(0, 1, s.col);
         break;
       case 'target': {
-        const rings = [[1, '#fff'], [0.7, '#e03131'], [0.42, '#fff'], [0.18, '#e03131']];
+        const rings = [[1, '#ffffff'], [0.7, '#e03131'], [0.42, '#ffffff'], [0.18, '#e03131']];
         for (const rg of rings) if (au < rg[0]) { const h = Math.sqrt(rg[0] * rg[0] - au * au) * 0.5 * 0.7; P(0.4 - h, 0.4 + h, rg[1]); }
         if (au < 0.06) P(0.75, 1, '#5c3b1e');
         break;
@@ -2001,74 +2088,78 @@
   }
 
   const SHADOW = { bot: 1, tree: 1, rock: 1, pillar: 1, corn: 1, bush: 1, shrub: 1, rabbit: 1, deer: 1, boar: 1, fire: 1, target: 1 };
+  // sprite records are re-used every frame so the game does not create garbage (that causes stutter)
+  const SPR = [], ORD = [], bySpriteDepth = (a, c) => c.fz - a.fz;
+  let sprN = 0, sprCpa = 1, sprSpa = 0, sprFog = 1000;
+  function addSprite(x, y, z0, S, ww, type, o, abs) {
+    const dx = x - CAMX, dy = y - CAMY;
+    if (dx > sprFog || dx < -sprFog || dy > sprFog || dy < -sprFog) return null;
+    const fz = dx * sprCpa + dy * sprSpa;
+    if (fz < 8 || fz > sprFog) return null;
+    let r = SPR[sprN];
+    if (!r) r = SPR[sprN] = { fz: 0, sd: 0, rel: 0, z0: 0, S: 0, ww: 0, type: '', o: null, alpha: 1, ph: 0, h: 0, kd: 0, col: '', core: '' };
+    sprN++;
+    r.fz = fz; r.sd = -dx * sprSpa + dy * sprCpa; r.rel = z0; r.z0 = z0 + (abs ? 0 : surfH(x, y)); r.S = S; r.ww = ww; r.type = type; r.o = o;
+    r.alpha = 1; r.ph = 0; r.h = 0; r.kd = 0; r.col = ''; r.core = '';
+    return r;
+  }
+
   function drawSprites(cpa, spa, tm, fogEnd) {
-    const list = [];
-    const add = (x, y, z0, S, ww, type, o) => {
-      const dx = x - CAMX, dy = y - CAMY;
-      if (dx > fogEnd || dx < -fogEnd || dy > fogEnd || dy < -fogEnd) return;
-      const fz = dx * cpa + dy * spa;
-      if (fz < 8 || fz > fogEnd) return;
-      list.push({ fz, sd: -dx * spa + dy * cpa, rel: z0, z0: z0 + (o.abs ? 0 : surfH(x, y)), S, ww, type, o });
-    };
+    sprN = 0; sprCpa = cpa; sprSpa = spa; sprFog = fogEnd;
     const training = mode === 'training';
-    for (const f of fighters) if (f.alive && (f !== player || camMode === 1)) add(ix(f), iy(f), 0, 46, 50, 'bot', { col: f.color, flash: f.flash > 0, hp: f.hp / f.maxhp });
-    for (const ob of obstacles) add(ob.x, ob.y, 0, ob.S, ob.ww, ob.kind, { snow: ob.snow, tt: ob.tt, v: ob.v, lean: ob.lean, moss: ob.moss });
-    for (const sc of scenery) add(sc.x, sc.y, 0, sc.S, sc.ww, sc.t, { v: sc.v, f: sc.f, dry: sc.dry });
+    for (const f of fighters) if (f.alive && (f !== player || (camMode === 1 && !f.hidden))) addSprite(ix(f), iy(f), 0, 46, 50, 'bot', f, false);
+    for (const ob of obstacles) addSprite(ob.x, ob.y, 0, ob.S, ob.ww, ob.kind, ob, false);
+    for (const sc of scenery) addSprite(sc.x, sc.y, 0, sc.S, sc.ww, sc.t, sc, false);
     if (!training && TH) {   // little blades of grass close to you
-      const R = 11, ccx = (CAMX / CELL) | 0, ccy = (CAMY / CELL) | 0;
+      const R = 10, ccx = (CAMX / CELL) | 0, ccy = (CAMY / CELL) | 0;
       for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
         if (cx < 0 || cy < 0 || cx >= GW || cy >= GW) continue;
         const ci = cy * GW + cx, kd = TCK[ci];
         if (!(kd === K.GRASS || kd === K.FOREST || kd === K.FIELD || kd === K.SAND || kd === K.SNOW) || TH[ci] < 1) continue;
         const hh = Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663), hq = Math.imul(hh ^ (hh >>> 13), 1274126177);
         if ((hq & 3) === 0) continue;
-        add((cx + ((hq >>> 8) & 255) / 255) * CELL, (cy + ((hq >>> 16) & 255) / 255) * CELL, 0, 9 + ((hq >>> 24) & 7), 9, 'tuft', { h: hq, kd });
+        const r = addSprite((cx + ((hq >>> 8) & 255) / 255) * CELL, (cy + ((hq >>> 16) & 255) / 255) * CELL, 0, 9 + ((hq >>> 24) & 7), 9, 'tuft', null, false);
+        if (r) { r.h = hq; r.kd = kd; }
       }
     }
     for (const c of crates) {
       const bob = 4 + Math.sin(tm * 3 + c.x) * 3, S = c.gift ? 38 : 30;
-      add(c.x, c.y, bob, S, S, 'crate', { col: WEAPONS[c.kind] ? WEAPONS[c.kind].col : '#fff', gift: c.gift, kind: c.kind });
-      add(c.x, c.y, 0, c.gift ? 500 : 130, c.gift ? 14 : 8, 'beam', { col: c.gift ? '#f783ac' : '#ffe066', alpha: c.gift ? 0.4 : 0.25 });
+      addSprite(c.x, c.y, bob, S, S, 'crate', c, false);
+      const r = addSprite(c.x, c.y, 0, c.gift ? 500 : 130, c.gift ? 14 : 8, 'beam', null, false);
+      if (r) { r.col = c.gift ? '#f783ac' : '#ffe066'; r.alpha = c.gift ? 0.4 : 0.25; }
     }
-    if (mode === 'arena') add(corn.x, corn.y, 0, 600, 12, 'beam', { col: '#ffe066', alpha: 0.22 });
-    for (const a of apples) add(a.x, a.y, 3 + Math.sin(tm * 3 + a.y) * 2, 22, 22, 'apple', {});
-    for (const bu of bushes) add(bu.x, bu.y, 0, 26, 32, 'bush', { ready: bu.ready });
-    for (const d of drops) add(d.x, d.y, 2, 16, 18, 'meat', {});
-    for (const fr of fires) add(fr.x, fr.y, 0, 40, 36, 'fire', { ph: fr.ph });
-    for (const bz of blazes) add(bz.x, bz.y, 0, 90, 80, 'fire', { ph: bz.life * 0.01 });
-    for (const a of animals) if (a.alive) {
-      const S = a.kind === 'rabbit' ? 18 : a.kind === 'deer' ? 62 : 30;
-      add(a.x, a.y, 0, S, a.kind === 'deer' ? 56 : a.kind === 'boar' ? 44 : 22, a.kind, { flash: a.flash > 0, angry: a.angry });
-    }
-    for (const t of targets) if (t.alive) add(t.x, t.y, 0, 64, 64, 'target', {});
+    if (mode === 'arena') { const r = addSprite(corn.x, corn.y, 0, 600, 12, 'beam', null, false); if (r) { r.col = '#ffe066'; r.alpha = 0.22; } }
+    for (const a of apples) addSprite(a.x, a.y, 3 + Math.sin(tm * 3 + a.y) * 2, 22, 22, 'apple', a, false);
+    for (const bu of bushes) addSprite(bu.x, bu.y, 0, 26, 32, 'bush', bu, false);
+    for (const d of drops) addSprite(d.x, d.y, 2, 16, 18, 'meat', d, false);
+    for (const fr of fires) { const r = addSprite(fr.x, fr.y, 0, 40, 36, 'fire', null, false); if (r) r.ph = fr.ph; }
+    for (const bz of blazes) { const r = addSprite(bz.x, bz.y, 0, 90, 80, 'fire', null, false); if (r) r.ph = bz.life * 0.01; }
+    for (const a of animals) if (a.alive) addSprite(a.x, a.y, 0, a.kind === 'rabbit' ? 18 : a.kind === 'deer' ? 62 : 30, a.kind === 'deer' ? 56 : a.kind === 'boar' ? 44 : 22, a.kind, a, false);
+    for (const t of targets) if (t.alive) addSprite(t.x, t.y, 0, 64, 64, 'target', null, false);
     for (const bl of bullets) {
-      const w = WEAPONS[bl.key];
-      add(bl.x, bl.y, bl.z - w.size / 2, w.size, w.size, 'dot', { col: w.col, core: bl.key === 'boom' ? '#ffe066' : null, abs: true });
+      const w = WEAPONS[bl.key], r = addSprite(bl.x, bl.y, bl.z - w.size / 2, w.size, w.size, 'dot', null, true);
+      if (r) { r.col = w.col; r.core = bl.key === 'boom' ? '#ffe066' : bl.key === 'rpg' ? '#ff6b00' : ''; }
     }
     for (const p of parts) {
-      const S = Math.max(1.5, p.size * (p.life / p.max));
-      add(p.x, p.y, p.z, S, S, 'part', { col: p.col, alpha: Math.min(1, p.life / 12) });
+      const S = Math.max(1.5, p.size * (p.life / p.max)), r = addSprite(p.x, p.y, p.z, S, S, 'part', null, false);
+      if (r) { r.col = p.col; r.alpha = Math.min(1, p.life / 12); }
     }
-    list.sort((a, c) => c.fz - a.fz);
+    ORD.length = 0;
+    for (let i = 0; i < sprN; i++) ORD.push(SPR[i]);
+    ORD.sort(bySpriteDepth);
     const hor = HOR;
-    for (const s of list) {
+    for (let n = 0; n < ORD.length; n++) {
+      const s = ORD[n];
       const sc = focal / s.fz, sx = RW / 2 + s.sd * sc, halfw = s.ww * 0.5 * sc;
       if (sx + halfw < 0 || sx - halfw > RW) continue;
       spTop = hor - (s.z0 + s.S - EYEABS) * sc; spH = s.S * sc;
       if (spTop > RH || spTop + spH < 0) continue;
       const x0 = Math.max(0, Math.floor(sx - halfw)), x1 = Math.min(RW - 1, Math.ceil(sx + halfw));
       let fade = s.fz > fogEnd * 0.6 ? Math.max(0, (fogEnd - s.fz) / (fogEnd * 0.4)) : 1;
-      if (s.type === 'tuft') fade = Math.min(fade, Math.max(0, (270 - s.fz) / 90));
+      if (s.type === 'tuft') fade = Math.min(fade, Math.max(0, (260 - s.fz) / 90));
       if (fade <= 0) continue;
-      b.globalAlpha = (s.o.alpha || 1) * fade;
-      if (SHADOW[s.type] && s.rel === 0) {   // soft shadow on the ground
-        const cxs = Math.min(RW - 1, Math.max(0, Math.floor(sx))), cy = clipYAt(cxs, s.fz);
-        if (cy > spTop + spH - 2) {
-          const sa = b.globalAlpha; b.globalAlpha = 0.28 * fade * (0.3 + 0.7 * (DI.light - 0.12) / 0.88);
-          b.fillStyle = '#000'; b.beginPath(); b.ellipse(sx, spTop + spH, halfw * 0.9, Math.max(1, spH * 0.06), 0, 0, 7); b.fill();
-          b.globalAlpha = sa;
-        }
-      }
+      spAlpha = s.alpha * fade;
+      if (SHADOW[s.type] && s.rel === 0) shadowEll(sx, spTop + spH, halfw * 0.9, Math.max(1, spH * 0.06), s.fz, 0.28 * fade * (0.3 + 0.7 * (DI.light - 0.12) / 0.88));
       for (let x = x0; x <= x1; x++) {
         spClip = clipYAt(x, s.fz);
         if (spClip <= spTop) continue;
@@ -2077,16 +2168,16 @@
         spX = x;
         sliceSprite(s, u, tm);
       }
-      b.globalAlpha = 1;
-      if (s.type === 'bot') {
+      if (s.type === 'bot') {   // little health bar above each tribute
         const cxi = Math.min(RW - 1, Math.max(0, Math.floor(sx))), cy = clipYAt(cxi, s.fz);
         if (cy > spTop - 6) {
-          const bw = Math.max(10, s.ww * sc * 0.7);
-          b.fillStyle = 'rgba(0,0,0,.6)'; b.fillRect(sx - bw / 2, spTop - 6, bw, 3);
-          b.fillStyle = s.o.hp > 0.4 ? '#69db7c' : '#ff6b6b'; b.fillRect(sx - bw / 2, spTop - 6, bw * s.o.hp, 3);
+          const bw = Math.max(10, s.ww * sc * 0.7), hp = s.o.hp / s.o.maxhp;
+          fillPx(sx - bw / 2, spTop - 6, bw, 3, 0xFF000000, 0.6);
+          fillPx(sx - bw / 2, spTop - 6, bw * hp, 3, hp > 0.4 ? cparse('#69db7c') : cparse('#ff6b6b'), 1);
         }
       }
     }
+    spAlpha = 1;
   }
 
   // ---------- HUD and screens ----------
@@ -2125,6 +2216,12 @@
       ctx.fillStyle = '#e9ecef'; ctx.beginPath(); ctx.moveTo(-18, -70); ctx.lineTo(18, -70); ctx.lineTo(8, -230); ctx.lineTo(-4, -245); ctx.fill();
       ctx.strokeStyle = '#adb5bd'; ctx.lineWidth = 3; ctx.stroke();
       hand(0, -50);
+    } else if (player.cur === 'rpg') {
+      ctx.fillStyle = '#4a5240'; ctx.fillRect(-46, -215, 92, 195);
+      ctx.fillStyle = '#2f3528'; ctx.fillRect(-46, -215, 92, 20); ctx.fillRect(-46, -60, 92, 14);
+      ctx.fillStyle = '#d9480f'; ctx.beginPath(); ctx.moveTo(-28, -215); ctx.lineTo(0, -272); ctx.lineTo(28, -215); ctx.fill();
+      ctx.fillStyle = '#222'; ctx.fillRect(-12, -30, 24, 44);
+      hand(0, -40);
     } else {
       ctx.fillStyle = '#e8590c'; ctx.fillRect(-38, -190, 76, 170);
       ctx.fillStyle = '#ffd43b'; ctx.fillRect(-38, -190, 76, 26);
@@ -2198,13 +2295,13 @@
       ctx.moveTo(cx - 14, cy + 14); ctx.lineTo(cx - 6, cy + 6); ctx.moveTo(cx + 14, cy + 14); ctx.lineTo(cx + 6, cy + 6); ctx.stroke();
     }
     for (const p of pops) { ctx.globalAlpha = Math.min(1, p.life / 20); text(p.t, cx + 40, cy - 20 - (45 - p.life) * 0.8, 26, '#ffe066'); ctx.globalAlpha = 1; }
-    if (!ghost && drawT > 0) {   // bow draw meter
-      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(cx - 40, cy + 26, 80, 8);
-      ctx.fillStyle = drawT >= 40 ? '#ffe066' : '#fff'; ctx.fillRect(cx - 39, cy + 27, 78 * drawT / 40, 6);
-    }
     if (!ghost && player.crouch) text('🥷 sneaking', cx, cy + 56, 14, '#a5d8ff');
-    if (!ghost && player.reload > 0) text('♻ reloading...', cx, cy + 56, 14, '#ffd8a8');
-    if (!ghost && mode === 'arena' && player.alive) { const nf = nearestFood(); if (nf) text('Press E to eat ' + nf.icon, cx, cy + 84, 22, '#ffe066'); }
+    if (!ghost && mode === 'arena' && player.alive) { const nf = nearestFood(); if (nf) text('Press E to eat ' + nf.icon, cx, cy + 84, 22, '#ffe066'); if (!player.hidden && nearHideSpot()) text('Press H to hide in the bush 🌿', cx, cy + (nf ? 112 : 84), 20, '#b2f2bb'); }
+    if (player.hidden && player.alive) {   // leafy view from inside the bush
+      ctx.fillStyle = 'rgba(14,58,20,.5)'; ctx.fillRect(0, 0, vw, vh);
+      for (let i = 0; i < 70; i++) { const a = i * 2.399, rr = 0.55 + (i % 7) * 0.05; ctx.fillStyle = i % 2 ? '#2f8a3c' : '#1f6a2c'; ctx.beginPath(); ctx.ellipse(vw / 2 + Math.cos(a) * vw * rr * 0.62, vh / 2 + Math.sin(a) * vh * rr * 0.62, 46, 18, a, 0, 7); ctx.fill(); }
+      text('🌿 Hiding... (H or move to come out)', cx, vh * 0.12, 18, '#d3f9d8');
+    }
     if (!ghost) {
       // health and survival bars
       const bx = 14, by = vh - 22;
@@ -2220,14 +2317,14 @@
         text('🪵 ' + player.wood + (player.cloak > 0 ? '   🧥 on' : ''), bx + 100, by + 4, 14, '#fff', 'center');
       }
       // weapons bar
-      const x = vw / 2 - 150;
-      ORDER.forEach((k, i) => {
+      const slots = ORDER.filter(k => k !== 'rpg' || rpgUnlocked), x = vw / 2 - slots.length * 38;
+      slots.forEach((k, i) => {
         const have = player.ammo[k] > 0, sel = player.cur === k;
         ctx.fillStyle = sel ? 'rgba(255,212,59,.85)' : 'rgba(0,0,0,.55)';
         ctx.fillRect(x + i * 76, vh - 62, 70, 50);
         ctx.globalAlpha = have ? 1 : 0.3;
         text(WEAPONS[k].icon, x + i * 76 + 35, vh - 36, 22, '#000');
-        text(k === 'sling' ? (player.reload > 0 ? '♻' : player.mag + '/6') : player.ammo[k] === Infinity ? '∞' : String(player.ammo[k]), x + i * 76 + 35, vh - 18, 13, sel ? '#000' : '#fff');
+        text(player.ammo[k] === Infinity ? '∞' : String(player.ammo[k]), x + i * 76 + 35, vh - 18, 13, sel ? '#000' : '#fff');
         ctx.globalAlpha = 1;
         text(String(i + 1), x + i * 76 + 8, vh - 49, 11, sel ? '#000' : '#aaa');
       });
@@ -2266,6 +2363,7 @@
     if (camMode !== 2) drawRadar();
     feed.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.life / 60); text(f.t, 14, 80 + i * 20, 14, '#fff', 'left'); ctx.globalAlpha = 1; });
     if (banner) { ctx.globalAlpha = Math.min(1, banner.life / 30); text(banner.t, cx, cy - 90, 30, '#ffe066'); ctx.globalAlpha = 1; }
+    if (dmgReasonT > 0 && player.alive) { const bw = Math.min(vw - 40, 600); ctx.globalAlpha = Math.min(1, dmgReasonT / 30); ctx.fillStyle = 'rgba(120,0,0,.7)'; ctx.fillRect(cx - bw / 2, vh * 0.22 - 24, bw, 36); text(dmgReason, cx, vh * 0.22, 18, '#ffffff'); ctx.globalAlpha = 1; }
     if (mode === 'arena' && tick < COUNTDOWN && !peacekeeper) {
       text(String(Math.ceil((COUNTDOWN - tick) / 60)), cx, cy - 20, 90, '#ffe066');
       text('Stay on your platform until the gong! 🔔', cx, cy + 25, 20, '#fff');
@@ -2310,16 +2408,20 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const wantBtns = state === 'title' ? 'flex' : 'none';
     if (titleBtns.style.display !== wantBtns) titleBtns.style.display = wantBtns;
+    const wantExit = (state === 'play' || state === 'over') ? 'block' : 'none';
+    if (exitBtn.style.display !== wantExit) exitBtn.style.display = wantExit;
     const cx = vw / 2, cy = vh / 2;
     if (state === 'title') {
       bgGradient('#2a0f4a', '#b8260b');
       text('🌋 HUNGER GAMES 🌋', cx, cy - 130, Math.min(56, vw / 12));
       text('Be the last one standing in the arena!', cx, cy - 90, 20, '#ffd8a8');
       text('W A S D = move   •   Mouse = look (up = aim higher)   •   Click = shoot   •   Shift = sprint', cx, cy - 40, 17);
-      text('1-4 or Q = weapon  •  R = reload  •  C = sneak  •  E = eat / wood  •  F = campfire  •  V = camera  •  Bow: hold to draw', cx, cy - 14, 15);
+      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  G = picture quality', cx, cy - 14, 15);
       text('Keep 💧 water, 🍖 food and 🌡 warmth up. Walk up to 🍓 berries / 🍎 apples / 🍗 meat and press E to eat!', cx, cy + 12, 17);
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
+      if (++unlockPoll % 60 === 0) checkUnlock();
+      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: use the coin code on the 📰 News page to unlock it', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
       text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins, cx, cy + 122, 15, '#ddd');
       return;
     }
@@ -2365,7 +2467,7 @@
     if (player.alive && camMode === 0) drawViewmodel(sx, sy);
     drawHUD();
     if (paused) {
-      panel(); text('⏸ PAUSED', cx, cy - 10, 48); text('Press P or click to keep playing', cx, cy + 30, 18, '#ddd');
+      panel(); text('⏸ PAUSED', cx, cy - 10, 48); text('Press P or click to keep playing', cx, cy + 30, 18, '#ddd'); text('Press X to exit to the menu 🚪', cx, cy + 62, 18, '#ffa94d');
     }
     if (result && state === 'play' && !paused) {
       const t = result === 'won' ? '🏆 YOU WIN! 🏆' : result === 'lost' ? '💀 You were eliminated' : '🏆 ' + winnerName + ' wins! 🏆';
@@ -2387,6 +2489,7 @@
       }
       text('Click or press Enter to play again', cx, cy + 90, 24, '#ffe066');
       text('Press T to go back to training', cx, cy + 122, 17, '#ddd');
+      text('Press X or Esc to go back to the menu 🚪', cx, cy + 148, 17, '#ddd');
     }
   }
 
@@ -2395,27 +2498,27 @@
   let last = performance.now(), acc = 0;
   function frame(now) {
     let d = now - last; last = now;
-    if (d > 250) d = 250;
+    if (d > 100) d = 100;
     uiT += d / STEP;
     if (state === 'play' && !paused) {
       acc += d * (peacekeeper ? SPEEDS[speedIdx] : 1);
-      if (acc > STEP * 40) acc = STEP * 40;
+      if (acc > STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5)) acc = STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5);
       while (acc >= STEP && state === 'play') { update(); acc -= STEP; }
       ALPHA = Math.min(1, acc / STEP);
     } else { acc = 0; ALPHA = 1; muteAmbient(); }
     const w0 = performance.now();
     render();
-    if (state === 'play' && !paused) {   // keep it smooth: use fewer pixels if the computer is struggling
-      workEma = workEma * 0.9 + (performance.now() - w0) * 0.1;
-      if (++workN >= 45) {
-        workN = 0;
-        if (workEma > 12 && resScale > 0.5) { resScale = Math.max(0.5, resScale - 0.1); resize(); }
-        else if (workEma < 6 && resScale < 1) { resScale = Math.min(1, resScale + 0.05); resize(); }
+    // pick a picture quality that fits this computer (once, at the start): a steady picture is smoother than a changing one
+    if (state === 'play' && !paused && !benchDone) {
+      benchSum += performance.now() - w0;
+      if (++benchN >= 50) {
+        if (benchSum / benchN > 11 && qualityLevel > 0) { qualityLevel--; resize(); benchN = 0; benchSum = 0; }
+        else benchDone = true;
       }
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { surfH, groundH, filled() { let n = 0; for (let i = 0; i < T32.length; i++) if (T32[i]) n++; return [n, T32.length]; }, get st() { return state; }, get px32() { return [T32, RW, RH]; }, dump() { const out = []; for (let y = 0; y < RH; y += 14) { let row = ''; for (let x = 0; x < RW; x += 10) row += T32[y * RW + x] ? '#' : '.'; out.push(row); } return out.join('\n') + '\nHOR ' + HOR + ' cam ' + (CAMX | 0) + ',' + (CAMY | 0) + ' gh ' + CAMGH.toFixed(1) + ' eye ' + eye + ' angle ' + player.angle.toFixed(2); }, get info() { return { tick, mode, player, fighters, resScale, RW, RH, NSTEPS }; } };
+  window.HG_DEBUG = { surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { tick, mode, player, fighters, bushes, scenery, bullets, animals, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
