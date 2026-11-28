@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUNGER GAMES — Map Maker</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; user-select:none; }
+  #app { display:flex; height:100%; }
+  #side { width:270px; flex:none; overflow-y:auto; padding:10px; background:#1d1445; border-right:2px solid #3a2a7a; }
+  #main { flex:1; display:grid; place-items:center; min-width:0; padding:8px; touch-action:none; }
+  canvas { background:#000; border:3px solid #3a2a7a; border-radius:8px; cursor:crosshair; touch-action:none; }
+  h1 { font-size:18px; margin:6px 0 8px; }
+  h2 { font-size:13px; margin:12px 0 5px; color:#ffd8a8; text-transform:uppercase; letter-spacing:.5px; }
+  a.link { display:inline-block; color:#fff; background:rgba(255,255,255,.12); padding:5px 9px; border-radius:8px; text-decoration:none; font-weight:700; font-size:13px; margin:0 4px 4px 0; }
+  .grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:5px; }
+  button { font:inherit; font-size:14px; font-weight:700; color:#fff; background:#3a2a7a; border:2px solid transparent; border-radius:8px; padding:7px 6px; cursor:pointer; text-align:left; }
+  button:hover { background:#4b38a0; }
+  button.on { border-color:#ffe066; background:#5a43c0; }
+  .sw { display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:4px; border:1px solid rgba(0,0,0,.4); }
+  input[type=text] { width:100%; font:inherit; padding:7px; border-radius:8px; border:2px solid #3a2a7a; background:#0e0826; color:#fff; }
+  .row { display:flex; gap:5px; margin-top:5px; }
+  .row button { flex:1; text-align:center; }
+  #msg { margin-top:8px; font-size:13px; min-height:36px; color:#ffe066; }
+  .slot { display:flex; gap:5px; margin-top:5px; }
+  .slot button:first-child { flex:1; }
+  .slot button:last-child { flex:none; }
+  textarea { width:100%; height:60px; margin-top:5px; background:#0e0826; color:#9fb; border:2px solid #3a2a7a; border-radius:8px; font-size:11px; }
+  small { color:#a99ee0; }
+  @media (max-width:700px) { #app { flex-direction:column; } #side { width:100%; height:42%; border-right:0; border-bottom:2px solid #3a2a7a; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="side">
+    <a class="link" href="../">← Arcade</a><a class="link" href="./">🎮 Back to game</a>
+    <h1>🗺️ Map Maker</h1>
+    <small>Pick something, then click or drag on the map!</small>
+
+    <h2>Ground</h2>
+    <div class="grid" id="tileBtns"></div>
+
+    <h2>Put things down</h2>
+    <div class="grid" id="objBtns"></div>
+
+    <h2>Tools</h2>
+    <div class="grid" id="toolBtns"></div>
+    <div class="row" id="sizeBtns"></div>
+    <div class="row"><button id="undoBtn">↩ Undo</button><button id="clearBtn">🧹 Clear</button></div>
+
+    <h2>Map name (a nickname, not a real name!)</h2>
+    <input type="text" id="nameIn" maxlength="24" value="My Map 1">
+    <div class="row"><button id="saveBtn">💾 Save</button><button id="dlBtn">⬇ Download</button></div>
+    <div id="msg"></div>
+
+    <h2>My saved maps (up to 10)</h2>
+    <div id="slots"></div>
+
+    <h2>Map code</h2>
+    <small>Press the button, then copy the code to send to your buddy.</small>
+    <div class="row"><button id="codeBtn">📋 Show code</button></div>
+    <textarea id="code" style="display:none" readonly></textarea>
+  </div>
+  <div id="main"><canvas id="cv"></canvas></div>
+</div>
+<script>
+(() => {
+  const N = 40;                       // map is N x N squares
+  const TILES = {
+    g: { name: 'Grass',   col: '#3f9b4a' },
+    f: { name: 'Forest',  col: '#25663a' },
+    s: { name: 'Snow',    col: '#eaf4ff' },
+    d: { name: 'Desert',  col: '#e3c06a' },
+    w: { name: 'Water',   col: '#2f7fd8' },
+    l: { name: 'Lava',    col: '#e8590c' },
+    r: { name: 'Rocks',   col: '#7d848c' }
+  };
+  const OBJS = {
+    corn:   { name: 'Cornucopia', icon: '🏺', max: 1 },
+    spawn:  { name: 'Start',      icon: '🔘', max: 8 },
+    tree:   { name: 'Tree',       icon: '🌲' },
+    rock:   { name: 'Boulder',    icon: '🪨' },
+    animal: { name: 'Wildlife',   icon: '🦌' },
+    food:   { name: 'Berries',    icon: '🍓' },
+    crate:  { name: 'Supplies',   icon: '📦' }
+  };
+  const TOOLS = [['fill', '🪣 Fill'], ['eraseObj', '🧽 Remove thing']];
+
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  let tiles, objs, cell = 16, undoStack = [];
+  let sel = { kind: 'tile', id: 'g' }, brush = 1, painting = false, hover = null;
+
+  function blank() {
+    tiles = []; for (let y = 0; y < N; y++) tiles.push(Array(N).fill('g'));
+    objs = [];
+  }
+  blank();
+
+  // ----- buttons -----
+  const $ = id => document.getElementById(id);
+  function mk(parent, label, onclick, key) {
+    const bt = document.createElement('button');
+    bt.innerHTML = label; bt.dataset.key = key || '';
+    bt.addEventListener('click', onclick); parent.appendChild(bt); return bt;
+  }
+  Object.keys(TILES).forEach(k => mk($('tileBtns'), '<span class="sw" style="background:' + TILES[k].col + '"></span>' + TILES[k].name, () => pick('tile', k), 'tile:' + k));
+  Object.keys(OBJS).forEach(k => mk($('objBtns'), OBJS[k].icon + ' ' + OBJS[k].name, () => pick('obj', k), 'obj:' + k));
+  TOOLS.forEach(t => mk($('toolBtns'), t[1], () => pick(t[0], t[0]), t[0] + ':' + t[0]));
+  [1, 2, 3].forEach(s => mk($('sizeBtns'), 'Brush ' + s, () => { brush = s; refreshButtons(); }, 'size:' + s));
+
+  function pick(kind, id) { sel = { kind, id }; refreshButtons(); }
+  function refreshButtons() {
+    document.querySelectorAll('button[data-key]').forEach(bt => {
+      const k = bt.dataset.key;
+      if (!k) return;
+      const [a, b] = k.split(':');
+      bt.classList.toggle('on', a === 'size' ? +b === brush : (a === sel.kind && b === sel.id) || (sel.kind === 'tile' && a === 'tile' && b === sel.id));
+    });
+  }
+  refreshButtons();
+
+  function say(t) { $('msg').textContent = t; }
+
+  // ----- drawing -----
+  function layout() {
+    const m = $('main'), s = Math.floor(Math.min(m.clientWidth - 20, m.clientHeight - 20) / N) * N;
+    cell = Math.max(8, s / N);
+    cv.width = cell * N; cv.height = cell * N;
+    draw();
+  }
+  function draw() {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      ctx.fillStyle = TILES[tiles[y][x]].col; ctx.fillRect(x * cell, y * cell, cell, cell);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let i = 0; i <= N; i++) { ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, N * cell); ctx.moveTo(0, i * cell); ctx.lineTo(N * cell, i * cell); }
+    ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    objs.forEach(o => {
+      const big = o.type === 'corn';
+      ctx.font = Math.floor(cell * (big ? 1.9 : 0.85)) + 'px system-ui';
+      ctx.fillStyle = '#000';
+      ctx.fillText(OBJS[o.type].icon, (o.x + 0.5) * cell, (o.y + 0.55) * cell);
+      if (o.type === 'spawn') {
+        const n = objs.filter(p => p.type === 'spawn').indexOf(o) + 1;
+        ctx.font = 'bold ' + Math.floor(cell * 0.45) + 'px system-ui'; ctx.fillStyle = '#fff';
+        ctx.fillText(n, (o.x + 0.5) * cell, (o.y + 0.55) * cell);
+      }
+    });
+    if (hover && (sel.kind === 'tile')) {
+      ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2;
+      const h = brush - 1, o = Math.floor(h / 2);
+      ctx.strokeRect((hover.x - o) * cell, (hover.y - o) * cell, brush * cell, brush * cell);
+    } else if (hover) {
+      ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2; ctx.strokeRect(hover.x * cell, hover.y * cell, cell, cell);
+    }
+  }
+
+  // ----- editing -----
+  function snapshot() { undoStack.push(JSON.stringify({ tiles, objs })); if (undoStack.length > 40) undoStack.shift(); }
+  function undo() {
+    const s = undoStack.pop(); if (!s) { say('Nothing to undo!'); return; }
+    const d = JSON.parse(s); tiles = d.tiles; objs = d.objs; draw();
+  }
+  const inMap = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
+
+  function paintTile(cx, cy) {
+    const o = Math.floor((brush - 1) / 2);
+    for (let dy = 0; dy < brush; dy++) for (let dx = 0; dx < brush; dx++) {
+      const x = cx - o + dx, y = cy - o + dy;
+      if (inMap(x, y)) tiles[y][x] = sel.id;
+    }
+  }
+  function floodFill(x, y, to) {
+    const from = tiles[y][x]; if (from === to) return;
+    const stack = [[x, y]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      if (!inMap(a, b) || tiles[b][a] !== from) continue;
+      tiles[b][a] = to;
+      stack.push([a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]);
+    }
+  }
+  function placeObj(x, y) {
+    const type = sel.id, def = OBJS[type];
+    objs = objs.filter(o => !(o.x === x && o.y === y));
+    if (def.max) {
+      const same = objs.filter(o => o.type === type);
+      if (same.length >= def.max) {
+        if (def.max === 1) objs = objs.filter(o => o.type !== type);
+        else { say('You can only have ' + def.max + ' ' + def.name + 's! Remove one first.'); return; }
+      }
+    }
+    objs.push({ type, x, y });
+  }
+  function act(x, y, first) {
+    if (!inMap(x, y)) return;
+    if (sel.kind === 'tile') paintTile(x, y);
+    else if (sel.kind === 'fill') { if (first) floodFill(x, y, lastTile); }
+    else if (sel.kind === 'eraseObj') objs = objs.filter(o => !(o.x === x && o.y === y));
+    else if (sel.kind === 'obj') {
+      if (first || !['corn', 'spawn'].includes(sel.id)) placeObj(x, y);
+    }
+    draw();
+  }
+  let lastTile = 'g';
+  document.querySelectorAll('#tileBtns button').forEach(bt => bt.addEventListener('click', () => { lastTile = sel.id; }));
+
+  function cellAt(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: Math.floor((e.clientX - r.left) / r.width * N), y: Math.floor((e.clientY - r.top) / r.height * N) };
+  }
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId);
+    snapshot(); painting = true;
+    const c = cellAt(e); hover = c; act(c.x, c.y, true);
+  });
+  cv.addEventListener('pointermove', e => {
+    const c = cellAt(e); hover = c;
+    if (painting) act(c.x, c.y, false); else draw();
+  });
+  cv.addEventListener('pointerup', () => { painting = false; });
+  cv.addEventListener('pointercancel', () => { painting = false; });
+  cv.addEventListener('pointerleave', () => { hover = null; if (!painting) draw(); });
+
+  $('undoBtn').addEventListener('click', undo);
+  window.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); } });
+  $('clearBtn').addEventListener('click', () => {
+    if (!confirm('Clear the whole map?')) return;
+    snapshot(); blank(); draw(); say('Fresh map! (Undo can bring it back.)');
+  });
+
+  // ----- saving -----
+  function mapData() {
+    return { game: 'hunger-games', version: 1, name: $('nameIn').value.trim() || 'My Map', size: N,
+      tiles: tiles.map(r => r.join('')), objects: objs.map(o => ({ type: o.type, x: o.x, y: o.y })) };
+  }
+  function loadData(d) {
+    if (!d || !Array.isArray(d.tiles) || d.tiles.length !== N) { say('Hmm, that map did not load.'); return; }
+    tiles = d.tiles.map(r => r.split('').map(c => TILES[c] ? c : 'g'));
+    objs = (d.objects || []).filter(o => OBJS[o.type] && inMap(o.x, o.y));
+    $('nameIn').value = d.name || 'My Map'; draw();
+  }
+  function getSaved() { try { return JSON.parse(localStorage.getItem('hg-maps') || '[]'); } catch (e) { return []; } }
+  function putSaved(list) { try { localStorage.setItem('hg-maps', JSON.stringify(list)); return true; } catch (e) { return false; } }
+
+  function checks() {
+    const need = [];
+    if (!objs.some(o => o.type === 'corn')) need.push('a 🏺 Cornucopia');
+    const sp = objs.filter(o => o.type === 'spawn').length;
+    if (sp < 2) need.push('at least 2 🔘 Starts (you have ' + sp + ')');
+    return need.length ? 'Still needs: ' + need.join(' and ') + '.' : '';
+  }
+
+  $('saveBtn').addEventListener('click', () => {
+    const d = mapData(), list = getSaved(), i = list.findIndex(m => m.name === d.name);
+    if (i >= 0) list[i] = d;
+    else if (list.length >= 10) { say('You already have 10 maps! Delete one first (✖).'); return; }
+    else list.push(d);
+    if (!putSaved(list)) { say('Could not save here. Try Download instead!'); return; }
+    say('Saved "' + d.name + '"! ✅ ' + checks()); renderSlots();
+  });
+  $('dlBtn').addEventListener('click', () => {
+    const d = mapData();
+    const blob = new Blob([JSON.stringify(d)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = d.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    say('Downloaded! Upload it to your buddy to build it. ' + checks());
+  });
+  $('codeBtn').addEventListener('click', () => {
+    const t = $('code'); t.style.display = 'block'; t.value = JSON.stringify(mapData());
+    t.focus(); t.select();
+    say('Copy this code (Ctrl+C) and paste it in the chat!');
+  });
+
+  function renderSlots() {
+    const box = $('slots'); box.innerHTML = '';
+    const list = getSaved();
+    if (!list.length) { box.innerHTML = '<small>No saved maps yet.</small>'; return; }
+    list.forEach((m, i) => {
+      const row = document.createElement('div'); row.className = 'slot';
+      mk(row, '📂 ' + m.name.replace(/</g, '&lt;'), () => { snapshot(); loadData(m); say('Loaded "' + m.name + '".'); });
+      mk(row, '✖', () => {
+        if (!confirm('Delete "' + m.name + '"?')) return;
+        const l = getSaved(); l.splice(i, 1); putSaved(l); renderSlots();
+      });
+      box.appendChild(row);
+    });
+  }
+
+  window.addEventListener('resize', layout);
+  renderSlots(); layout();
+})();
+</script>
+</body>
+</html>
