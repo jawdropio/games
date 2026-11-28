@@ -41,6 +41,10 @@
     <h2>Ground</h2>
     <div class="grid" id="tileBtns"></div>
 
+    <h2>Make your own color 🎨</h2>
+    <div class="row"><input type="color" id="colIn" value="#ff66aa" style="width:54px;height:38px;border:0;border-radius:8px;background:none;padding:0;cursor:pointer"><input type="text" id="colName" maxlength="14" placeholder="Name it!"></div>
+    <div class="row"><button id="addColBtn">➕ Add my color</button></div>
+
     <h2>Put things down</h2>
     <div class="grid" id="objBtns"></div>
 
@@ -68,6 +72,7 @@
 (() => {
   const N = 40;                       // map is N x N squares
   const TILES = {
+    k: { name: 'Black Paper', col: '#000000' },
     g: { name: 'Grass',   col: '#3f9b4a' },
     f: { name: 'Forest',  col: '#25663a' },
     s: { name: 'Snow',    col: '#eaf4ff' },
@@ -89,10 +94,10 @@
 
   const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
   let tiles, objs, cell = 16, undoStack = [];
-  let sel = { kind: 'tile', id: 'g' }, brush = 1, painting = false, hover = null;
+  let sel = { kind: 'tile', id: 'g' }, brush = 2, painting = false, hover = null, lastCell = null, lastTile = 'g';
 
   function blank() {
-    tiles = []; for (let y = 0; y < N; y++) tiles.push(Array(N).fill('g'));
+    tiles = []; for (let y = 0; y < N; y++) tiles.push(Array(N).fill('k'));
     objs = [];
   }
   blank();
@@ -104,12 +109,30 @@
     bt.innerHTML = label; bt.dataset.key = key || '';
     bt.addEventListener('click', onclick); parent.appendChild(bt); return bt;
   }
-  Object.keys(TILES).forEach(k => mk($('tileBtns'), '<span class="sw" style="background:' + TILES[k].col + '"></span>' + TILES[k].name, () => pick('tile', k), 'tile:' + k));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function renderTileBtns() {
+    $('tileBtns').innerHTML = '';
+    Object.keys(TILES).forEach(k => mk($('tileBtns'), '<span class="sw" style="background:' + TILES[k].col + '"></span>' + esc(TILES[k].name), () => pick('tile', k), 'tile:' + k));
+    refreshButtons();
+  }
+  renderTileBtns();
+  const CUSTOM_IDS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  function addColor(name, col) {
+    const id = CUSTOM_IDS.split('').find(c => !TILES[c]);
+    if (!id) { say('That is a lot of colors! (26 is the most.)'); return null; }
+    TILES[id] = { name, col }; renderTileBtns(); return id;
+  }
+  $('addColBtn').addEventListener('click', () => {
+    const name = $('colName').value.trim();
+    if (!name) { say('Type a name for your color first!'); return; }
+    const id = addColor(name, $('colIn').value);
+    if (id) { pick('tile', id); $('colName').value = ''; say('Added "' + name + '"! Now drag on the map to draw. 🖌️'); }
+  });
   Object.keys(OBJS).forEach(k => mk($('objBtns'), OBJS[k].icon + ' ' + OBJS[k].name, () => pick('obj', k), 'obj:' + k));
   TOOLS.forEach(t => mk($('toolBtns'), t[1], () => pick(t[0], t[0]), t[0] + ':' + t[0]));
   [1, 2, 3].forEach(s => mk($('sizeBtns'), 'Brush ' + s, () => { brush = s; refreshButtons(); }, 'size:' + s));
 
-  function pick(kind, id) { sel = { kind, id }; refreshButtons(); }
+  function pick(kind, id) { sel = { kind, id }; if (kind === 'tile') lastTile = id; refreshButtons(); }
   function refreshButtons() {
     document.querySelectorAll('button[data-key]').forEach(bt => {
       const k = bt.dataset.key;
@@ -133,7 +156,7 @@
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       ctx.fillStyle = TILES[tiles[y][x]].col; ctx.fillRect(x * cell, y * cell, cell, cell);
     }
-    ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 1; ctx.beginPath();
     for (let i = 0; i <= N; i++) { ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, N * cell); ctx.moveTo(0, i * cell); ctx.lineTo(N * cell, i * cell); }
     ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -202,10 +225,16 @@
     else if (sel.kind === 'obj') {
       if (first || !['corn', 'spawn'].includes(sel.id)) placeObj(x, y);
     }
-    draw();
   }
-  let lastTile = 'g';
-  document.querySelectorAll('#tileBtns button').forEach(bt => bt.addEventListener('click', () => { lastTile = sel.id; }));
+  // draw along a line from the last spot to this one, so fast drags leave no gaps
+  function actLine(c, first) {
+    if (first || !lastCell) { act(c.x, c.y, first); }
+    else {
+      const n = Math.max(Math.abs(c.x - lastCell.x), Math.abs(c.y - lastCell.y), 1);
+      for (let i = 1; i <= n; i++) act(Math.round(lastCell.x + (c.x - lastCell.x) * i / n), Math.round(lastCell.y + (c.y - lastCell.y) * i / n), false);
+    }
+    lastCell = c; draw();
+  }
 
   function cellAt(e) {
     const r = cv.getBoundingClientRect();
@@ -213,15 +242,15 @@
   }
   cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId);
-    snapshot(); painting = true;
-    const c = cellAt(e); hover = c; act(c.x, c.y, true);
+    snapshot(); painting = true; lastCell = null;
+    const c = cellAt(e); hover = c; actLine(c, true);
   });
   cv.addEventListener('pointermove', e => {
     const c = cellAt(e); hover = c;
-    if (painting) act(c.x, c.y, false); else draw();
+    if (painting) actLine(c, false); else draw();
   });
-  cv.addEventListener('pointerup', () => { painting = false; });
-  cv.addEventListener('pointercancel', () => { painting = false; });
+  cv.addEventListener('pointerup', () => { painting = false; lastCell = null; });
+  cv.addEventListener('pointercancel', () => { painting = false; lastCell = null; });
   cv.addEventListener('pointerleave', () => { hover = null; if (!painting) draw(); });
 
   $('undoBtn').addEventListener('click', undo);
@@ -234,11 +263,18 @@
   // ----- saving -----
   function mapData() {
     return { game: 'hunger-games', version: 1, name: $('nameIn').value.trim() || 'My Map', size: N,
-      tiles: tiles.map(r => r.join('')), objects: objs.map(o => ({ type: o.type, x: o.x, y: o.y })) };
+      palette: TILES, tiles: tiles.map(r => r.join('')), objects: objs.map(o => ({ type: o.type, x: o.x, y: o.y })) };
   }
   function loadData(d) {
     if (!d || !Array.isArray(d.tiles) || d.tiles.length !== N) { say('Hmm, that map did not load.'); return; }
-    tiles = d.tiles.map(r => r.split('').map(c => TILES[c] ? c : 'g'));
+    if (d.palette) {
+      Object.keys(d.palette).forEach(k => {
+        const p = d.palette[k];
+        if (p && typeof p.col === 'string' && /^#[0-9a-f]{6}$/i.test(p.col) && /^[A-Z]$/.test(k) && !TILES[k]) TILES[k] = { name: String(p.name || 'Color').slice(0, 14), col: p.col };
+      });
+      renderTileBtns();
+    }
+    tiles = d.tiles.map(r => r.split('').map(c => TILES[c] ? c : 'k'));
     objs = (d.objects || []).filter(o => OBJS[o.type] && inMap(o.x, o.y));
     $('nameIn').value = d.name || 'My Map'; draw();
   }
