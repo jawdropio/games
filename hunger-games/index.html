@@ -8,7 +8,7 @@
   html, body { margin:0; height:100%; overflow:hidden; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; touch-action:none; user-select:none; }
   canvas#c { display:block; width:100vw; height:100vh; }
   #arcade { position:fixed; top:12px; left:12px; z-index:5; color:#fff; background:rgba(0,0,0,.45); padding:6px 10px; border-radius:10px; text-decoration:none; font-weight:700; }
-  #titleBtns { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:5; display:none; gap:12px; }
+  #titleBtns { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:5; display:none; gap:12px; flex-wrap:wrap; justify-content:center; width:min(96vw, 900px); }
   #titleBtns select { max-width:230px; } #titleBtns a, #titleBtns button, #titleBtns select { color:#fff; background:#5a43c0; border:3px solid #ffe066; padding:10px 18px; border-radius:12px; text-decoration:none; font-weight:800; font-size:20px; cursor:pointer; font-family:inherit; }
   #exitBtn { position:fixed; top:12px; right:112px; z-index:5; display:none; font-size:16px; font-weight:700; color:#fff; background:rgba(120,20,20,.6); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
   #pauseBtn { position:fixed; top:12px; right:12px; z-index:5; font-size:16px; font-weight:700; color:#fff; background:rgba(0,0,0,.45); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
@@ -18,7 +18,7 @@
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
 <button id="exitBtn">🚪 Exit</button>
-<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button></div>
+<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
@@ -100,6 +100,7 @@
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
   let wasNight = false, warned = {}, lastCount = -1, pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gEye = 80, sprintNow = false, woodMsg = 0;
   let dmgReason = '', dmgReasonT = 0, vigGrad = null, vigW = 0, vigH = 0;
+  let buildMode = false, buildSel = 0, buildPos = null, sandbox = false, lastOpts = null, resetArm = 0, edits = { add: [], del: [], next: 1 };
   let pitch = 0, kick = 0, drawT = 0, HOR = 100, lightning = 0, thunderT = 0, pkSel = -1, pkFollow = false, speedIdx = 2, allianceOn = false;
   let waterSpots = [], floods = [], blazes = [];
   let weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: 4800 };
@@ -422,7 +423,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -460,7 +461,7 @@
     opts = opts || {};
     resetCommon('arena');
     checkUnlock();
-    peacekeeper = !!opts.peacekeeper; watching = false;
+    sandbox = !!opts.sandbox; peacekeeper = !!opts.peacekeeper || sandbox; watching = false; buildMode = sandbox; lastOpts = opts;
     camMode = opts.cam || 0; nextEvent = COUNTDOWN + 100 * 60;
     const maps = window.HG_MAPS || [];
     const map = maps.length ? (maps[mapChoice] || maps[Math.floor(Math.random() * maps.length)]) : fallbackMap();
@@ -494,6 +495,7 @@
     const playerSlot = peacekeeper ? -1 : Math.floor(Math.random() * total);
     let n = 0;
     for (let i = 0; i < total; i++) {
+      if (sandbox) break;
       const p = platforms[i];
       if (i === playerSlot) {
         player = makeFighter(p.x, p.y, true, 'You', '#ffffff', 0);
@@ -530,6 +532,8 @@
       if (rating >= 10) { player.ammo.boom += 3; player.maxhp = 120; player.hp = 120; }
       if (rpgUnlocked) { player.ammo.rpg = 12; addFeed('🚀 Secret RPG unlocked! Press 5. It finds enemies by itself!'); }
     }
+    let hs = 7; for (const ch of String(curMapName)) hs = (hs * 31 + ch.charCodeAt(0)) | 0;
+    const realRandom = Math.random; Math.random = mulberry(hs ^ 0x5bd1e995);
     // the Cornucopia is a big golden horn
     obstacles.push({ x: corn.x, y: corn.y, r: 55, cr: 55, kind: 'corn', S: 170, ww: 190 });
     const nearStuff = (x, y, d) => platforms.some(p => Math.hypot(p.x - x, p.y - y) < d) || Math.hypot(corn.x - x, corn.y - y) < d;
@@ -544,22 +548,24 @@
     });
     // trees, rocks and ruins grow by themselves on the ground types
     let made = 0;
-    for (let ty = 0; ty < NT && made < 520; ty++) for (let tx = 0; tx < NT && made < 520; tx++) {
+    for (let ty = 0; ty < NT && made < 2200; ty++) for (let tx = 0; tx < NT && made < 2200; tx++) {
       const k = tkind[ty * NT + tx];
       let chance = 0, kind = 'tree';
-      if (k === K.FOREST) chance = 0.2; else if (k === K.GRASS) chance = 0.03; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
+      if (k === K.FOREST) chance = 1.8; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
       else if (k === K.RUINS) { chance = 0.4; kind = 'pillar'; } else if (k === K.ROCKY) { chance = 0.08; kind = 'rock'; }
-      if (Math.random() >= chance) continue;
-      const x = (tx + rand(0.2, 0.8)) * TS, y = (ty + rand(0.2, 0.8)) * TS;
-      if (nearStuff(x, y, 110) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < 36)) continue;
-      const o = kind === 'tree' ? makeTree(x, y) : { x, y, r: rand(18, 26), kind, snow: k === K.SNOW, v: Math.random(), moss: k === K.FOREST || k === K.GRASS };
-      if (kind !== 'tree') sizeObstacle(o);
-      obstacles.push(o); made++;
+      for (let rep = 0; rep < Math.ceil(chance); rep++) {      // a thick forest can have 2 trees in one square
+        if (Math.random() >= Math.min(1, chance - rep)) continue;
+        const x = (tx + rand(0.15, 0.85)) * TS, y = (ty + rand(0.15, 0.85)) * TS;
+        if (nearStuff(x, y, 110) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < 30)) continue;
+        const o = kind === 'tree' ? makeTree(x, y) : { x, y, r: rand(18, 26), kind, snow: k === K.SNOW, v: Math.random(), moss: k === K.FOREST || k === K.GRASS };
+        if (kind !== 'tree') sizeObstacle(o);
+        obstacles.push(o); made++;
+      }
     }
     // little plants and stones everywhere (just decoration)
     for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) {
       const k = tkind[ty * NT + tx];
-      const opts = k === K.GRASS ? [['shrub', 0.12], ['flower', 0.3], ['stone', 0.04]] : k === K.FOREST ? [['fern', 0.35], ['shrub', 0.15], ['stone', 0.03]] : k === K.SAND ? [['shrub', 0.05], ['stone', 0.05]] : k === K.SNOW ? [['stone', 0.05]] : (k === K.RUINS || k === K.ROCKY) ? [['stone', 0.2]] : k === K.FIELD ? [['flower', 0.12]] : [];
+      const opts = k === K.GRASS ? [['shrub', 0.12], ['flower', 0.3], ['stone', 0.04]] : k === K.FOREST ? [['fern', 0.7], ['fern', 0.5], ['shrub', 0.3], ['shrub', 0.2], ['stone', 0.05]] : k === K.SAND ? [['shrub', 0.05], ['stone', 0.05]] : k === K.SNOW ? [['stone', 0.05]] : (k === K.RUINS || k === K.ROCKY) ? [['stone', 0.2]] : k === K.FIELD ? [['flower', 0.12]] : [];
       for (const op of opts) {
         if (Math.random() >= op[1]) continue;
         const x = (tx + rand(0.1, 0.9)) * TS, y = (ty + rand(0.1, 0.9)) * TS;
@@ -583,9 +589,11 @@
     for (let i = 0; i < 14; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'rabbit'); }
     for (let i = 0; i < 10; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'deer'); }
     for (let i = 0; i < 4; i++) { const s = randSpot([K.FOREST, K.GRASS], 700); if (s) addAnimal(s.x, s.y, 'boar'); }
+    Math.random = realRandom;
+    applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
     setTimeout(() => addFeed('Press V to change the camera 🎥'), 100);
-    addFeed(peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-4 are your powers!' : 'The arena is open! Last one standing wins!');
+    addFeed(sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
 
@@ -623,11 +631,11 @@
 
   function addFeed(t) { feed.push({ t, life: 360 }); if (feed.length > 5) feed.shift(); }
   function aliveCount() { return fighters.filter(f => f.alive).length; }
-  function zoneR() { return mode === 'training' ? TR : Math.max(MINR, R0 - Math.max(0, tick - COUNTDOWN - ZONE_DELAY + lavaBoost) / ZONE_TIME * (R0 - MINR)); }
+  function zoneR() { return mode === 'training' ? TR : sandbox ? 1e6 : Math.max(MINR, R0 - Math.max(0, tick - COUNTDOWN - ZONE_DELAY + lavaBoost) / ZONE_TIME * (R0 - MINR)); }
 
   // ---------- day and night ----------
   function computeDI() {
-    if (mode === 'training') { DI = { t: 0.25, e: 1, light: 1, warm: 0, day: 1 }; return; }
+    if (mode === 'training' || sandbox) { DI = { t: 0.25, e: 1, light: 1, warm: 0, day: 1 }; return; }
     const tt = tick + todShift + DAY * 0.08;
     const t = (tt / DAY) % 1, e = Math.sin(t * Math.PI * 2);
     DI = { t, e, light: 0.12 + 0.88 * smooth(-0.18, 0.4, e), warm: Math.max(0, 1 - Math.abs(e) / 0.28), day: Math.floor(tt / DAY) + 1 };
@@ -656,6 +664,11 @@
     if (paused) return;
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { camMode = ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3; addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
+    if (k === 'b' && mode === 'arena' && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
+    if (buildMode) {
+      if (k >= '0' && k <= '9') { buildSel = k === '0' ? 9 : +k - 1; return; }
+      if (k === 'backspace') { if (tick < resetArm) eraseEdits(); else { resetArm = tick + 180; addFeed('Press Backspace again to erase ALL your edits on this map.'); } return; }
+    }
     if (peacekeeper) {
       if (k >= '1' && k <= '9') pkPower(+k);
       if (k === 'tab') pkCycle();
@@ -673,7 +686,7 @@
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; if (state === 'play' && !paused) togglePause(); });
-  window.addEventListener('wheel', e => { if (state === 'play' && !paused && player.alive && !ghostMode()) cycleWeapon(e.deltaY > 0 ? 1 : -1); });
+  window.addEventListener('wheel', e => { if (state !== 'play' || paused) return; if (buildMode) buildSel = (buildSel + (e.deltaY > 0 ? 1 : -1) + BUILD.length) % BUILD.length; else if (player.alive && !ghostMode()) cycleWeapon(e.deltaY > 0 ? 1 : -1); });
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     if (wasLocked && !locked && state === 'play' && !paused) togglePause();
@@ -683,7 +696,7 @@
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
     if (document.pointerLockElement === canvas || mouse.down) {
       player.angle += (e.movementX || 0) * 0.0025;
-      if (ghostMode()) pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
+      if (ghostMode() || buildMode) pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
     }
   });
 
@@ -691,7 +704,7 @@
     initAudio();
     if (state !== 'play') { advance(); return; }
     if (paused) { togglePause(); lockMouse(); return; }
-    if (e.pointerType === 'mouse') { mouse.down = true; usingTouch = false; lockMouse(); return; }
+    if (e.pointerType === 'mouse') { usingTouch = false; lockMouse(); if (buildMode) { buildClick(e.button === 2); return; } mouse.down = true; return; }
     usingTouch = true;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     const fx = vw - 80, fy = vh - 110;
@@ -730,7 +743,7 @@
   document.getElementById('pauseBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePause(); if (!paused) lockMouse(); });
   // leave the game and go back to the title screen
   function quitToTitle() {
-    state = 'title'; paused = false; peacekeeper = false; watching = false;
+    state = 'title'; paused = false; peacekeeper = false; watching = false; sandbox = false; buildMode = false;
     for (const k in keys) keys[k] = false;
     mouse.down = false; touch.moveId = null; touch.lookId = null; touch.fireId = null;
     document.getElementById('pauseBtn').textContent = '⏸ Pause';
@@ -739,6 +752,7 @@
   exitBtn.addEventListener('click', e => { e.currentTarget.blur(); quitToTitle(); });
   document.getElementById('pkBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ peacekeeper: true }); });
   document.getElementById('camBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ cam: 1 }); });
+  document.getElementById('buildBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ sandbox: true }); });
   {
     const sel = document.getElementById('mapSel');
     const names = (window.HG_MAPS || []).map((m, i) => '<option value="' + i + '">' + String(m.name || 'Map ' + (i + 1)).replace(/</g, '') + '</option>');
@@ -774,6 +788,99 @@
     sfx.eat(); addFeed('😋 Yum! ' + fd.icon);
     return true;
   }
+  // ---------- Build mode: place and delete trees, bushes, rocks and crates ----------
+  // The world is built the same way every time for a map, so your edits stay where you put them.
+  const BUILD = [
+    { t: 'oak', icon: '🌳', name: 'Oak tree' }, { t: 'pine', icon: '🌲', name: 'Pine tree' }, { t: 'birch', icon: '🌿', name: 'Birch tree' },
+    { t: 'palm', icon: '🌴', name: 'Palm tree' }, { t: 'rock', icon: '🪨', name: 'Rock' }, { t: 'bush', icon: '🌱', name: 'Bush (a hiding spot)' },
+    { t: 'berry', icon: '🍓', name: 'Berry bush (food)' }, { t: 'flower', icon: '🌸', name: 'Flowers' }, { t: 'crate', icon: '📦', name: 'Supply crate' },
+    { t: 'delete', icon: '🗑️', name: 'Delete things' }
+  ];
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const editsKey = () => 'hg-edits-' + curMapName;
+  function loadEdits() {
+    edits = { add: [], del: [], next: 1 };
+    try { const e = JSON.parse(localStorage.getItem(editsKey()) || 'null'); if (e && Array.isArray(e.add) && Array.isArray(e.del)) edits = e; } catch (err) {}
+    edits.next = 1 + edits.add.reduce((m, a) => Math.max(m, a.id || 0), 0);
+  }
+  function saveEdits() { try { localStorage.setItem(editsKey(), JSON.stringify(edits)); } catch (e) {} }
+  function removeNear(list, x, y) { for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].y - y) < 3) list.splice(i, 1); }
+  function spawnEdit(a) {
+    switch (a.t) {
+      case 'oak': case 'pine': case 'birch': case 'palm': case 'dead': case 'cactus': {
+        const o = { x: a.x, y: a.y, r: 20, kind: 'tree', tt: a.t, snow: a.t === 'pine' && kindAt(a.x, a.y) === K.SNOW, v: a.v, lean: a.lean || 0, eid: a.id };
+        sizeObstacle(o); obstacles.push(o); break;
+      }
+      case 'rock': { const o = { x: a.x, y: a.y, r: 22 + a.v * 10, kind: 'rock', v: a.v, moss: false, eid: a.id }; sizeObstacle(o); obstacles.push(o); break; }
+      case 'bush': scenery.push({ x: a.x, y: a.y, t: 'shrub', v: a.v, f: a.v > 0.5, dry: false, S: 40, ww: 64, eid: a.id }); break;
+      case 'berry': bushes.push({ x: a.x, y: a.y, r: 14, ready: true, cd: 0, eid: a.id }); break;
+      case 'flower': for (let q = 0; q < 3; q++) scenery.push({ x: a.x + (q - 1) * 14, y: a.y + (q % 2) * 10, t: 'flower', v: (a.v + q * 0.31) % 1, f: false, dry: false, S: 14, ww: 16, eid: a.id }); break;
+      case 'crate': crates.push({ x: a.x, y: a.y, r: 16, kind: a.kind || 'supplies', eid: a.id }); break;
+    }
+  }
+  function applyEdits() {
+    loadEdits();
+    for (const d of edits.del) {
+      for (let i = obstacles.length - 1; i >= 0; i--) if (obstacles[i].kind !== 'corn' && Math.hypot(obstacles[i].x - d.x, obstacles[i].y - d.y) < 3) obstacles.splice(i, 1);
+      removeNear(scenery, d.x, d.y); removeNear(bushes, d.x, d.y); removeNear(crates, d.x, d.y); removeNear(apples, d.x, d.y);
+    }
+    for (const a of edits.add) spawnEdit(a);
+  }
+  // where you are pointing: follow the line of sight down to the ground (look down to aim closer)
+  function buildTarget() {
+    const cp = Math.cos(player.angle), sp = Math.sin(player.angle), slope = (pitch + kick) * RH / focal;
+    for (let t = 30; t < 1800; t += 10) {
+      const x = CAMX + cp * t, y = CAMY + sp * t;
+      if (EYEABS + slope * t <= surfH(x, y)) return { x: Math.max(30, Math.min(WORLD - 30, x)), y: Math.max(30, Math.min(WORLD - 30, y)) };
+    }
+    return { x: Math.max(30, Math.min(WORLD - 30, CAMX + cp * 400)), y: Math.max(30, Math.min(WORLD - 30, CAMY + sp * 400)) };
+  }
+  function canBuildAt(x, y, t) {
+    const kd = kindAt(x, y);
+    if (kd === K.WATER || kd === K.LAVA || kd === K.MOUNT || kd === K.TALL || kd === K.BRIDGE) return false;
+    if (Math.hypot(corn.x - x, corn.y - y) < 90 || platforms.some(p => Math.hypot(p.x - x, p.y - y) < 60)) return false;
+    if (t !== 'crate' && t !== 'flower' && obstacles.some(o => Math.hypot(o.x - x, o.y - y) < o.cr + 16)) return false;
+    return true;
+  }
+  function nearestEditable(x, y) {
+    let best = null, bd = 60, lst = null;
+    const look = (list, skipCorn) => { for (const o of list) { if (skipCorn && o.kind === 'corn') continue; const d = Math.hypot(o.x - x, o.y - y); if (d < bd) { bd = d; best = o; lst = list; } } };
+    look(obstacles, true); look(scenery); look(bushes); look(crates); look(apples);
+    return best ? { o: best, list: lst } : null;
+  }
+  function buildDelete(x, y) {
+    const n = nearestEditable(x, y);
+    if (!n) { addFeed('Nothing to delete here. Point at a tree, bush or rock.'); return; }
+    const o = n.o;
+    if (o.eid) {
+      edits.add = edits.add.filter(a => a.id !== o.eid);
+      for (const list of [obstacles, scenery, bushes, crates]) for (let i = list.length - 1; i >= 0; i--) if (list[i].eid === o.eid) list.splice(i, 1);
+    } else {
+      edits.del.push({ x: o.x, y: o.y });
+      n.list.splice(n.list.indexOf(o), 1);
+    }
+    saveEdits(); sfx.hit();
+  }
+  function buildClick(right) {
+    if (!buildPos) return;
+    const item = BUILD[buildSel];
+    if (right || item.t === 'delete') { buildDelete(buildPos.x, buildPos.y); return; }
+    if (!canBuildAt(buildPos.x, buildPos.y, item.t)) { addFeed("You can't build there! (water, lava, mountains and the start area are off limits)"); return; }
+    const rec = { id: edits.next++, t: item.t, x: buildPos.x, y: buildPos.y, v: Math.random(), lean: rand(-0.12, 0.12) };
+    if (item.t === 'crate') rec.kind = Math.random() < 0.5 ? 'supplies' : weaponKind();
+    edits.add.push(rec); spawnEdit(rec); saveEdits(); sfx.pick();
+  }
+  function toggleBuild() {
+    if (mode !== 'arena' || sandbox) { if (sandbox) addFeed('You are in the Build Studio, so building stays on. Use Exit to leave.'); return; }
+    buildMode = !buildMode;
+    if (!buildMode && !ghostMode()) pitch = 0;
+    addFeed(buildMode ? '🏗️ Build mode ON: look at the ground and click!' : 'Build mode off.');
+  }
+  function eraseEdits() {
+    edits = { add: [], del: [], next: 1 }; saveEdits();
+    startArena(lastOpts || {});   // start again so everything is back how it was
+  }
+
   function nearHideSpot() {
     let best = null, bd = 80;
     for (const bu of bushes) { const d = dist(player, bu); if (d < bd) { bd = d; best = bu; } }
@@ -890,7 +997,7 @@
   }
   function weatherLabel() { return weather.shown === 'clear' || weather.i < 0.05 ? '' : '   •   ' + WNAMES[weather.shown]; }
   function updateWeather() {
-    if (mode !== 'arena') { weather.i = 0; weather.shown = 'clear'; return; }
+    if (mode !== 'arena' || sandbox) { weather.i = 0; weather.shown = 'clear'; return; }
     if (tick >= weather.next) { const r = Math.random(); setWeather(r < 0.4 ? 'clear' : r < 0.65 ? 'rain' : r < 0.75 ? 'storm' : r < 0.9 ? 'fog' : 'snow'); }
     if (weather.i < weather.goal) weather.i = Math.min(weather.goal, weather.i + 0.004);
     else if (weather.i > weather.goal) weather.i = Math.max(weather.goal, weather.i - 0.004);
@@ -1018,7 +1125,7 @@
   }
 
   function checkEnd() {
-    if (endTimer > 0 || mode !== 'arena') return;
+    if (endTimer > 0 || mode !== 'arena' || sandbox) return;
     const alive = fighters.filter(f => f.alive);
     if (!peacekeeper && !watching && !player.alive) { result = 'lost'; place = alive.length + 1; endTimer = 90; return; }
     if (alive.length <= 1) {
@@ -1178,7 +1285,7 @@
     f.stepAcc += Math.hypot(f.x - ox, f.y - oy);
     if (f.stepAcc > (crouching ? 55 : 80)) { f.stepAcc = 0; stepSound(kd, crouching ? 0.35 : sprintNow ? 1.4 : 1); }
     const holding = mouse.down || keys[' '] || touch.fireId !== null;
-    if (armed && holding && !f.hidden) fire(f, 1, 0.03);
+    if (armed && holding && !f.hidden && !buildMode) fire(f, 1, 0.03);
     if (f.noiseT > 0) f.noiseT--;
     if (f.hp < 30 && tick % 55 === 0) beep(70, 0.12, 'sine', 0.12);          // heartbeat
     if (tired && tick % 45 === 0) noiseBurst(0.25, 1200, 0.05);               // out of breath
@@ -1514,8 +1621,8 @@
       }
       drainFloods();
       if (tick >= nextEvent && aliveCount() > 1) gamemakerEvent();
-      if (allianceOn && aliveCount() <= 3) { allianceOn = false; addFeed('💔 The alliances are broken! Every tribute for themselves!'); }
-      if (tick >= nextGift && (player.alive || ghostMode())) { nextGift = tick + 25 * 60; spawnGift(); }
+      if (allianceOn && !sandbox && aliveCount() <= 3) { allianceOn = false; addFeed('💔 The alliances are broken! Every tribute for themselves!'); }
+      if (tick >= nextGift && !sandbox && (player.alive || ghostMode())) { nextGift = tick + 25 * 60; spawnGift(); }
     }
     if (mode === 'training') {
       for (const t of targets) {
@@ -1629,6 +1736,7 @@
     const fogEnd = (800 + 1700 * light) * fogMult();
     const wetMul = 1 - 0.18 * ((weather.shown === 'rain' || weather.shown === 'storm') ? weather.i : 0);
     EYEABS = CAMGH + eye;
+    buildPos = buildMode ? buildTarget() : null;
     let top = mixc(SKY.nightTop, SKY.dayTop, l01), bot = mixc(SKY.nightBot, SKY.dayBot, l01);
     top = mixc(top, SKY.duskTop, warm * 0.55); bot = mixc(bot, SKY.duskBot, warm * 0.85);
     if (weather.i > 0.01 && weather.shown !== 'clear') {
@@ -2092,14 +2200,15 @@
   const SPR = [], ORD = [], bySpriteDepth = (a, c) => c.fz - a.fz;
   let sprN = 0, sprCpa = 1, sprSpa = 0, sprFog = 1000;
   function addSprite(x, y, z0, S, ww, type, o, abs) {
+    const lim = (type === 'tree' || type === 'rock' || type === 'pillar') ? Math.min(sprFog, 1500) : (type === 'shrub' || type === 'fern' || type === 'flower' || type === 'reed' || type === 'stone') ? Math.min(sprFog, 800) : sprFog;
     const dx = x - CAMX, dy = y - CAMY;
-    if (dx > sprFog || dx < -sprFog || dy > sprFog || dy < -sprFog) return null;
+    if (dx > lim || dx < -lim || dy > lim || dy < -lim) return null;
     const fz = dx * sprCpa + dy * sprSpa;
-    if (fz < 8 || fz > sprFog) return null;
+    if (fz < 8 || fz > lim) return null;
     let r = SPR[sprN];
-    if (!r) r = SPR[sprN] = { fz: 0, sd: 0, rel: 0, z0: 0, S: 0, ww: 0, type: '', o: null, alpha: 1, ph: 0, h: 0, kd: 0, col: '', core: '' };
+    if (!r) r = SPR[sprN] = { fz: 0, sd: 0, rel: 0, z0: 0, S: 0, ww: 0, type: '', o: null, alpha: 1, ph: 0, h: 0, kd: 0, col: '', core: '', lim: 0 };
     sprN++;
-    r.fz = fz; r.sd = -dx * sprSpa + dy * sprCpa; r.rel = z0; r.z0 = z0 + (abs ? 0 : surfH(x, y)); r.S = S; r.ww = ww; r.type = type; r.o = o;
+    r.lim = lim; r.fz = fz; r.sd = -dx * sprSpa + dy * sprCpa; r.rel = z0; r.z0 = z0 + (abs ? 0 : surfH(x, y)); r.S = S; r.ww = ww; r.type = type; r.o = o;
     r.alpha = 1; r.ph = 0; r.h = 0; r.kd = 0; r.col = ''; r.core = '';
     return r;
   }
@@ -2144,6 +2253,24 @@
       const S = Math.max(1.5, p.size * (p.life / p.max)), r = addSprite(p.x, p.y, p.z, S, S, 'part', null, false);
       if (r) { r.col = p.col; r.alpha = Math.min(1, p.life / 12); }
     }
+    if (buildMode && buildPos) {
+      const it = BUILD[buildSel];
+      if (it.t === 'delete') {
+        const n = nearestEditable(buildPos.x, buildPos.y);
+        if (n) { const r = addSprite(n.o.x, n.o.y, 0, 300, 10, 'beam', null, false); if (r) { r.col = '#ff3b3b'; r.alpha = 0.55; } }
+      } else {
+        let r = null;
+        if (it.t === 'rock') { const o = { x: buildPos.x, y: buildPos.y, r: 27, kind: 'rock', v: 0.5 }; sizeObstacle(o); r = addSprite(o.x, o.y, 0, o.S, o.ww, 'rock', o, false); }
+        else if (it.t === 'bush') r = addSprite(buildPos.x, buildPos.y, 0, 40, 64, 'shrub', { v: 0.5, f: false, dry: false }, false);
+        else if (it.t === 'berry') r = addSprite(buildPos.x, buildPos.y, 0, 26, 32, 'bush', { ready: true }, false);
+        else if (it.t === 'flower') r = addSprite(buildPos.x, buildPos.y, 0, 14, 16, 'flower', { v: 0.3 }, false);
+        else if (it.t === 'crate') r = addSprite(buildPos.x, buildPos.y, 4, 30, 30, 'crate', { kind: 'supplies' }, false);
+        else { const o = { x: buildPos.x, y: buildPos.y, r: 20, kind: 'tree', tt: it.t, v: 0.5 }; sizeObstacle(o); r = addSprite(o.x, o.y, 0, o.S, o.ww, 'tree', o, false); }
+        if (r) { r.alpha = canBuildAt(buildPos.x, buildPos.y, it.t) ? 0.6 : 0.2; }
+      }
+      const g = addSprite(buildPos.x, buildPos.y, 0, 60, 6, 'beam', null, false);
+      if (g) { g.col = '#ffe066'; g.alpha = 0.5; }
+    }
     ORD.length = 0;
     for (let i = 0; i < sprN; i++) ORD.push(SPR[i]);
     ORD.sort(bySpriteDepth);
@@ -2155,7 +2282,7 @@
       spTop = hor - (s.z0 + s.S - EYEABS) * sc; spH = s.S * sc;
       if (spTop > RH || spTop + spH < 0) continue;
       const x0 = Math.max(0, Math.floor(sx - halfw)), x1 = Math.min(RW - 1, Math.ceil(sx + halfw));
-      let fade = s.fz > fogEnd * 0.6 ? Math.max(0, (fogEnd - s.fz) / (fogEnd * 0.4)) : 1;
+      let fade = s.fz > s.lim * 0.6 ? Math.max(0, (s.lim - s.fz) / (s.lim * 0.4)) : 1;
       if (s.type === 'tuft') fade = Math.min(fade, Math.max(0, (260 - s.fz) / 90));
       if (fade <= 0) continue;
       spAlpha = s.alpha * fade;
@@ -2280,6 +2407,20 @@
     });
   }
 
+  function drawBuildBar() {
+    const n = BUILD.length, bw = Math.min(74, (vw - 20) / n), x0 = vw / 2 - bw * n / 2;
+    ctx.fillStyle = 'rgba(10,5,30,.82)'; ctx.fillRect(x0 - 8, vh - 112, bw * n + 16, 106);
+    BUILD.forEach((it, i) => {
+      const sel = i === buildSel, mx = x0 + i * bw + (bw - 4) / 2;
+      ctx.fillStyle = sel ? 'rgba(255,212,59,.9)' : 'rgba(255,255,255,.12)'; ctx.fillRect(x0 + i * bw, vh - 62, bw - 4, 50);
+      text(it.icon, mx, vh - 34, 24, '#000');
+      text(String(i === 9 ? 0 : i + 1), x0 + i * bw + 10, vh - 48, 11, sel ? '#000' : '#aaa');
+    });
+    const it = BUILD[buildSel];
+    text('🏗️ BUILD MODE: ' + it.name + '   •   left-click ' + (it.t === 'delete' ? 'deletes' : 'places') + '   •   right-click deletes', vw / 2, vh - 92, 14, '#ffe066');
+    text('1-9, 0 or mouse wheel = choose   •   look at the ground   •   B = leave   •   Backspace twice = erase all my edits', vw / 2, vh - 74, 12, '#dddddd');
+  }
+
   function drawHUD() {
     const cx = vw / 2, cy = vh / 2;
     const ghost = ghostMode() && !player.alive;
@@ -2356,8 +2497,8 @@
       const zr = zoneR();
       const zt = tick - COUNTDOWN + lavaBoost;
       const msg = zt < ZONE_DELAY ? 'The red wall starts closing in ' + Math.max(0, Math.ceil((ZONE_DELAY - zt) / 60)) + 's' : zr > MINR + 1 ? '🔴 The red wall is closing in!' : '🔴 Final circle!';
-      text((peacekeeper ? '🛡️ ' : '') + 'Tributes left: ' + aliveCount(), cx, 30, 22);
-      text((DI.light > 0.45 ? '☀️ Day ' : '🌙 Night ') + DI.day + '   •   ' + msg + weatherLabel(), cx, 54, 15, zt >= ZONE_DELAY ? '#ffa94d' : '#ddd');
+      text(sandbox ? '🏗️ BUILD STUDIO' : (peacekeeper ? '🛡️ ' : '') + 'Tributes left: ' + aliveCount(), cx, 30, 22);
+      text(sandbox ? 'Fly around and build whatever you like! Your edits are saved for this map.' : (DI.light > 0.45 ? '☀️ Day ' : '🌙 Night ') + DI.day + '   •   ' + msg + weatherLabel(), cx, 54, 15, zt >= ZONE_DELAY ? '#ffa94d' : '#ddd');
       if (!ghost) text('Eliminations: ' + player.kills, vw - 14, vh - 20, 16, '#fff', 'right');
     }
     if (camMode !== 2) drawRadar();
@@ -2387,6 +2528,7 @@
     if (mode === 'arena' && player.alive && player.warmth < 30) {
       ctx.fillStyle = 'rgba(120,180,255,' + ((30 - player.warmth) / 30 * 0.25) + ')'; ctx.fillRect(0, 0, vw, vh);
     }
+    if (buildMode) drawBuildBar();
     if (dmgFlash > 0) { ctx.fillStyle = 'rgba(255,0,0,' + (dmgFlash / 14 * 0.35) + ')'; ctx.fillRect(0, 0, vw, vh); }
   }
 
@@ -2416,7 +2558,7 @@
       text('🌋 HUNGER GAMES 🌋', cx, cy - 130, Math.min(56, vw / 12));
       text('Be the last one standing in the arena!', cx, cy - 90, 20, '#ffd8a8');
       text('W A S D = move   •   Mouse = look (up = aim higher)   •   Click = shoot   •   Shift = sprint', cx, cy - 40, 17);
-      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  G = picture quality', cx, cy - 14, 15);
+      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  B = build  •  G = quality', cx, cy - 14, 15);
       text('Keep 💧 water, 🍖 food and 🌡 warmth up. Walk up to 🍓 berries / 🍎 apples / 🍗 meat and press E to eat!', cx, cy + 12, 17);
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
@@ -2518,7 +2660,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { tick, mode, player, fighters, bushes, scenery, bullets, animals, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
