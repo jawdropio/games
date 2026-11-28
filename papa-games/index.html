@@ -246,7 +246,7 @@ function reroute() {
 }
 function setupFormation() {
   const d = g.poss === 'me' ? 1 : -1, los = g.los, X = o => los + d * o, off = g.poss, def = off === 'me' ? 'cpu' : 'me';
-  const recs = [4, 26, 21].map((y, i) => ({ x: los, y, wp: [], i: 0, v: off === 'me' ? 6 + .3 * L('wr') : 6.4 * (g.om || 1) * (g.style === 'pass' ? 1.05 : 1), n: i + 1, team: off }));
+  const recs = [4, 26, 21].map((y, i) => ({ x: los, y, wp: [], i: 0, v: off === 'me' ? 6 + .3 * L('wr') : 6.4 * (g.omS || 1) * (g.style === 'pass' ? 1.05 : 1), n: i + 1, team: off }));
   const cr = Math.random();
   P = {
     dir: d, type: 'pass', sel: 'quick', t: 0, qb: { x: X(-5), y: 15, team: off }, rb: { x: X(-5), y: 17.65, team: off }, recs,
@@ -431,9 +431,22 @@ function aiRun(c, dt) {
   let vy = (15 - c.y) * .3;
   if (nd && nds < 5) vy = clamp((c.y - nd.y) * 2.4 + .5, -5.5, 5.5);
   if (nd && nds < 1.9 && P.jukeCd <= 0 && Math.random() < .05) { P.juke = .3; P.jukeCd = 4; }
-  const sp = (g.poss === 'me' ? (c === P.rb ? 6 + .3 * L('rb') : (c.v || 6.5)) : (c === P.rb ? 6.1 : 5.9) * (g.om || 1) * (g.style === 'run' ? 1.06 : 1)) * (P.juke > 0 ? 1.12 : 1);
-  c.x += d * sp * dt; c.y = clamp(c.y + vy * dt, 1, 29);
+  const sp = (g.poss === 'me' ? (c === P.rb ? 6 + .3 * L('rb') : (c.v || 6.5)) : (c === P.rb ? 6.1 : 5.9) * (g.omS || 1) * (g.style === 'run' ? 1.06 : 1)) * (P.juke > 0 ? 1.12 : 1);
+  const bs = nd ? aiBoost(c, nd, dt, g.poss === 'me' ? mySkill() : oppSkill()) : 1;
+  c.x += d * sp * bs * dt; c.y = clamp(c.y + vy * dt, 1, 29);
 }
+// Computer players boost too! The better their team, the better (and longer) they boost.
+function aiBoost(o, tgt, dt, skill) {
+  if (o.st === undefined) o.st = 1;
+  if (!o.exh && o.st > 0 && dist(o, tgt) < 9) {
+    o.st = Math.max(0, o.st - dt * .55 * (1 - .5 * skill)); if (o.st <= 0) o.exh = true;
+    o.bo = true; o.bd = tgt.x >= o.x ? 1 : -1; return 1.05 + .16 * skill;
+  }
+  o.bo = false; o.st = Math.min(1, o.st + dt * .18); if (o.exh && o.st >= .4) o.exh = false;
+  return 1;
+}
+const mySkill = () => clamp(((L('dl') + L('db')) / 2 - 2) / 5, 0, 1);
+const oppSkill = () => g.boostSkill == null ? .3 : g.boostSkill;
 function boostOn(want, dt) {
   if (P.exh && P.stam >= .4) P.exh = false;
   if (want && !P.exh && P.stam > 0) { P.stam = Math.max(0, P.stam - dt * .7); if (P.stam <= 0) P.exh = true; return true; }
@@ -484,7 +497,7 @@ function updatePlay(dt) {
   }
   // defenders
   const inAir = B.mode === 'flying';
-  const om = g.om || 1;
+  const om = g.omS || 1;
   const mm = o => meOff ? .97 * om * (g.style === 'defense' ? 1.06 : 1) : 1.05 * (1 + (1 - om) * .7) * (o.role === 'db' ? 1 + .04 * (L('db') - 3) : o.role === 'lb' ? 1 + .02 * ((L('dl') + L('db')) / 2 - 3) : 1 + .04 * (L('dl') - 3));
   P.dl.forEach((o, i) => { if (P.t < P.delay) { P.ol[i].x = o.x - d * .9; P.ol[i].y = o.y; } });
   for (const o of P.defs) {
@@ -501,7 +514,7 @@ function updatePlay(dt) {
       if (o.role === 'dl' && P.t < P.delay) continue;
       if (o.role === 'lb' && P.type === 'run' && P.t < 1) continue;
       if (o.role === 'db' && P.type === 'run' && (c.x - g.los) * d < 1) continue;
-      moveToward(o, c.x + d * sp * .15, c.y + dy * (meOff ? 1.2 : 0), sp, dt);
+      moveToward(o, c.x + d * sp * .15, c.y + dy * (meOff ? 1.2 : 0), sp * aiBoost(o, c, dt, meOff ? oppSkill() : mySkill()), dt);
     } else if (inAir) {
       moveToward(o, P.target.x, P.target.y, (o.role === 'db' ? 5.2 : o.role === 'lb' ? 4.6 : 3.5) * mul, dt);
     } else if (o.role === 'dl') {
@@ -558,7 +571,7 @@ function beginReturn(kind, team, carrier, chasers, hang, fromX, landX) {
   P.stam = 1; P.exh = false; P.ctl = null; P.juke = 0; P.jukeCd = 0;
 }
 function updateReturn(dt) {
-  const R = P.ret, B = P.ball, d = R.dir, c = R.carrier, om = g.om || 1;
+  const R = P.ret, B = P.ball, d = R.dir, c = R.carrier, om = g.omS || 1;
   P.t += dt; g.clock = Math.max(0, g.clock - dt);
   P.juke = Math.max(0, P.juke - dt); P.jukeCd = Math.max(0, P.jukeCd - dt);
   const kUp = keys.arrowup || keys.w || held.up, kDn = keys.arrowdown || keys.s || held.down;
@@ -580,14 +593,14 @@ function updateReturn(dt) {
     for (const o of R.chasers) { if (o.stun > 0 || (o.x - c.x) * d < -.5) continue; const dd = dist(o, c); if (dd < nds) { nds = dd; nd = o; } }
     let vy = (15 - c.y) * .3; if (nd && nds < 5) vy = clamp((c.y - nd.y) * 2.4 + .5, -5.5, 5.5);
     if (nd && nds < 1.9 && P.jukeCd <= 0 && Math.random() < .06) { P.juke = .3; P.jukeCd = 4; }
-    c.x += d * 6.3 * (P.juke > 0 ? 1.12 : 1) * dt; c.y = clamp(c.y + vy * dt, 1, 29);
+    c.x += d * 6.3 * (P.juke > 0 ? 1.12 : 1) * (nd ? aiBoost(c, nd, dt, oppSkill()) : 1) * dt; c.y = clamp(c.y + vy * dt, 1, 29);
   }
   P.defs.forEach(o => {   // teammates run ahead and block
     if (o === c) return;
     o.x += d * 5 * dt; o.cool = Math.max(0, (o.cool || 0) - dt);
     if (!o.cool) for (const q of R.chasers) if (!(q.stun > 0) && dist(o, q) < .9) { q.stun = .9; o.cool = 1.5; break; }
   });
-  R.chasers.forEach(q => { if (!(q.stun > 0)) moveToward(q, c.x + d * q.cs * .15, c.y, q.cs * cm, dt); });
+  R.chasers.forEach(q => { if (!(q.stun > 0)) moveToward(q, c.x + d * q.cs * .15, c.y, q.cs * cm * aiBoost(q, c, dt, R.team === 'me' ? oppSkill() : mySkill()), dt); });
   for (const q of R.chasers) {
     if (q.stun > 0 || dist(q, c) >= .85) continue;
     if (P.juke > 0) { q.stun = .7; continue; }
@@ -629,7 +642,7 @@ function resolveCatch() {
   const r = P.target, meOff = g.poss === 'me';
   const dd = Math.min(...P.defs.map(o => dist(o, r)));
   let pc = dd > 3 ? .97 : dd > 1.8 ? .82 : dd > 1 ? .55 : .3;
-  if (meOff) pc += .05 + .03 * (L('qb') - 3) + .02 * (L('wr') - 3); else pc -= .03 + (1 - (g.om || 1)) * 1.2;
+  if (meOff) pc += .05 + .03 * (L('qb') - 3) + .02 * (L('wr') - 3); else pc -= .03 + clamp((1 - (g.om || 1)) * 1.2, -.12, .3);
   if (meOff && g.style === 'defense') pc -= .04;
   if (!meOff && g.style === 'pass') pc += .05;
   if (P.flight0 > 30) pc *= .85;
@@ -798,7 +811,8 @@ function newGame(o) {
   const practice = typeof o === 'string' ? o : null;
   const tot = opts ? opts.total : (practice ? 160 : TOTAL);
   const q = (!opts && !practice && window.FR && window.FR.ready && $('fbOpp') && $('fbOpp').value) ? window.FR.oppInfo(+$('fbOpp').value) : null;
-  g = { my: 0, cpu: 0, clock: tot, total: tot, practice, season: opts, om: opts ? opts.om : (practice ? .8 : (q ? q.om : 1)), oppName: opts ? opts.oppName : (practice ? 'SCRUBS' : (q ? q.nm.toUpperCase() : 'COYOTES')), oppColor: opts ? opts.oppColor : (q ? q.col : null), oppColor2: opts ? opts.oppColor2 : (q ? q.col2 : null), style: opts ? opts.style : (q ? q.style : 'balanced'), theme: (opts && opts.theme) || 0, crowd: opts && opts.crowd != null ? opts.crowd : .5, stadName: (opts && opts.stadName) || '', los: 25, down: 1, fd: 35, poss: 'me', pend: null, running: false, runLeft: 0, to: 3, half: false, tds: 0, st: { att: 0, comp: 0, py: 0, ry: 0, sacks: 0, ints: 0 } };
+  const omv = opts ? opts.om : (practice ? .8 : (q ? q.om : 1));
+  g = { my: 0, cpu: 0, clock: tot, total: tot, practice, season: opts, om: omv, omS: 1 + (omv - 1) * .6, boostSkill: clamp((omv - .8) / .45, 0, 1), oppName: opts ? opts.oppName : (practice ? 'SCRUBS' : (q ? q.nm.toUpperCase() : 'COYOTES')), oppColor: opts ? opts.oppColor : (q ? q.col : null), oppColor2: opts ? opts.oppColor2 : (q ? q.col2 : null), style: opts ? opts.style : (q ? q.style : 'balanced'), theme: (opts && opts.theme) || 0, crowd: opts && opts.crowd != null ? opts.crowd : .5, stadName: (opts && opts.stadName) || '', los: 25, down: 1, fd: 35, poss: 'me', pend: null, running: false, runLeft: 0, to: 3, half: false, tds: 0, st: { att: 0, comp: 0, py: 0, ry: 0, sacks: 0, ints: 0 } };
   $('fbAgain').style.display = opts ? 'none' : ''; $('fbRecBtn2').style.display = opts ? 'none' : ''; $('fbFRBack').style.display = opts ? '' : 'none';
   camX = 10; presnap();
   if (g.stadName) { toast = 'Welcome to ' + g.stadName + '! 🏟️'; toastT = 160; }
@@ -830,9 +844,11 @@ function endGame() {
   tickInjuries(); rotateMarket();
   const win = g.my > g.cpu, tie = g.my === g.cpu;
   if (!tie) { if (win) rec.w++; else rec.l++; try { localStorage.setItem('papaBowlW', rec.w); localStorage.setItem('papaBowlL', rec.l); } catch (e) {} }
-  const earn = (win ? 150 : tie ? 100 : 60) + 15 * g.tds; coins += earn; saveAll(); updCoins();
+  const earn = (win ? 150 : tie ? 100 : 60) + 15 * g.tds; coins += earn; saveAll();
+  let tcm = ''; if (window.FR && window.FR.ready) { const tcg = win ? 3 : tie ? 2 : 1; window.FR.addTC(tcg); tcm = '  ·  +' + tcg + ' 🏋️ training coins'; }
+  updCoins();
   $('fbOverTitle').textContent = tie ? "It's a tie! 🤝" : win ? 'BOBCATS WIN! 🏆' : (g.oppName || 'COYOTES') + ' win... 😢';
-  $('fbOverText').textContent = 'Final: Bobcats ' + g.my + ' – ' + (g.oppName || 'COYOTES') + ' ' + g.cpu + '  ·  Pass ' + g.st.comp + '/' + g.st.att + ' for ' + g.st.py + ' yds  ·  Rush ' + g.st.ry + ' yds  ·  Sacks ' + g.st.sacks + '  ·  INTs ' + g.st.ints + '  ·  Fumbles forced ' + (g.st.ff || 0) + '  ·  Coins earned: +' + earn + ' 🪙 (you have ' + coins + ')';
+  $('fbOverText').textContent = 'Final: Bobcats ' + g.my + ' – ' + (g.oppName || 'COYOTES') + ' ' + g.cpu + '  ·  Pass ' + g.st.comp + '/' + g.st.att + ' for ' + g.st.py + ' yds  ·  Rush ' + g.st.ry + ' yds  ·  Sacks ' + g.st.sacks + '  ·  INTs ' + g.st.ints + '  ·  Fumbles forced ' + (g.st.ff || 0) + '  ·  Coins earned: +' + earn + ' 🪙 (you have ' + coins + ')' + tcm;
   if (win) sfx.fanfare(); else sfx.bad();
   setPhase('over');
 }
@@ -882,7 +898,7 @@ function endRef() {
 }
 // ---------- recruiting 🎓 ----------
 function updCoins() {
-  $('fbCoins').textContent = 'Coins: ' + coins.toLocaleString() + ' 🪙';
+  $('fbCoins').textContent = 'Coins: ' + coins.toLocaleString() + ' 🪙' + (window.FR && window.FR.ready ? '  ·  Training coins: ' + window.FR.tc() + ' 🏋️' : '');
   $('rcCoins').textContent = 'You have ' + coins.toLocaleString() + ' 🪙 · Win or lose, you earn coins!';
 }
 let rcTab = 'team', rcPos = 'qb';
@@ -1077,10 +1093,15 @@ function outText(t, x, y, size, fill) {
   ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.font = '900 ' + Math.round(size) + 'px system-ui';
   ctx.lineWidth = size * .2; ctx.strokeStyle = NAVY; ctx.strokeText(t, x, y); ctx.fillStyle = fill; ctx.fillText(t, x, y);
 }
+function speedLines(o) {
+  const u = scale, px = sx(o.x), py = sy(o.y) - .5 * u, sg = -(o.bd || 1);
+  ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(px + sg * (.9 + i * .25) * u, py + (i - 1) * .35 * u); ctx.lineTo(px + sg * (1.6 + i * .25) * u, py + (i - 1) * .35 * u); ctx.stroke(); }
+}
 function drawPlayers() {
   if (!P) return;
   const u = scale, list = [], playing = phase === 'play', meOff = g.poss === 'me';
-  const add = (o, run) => list.push({ y: o.y, f: () => sprite(o.x, o.y, o.team, run) });
+  const add = (o, run) => list.push({ y: o.y, f: () => { sprite(o.x, o.y, o.team, run); if (o.bo) speedLines(o); } });
   P.ol.forEach(o => add(o, false)); add(P.qb, playing && P.carrier === P.qb); add(P.rb, playing && P.carrier === P.rb);
   P.recs.forEach(r => add(r, playing)); P.defs.forEach(o => add(o, playing));
   list.sort((a, b) => a.y - b.y).forEach(o => o.f());
@@ -1392,7 +1413,10 @@ function starter(t, pos) {
 const compL = p => p ? clamp((ovr(p) - 28) / 10 - (p.inj > 0 ? 2 : 0), 1, 8) : 1;
 const capCount = t => t.players.filter(p => p.cap).length;
 const teamL = (t, pos) => clamp(compL(starter(t, pos)) + .12 * (t.coach ? t.coach.lvl : 0) + .1 * capCount(t) + (t.id === 0 ? .4 : 0), 1, 9);   // +.4 = Bobcat GOAT pride
-const strength = t => POSS.reduce((s, pos) => s + teamL(t, pos), 0) / POSS.length;
+// The other teams get tougher every week and every season!
+function hard() { return !S ? 0 : (S.year - 1) + (S.phase === 'reg' ? Math.max(0, S.week - 1) / 17 : (S.phase === 'po' || S.phase === 'end') ? 1 : 0); }
+const diffLevel = () => Math.max(1, Math.round(1 + hard() * 2));
+const strength = t => POSS.reduce((s, pos) => s + teamL(t, pos), 0) / POSS.length + (t.id === 0 ? 0 : .3 * hard());
 function simGame(ia, ib) {
   const A = S.teams[ia], B = S.teams[ib]; let d = strength(A) - strength(B) + .15;
   if (ia === 0) d += .08 * S.stadium;
@@ -1428,7 +1452,7 @@ function genProspects() {
 const genFA = () => Array.from({ length: 14 }, () => genPlayer(pick(POSS), ri(45, 74), ri(23, 34), false));
 function genCoaches() { return [ri(1, 2), ri(2, 3), ri(3, 4), 5].map(l => ({ nm: pick(NA) + ' ' + pick(NB), lvl: l, cost: l * l * 800 })); }
 function createSeason() {
-  S = { goat: true, nextId: 1, year: 1, week: 0, phase: 'draft', teams: [], sched: [], rivalWeek: 0, results: [], po: null, fa: [], draft: null, prospects: [], news: [], hist: [], hof: [], awards: [], stadium: 0, parade: false, myOut: '', last: '', coachOptions: [], cur: null, champ: null, proBowl: [] };
+  S = { tc: 6, goat: true, nextId: 1, year: 1, week: 0, phase: 'draft', teams: [], sched: [], rivalWeek: 0, results: [], po: null, fa: [], draft: null, prospects: [], news: [], hist: [], hof: [], awards: [], stadium: 0, parade: false, myOut: '', last: '', coachOptions: [], cur: null, champ: null, proBowl: [] };
   for (let i = 0; i < 16; i++) S.teams.push(makeTeam(i, i === 0));
   S.sched = makeSchedule(); setRival(); S.fa = genFA(); S.prospects = genProspects(); S.coachOptions = genCoaches();
   startDraft(null); saveS();
@@ -1526,7 +1550,8 @@ function finishGame(sm, so, played, tds) {
   if (rival) got *= 2; if (win && ng.home) got += 30 * S.stadium;
   if (wasPo && win) got += { wc: 300, div: 300, conf: 300, sb: 2000 }[round];
   API().add(got);
-  S.last = (wasPo ? ROUND[round] : 'Week ' + wk) + ': Bobcats ' + sm + ' – ' + opp.nm + ' ' + so + (win ? ' WIN! ' : ' loss. ') + '+' + got + ' 🪙' + note + (rival ? ' (Rivalry week: double coins!)' : '');
+  let tcGot = win ? (played ? 3 : 2) : (played ? 1 : 0); if (wasPo && win) tcGot += 2; if (wasPo && win && round === 'sb') tcGot += 8; if (rival && win) tcGot += 1; S.tc += tcGot;
+  S.last = (wasPo ? ROUND[round] : 'Week ' + wk) + ': Bobcats ' + sm + ' – ' + opp.nm + ' ' + so + (win ? ' WIN! ' : ' loss. ') + '+' + got + ' 🪙  +' + tcGot + ' 🏋️ training coins' + note + (rival ? ' (Rivalry week: double coins!)' : '');
   S.cur = null; saveS();
   return S.last;
 }
@@ -1538,7 +1563,7 @@ function simMyGame() {
 function simRound() { if (S.phase === 'po') { playPoRound([0, 0]); saveS(); } }
 function playGame() {
   const ng = nextGame(); if (!ng) return;
-  const opp = S.teams[ng.opp], om = clamp(1 + .09 * (strength(opp) - 3), .8, 1.25);
+  const opp = S.teams[ng.opp], om = clamp(1 + .09 * (strength(opp) - 3), .8, 1.4);
   S.cur = { home: ng.home }; hide();
   API().start({ kind: 'season', oppName: opp.nm, om, total: 200, home: ng.home, theme: ng.home ? 0 : 1 + (ng.opp % 4), crowd: ng.home ? clamp(.55 + .1 * S.stadium, .55, 1) : .75, oppColor: opp.col, oppColor2: opp.col2, style: opp.style, stadName: ng.home ? STADIUMS[S.stadium] : opp.nm + ' Stadium' });
 }
@@ -1565,13 +1590,13 @@ function finishSeason() {
   let bonus = 0;
   if (mv.t.id === 0) bonus += 1000; if (coy && coy.id === 0) bonus += 1000; if (roy && roy.t.id === 0) bonus += 500;
   if (bonus) { API().add(bonus); S.news.unshift('🏅 Your team won season awards! +' + bonus + ' 🪙'); }
-  if (S.champ === 0) { S.parade = true; API().add(5000); S.news.unshift('🏆 BOBCATS WIN THE SUPER BOWL! +5000 🪙'); }
+  if (S.champ === 0) { S.parade = true; API().add(5000); S.tc += 10; S.news.unshift('🏆 BOBCATS WIN THE SUPER BOWL! +5000 🪙'); }
   saveS();
 }
 function progress(p, t) {
   p.age++; const o = ovr(p);
   let base = p.age <= 25 ? (o < p.pot ? ri(2, 6) : ri(0, 2)) : p.age <= 29 ? ri(-1, 3) : p.age <= 32 ? ri(-3, 1) : ri(-5, -1);
-  base += (t.coach ? t.coach.lvl * .4 : 0);
+  base += (t.coach ? t.coach.lvl * .4 : 0) + (t.id === 0 ? 0 : .5);   // other teams keep improving too
   RK.forEach(k => { p.r[k] = clamp(p.r[k] + Math.round(base) + ri(-2, 2), 1, 99); });
   p.rookie = false; p.inj = 0; p.tr = 0; p.sal = salary(p); p.peak = Math.max(p.peak || 0, ovr(p));
 }
@@ -1644,6 +1669,7 @@ function autoDraft() {
 const canTrade = () => S.phase === 'draft' || (S.phase === 'reg' && S.week <= 8);
 
 // ---------- actions ----------
+const trainCost = p => 2 + p.tr;
 const value = p => { const o = ovr(p); return o + (p.age < 26 ? (p.pot - o) * .6 : 0) - (p.age > 31 ? (p.age - 31) * 3 : 0); };
 function act(name, d) {
   const me = S.teams[0]; d = d || {}; msg = '';
@@ -1679,7 +1705,17 @@ function act(name, d) {
   else if (name === 'lineup') { const p = me.players.find(x => x.id === pid); if (p) me.lineup[p.pos] = p.id; }
   else if (name === 'train') {
     const p = me.players.find(x => x.id === pid);
-    if (p && p.tr < 4) { hide(); API().start({ kind: 'practice', oppName: 'SCRUBS', om: .8, total: 160, pid: p.id, theme: 0, crowd: .12, stadName: 'the Practice Field' }); return; }
+    if (p) {
+      const cost = trainCost(p);
+      if (p.tr >= 4) msg = p.nm + ' is fully trained for this season!';
+      else if (S.tc < cost) msg = 'You need ' + cost + ' 🏋️ training coins. WIN games to earn more!';
+      else {
+        S.tc -= cost;
+        const ks = Object.keys(WT[p.pos]).sort((a, b) => WT[p.pos][b] - WT[p.pos][a]).slice(0, 2);
+        ks.forEach(k => { p.r[k] = clamp(p.r[k] + ri(1, 3), 1, 99); }); p.tr++; p.sal = salary(p);
+        msg = '🏋️ ' + p.nm + ' trained! ' + ks.map(k => RN[k]).join(' & ') + ' went up (Rating is now ' + ovr(p) + ').';
+      }
+    }
   }
   else if (name === 'sign') {
     const p = S.fa.find(x => x.id === pid), cost = p ? p.sal * 40 : 0;
@@ -1737,7 +1773,7 @@ const phaseLabel = () => S.phase === 'draft' ? '🎓 Preseason · Rookie Draft' 
 
 function homeHtml() {
   const me = S.teams[0], rank = standings(0).findIndex(t => t.id === 0) + 1;
-  let h = '<div class="frc"><h2>🐐 Bobcats · Season ' + S.year + '</h2><b>' + phaseLabel() + '</b><br>Record <span class="ovr">' + recStr(me) + '</span> · #' + rank + ' in the ' + CONF[0] + ' · Team power ' + strength(me).toFixed(1) + ' · Cap $' + payroll(me) + 'M / $' + CAP + 'M</div>';
+  let h = '<div class="frc"><h2>🐐 Bobcats · Season ' + S.year + '</h2><b>' + phaseLabel() + '</b><br>Record <span class="ovr">' + recStr(me) + '</span> · #' + rank + ' in the ' + CONF[0] + ' · Team power ' + strength(me).toFixed(1) + ' · Cap $' + payroll(me) + 'M / $' + CAP + 'M</div><div>🔥 <b>Difficulty level ' + diffLevel() + '</b> (the other teams get tougher every week and every season!) · 🏋️ <b>' + S.tc + '</b> training coins (win games to earn more)</div>';
   const events = [];
   if (S.phase === 'draft') events.push('🎓 <b>ROOKIE DRAFT</b> is happening! Press <b>🎓 Team &amp; recruiting</b> (top right) to pick rookies, then press Start Season.');
   if (S.phase === 'reg') {
@@ -1800,13 +1836,13 @@ function plSimple(p, t, btns, sel) {
 function myTeamHtml() {
   const me = S.teams[0], pay = payroll(me);
   let h = '<div class="frc"><h2>🎓 Your team</h2><div>💰 Pay: <b>$' + pay + 'M</b> of $' + CAP + 'M &nbsp;(the <b>salary cap</b> is the most you can spend on player pay)</div><div class="at"><i><u style="width:' + clamp(pay / CAP * 100, 0, 100) + '%;background:' + (pay > CAP * .9 ? '#ff7a7a' : '#5df07a') + '"></u></i></div>' +
-    '<div style="margin-top:6px">' + fb(showStats ? '📊 Hide all stats' : '📊 Show all stats', 'stats') + ' &nbsp; Players: ' + me.players.length + '/' + MAXROSTER + ' &nbsp; Captains: ' + capCount(me) + '/2</div></div>';
-  h += '<div class="frc"><h3>❓ How it works</h3><div>1️⃣ Each spot has <b>one starter</b> (the green box). He plays in the games.<br>2️⃣ <b>Rating</b> (1-99) tells you how good a player is. Higher is better!<br>3️⃣ To get a stronger team: <b>➕ Get players</b> (top tab), <b>🏋️ Train</b> a player (play a practice game and WIN), or make a better bench player the starter.<br>4️⃣ ⭐ <b>Captains</b> (up to 2) give your whole team a small boost.</div></div>';
+    '<div style="margin-top:6px">' + fb(showStats ? '📊 Hide all stats' : '📊 Show all stats', 'stats') + ' &nbsp; 🏋️ Training coins: <b>' + S.tc + '</b> (win games to earn more) &nbsp; Players: ' + me.players.length + '/' + MAXROSTER + ' &nbsp; Captains: ' + capCount(me) + '/2</div></div>';
+  h += '<div class="frc"><h3>❓ How it works</h3><div>1️⃣ Each spot has <b>one starter</b> (the green box). He plays in the games.<br>2️⃣ <b>Rating</b> (1-99) tells you how good a player is. Higher is better!<br>3️⃣ To get a stronger team: <b>➕ Get players</b> (top tab), <b>🏋️ Train</b> a player (it costs <b>training coins</b>, and you earn those by <b>WINNING</b> games), or make a better bench player the starter.<br>4️⃣ ⭐ <b>Captains</b> (up to 2) give your whole team a small boost.</div></div>';
   POSS.forEach(pos => {
     const list = me.players.filter(p => p.pos === pos).sort((a, b) => (me.lineup[pos] === b.id ? 1 : 0) - (me.lineup[pos] === a.id ? 1 : 0) || ovr(b) - ovr(a));
     h += '<h3>' + PLABEL[pos] + ' <small style="font-weight:400">· ' + PFULL[pos] + '</small></h3><div class="frg">' + list.map(p => plSimple(p, me,
       (me.lineup[pos] === p.id ? '' : fb('⬆️ Make starter', 'lineup', 'data-id="' + p.id + '"', 'gold')) + fb(p.cap ? '⭐ Remove captain' : '⭐ Make captain', 'captain', 'data-id="' + p.id + '"') +
-      fb('🏋️ Train ' + p.tr + '/4', 'train', 'data-id="' + p.id + '"', '', p.tr >= 4) + fb(confirm1 === p.id ? 'Sure? Release!' : 'Release', 'release', 'data-id="' + p.id + '"', 'red'))).join('') + '</div>';
+      fb('🏋️ Train ' + p.tr + '/4 · ' + trainCost(p) + ' TC', 'train', 'data-id="' + p.id + '"', '', p.tr >= 4 || S.tc < trainCost(p)) + fb(confirm1 === p.id ? 'Sure? Release!' : 'Release', 'release', 'data-id="' + p.id + '"', 'red'))).join('') + '</div>';
   });
   return h;
 }
@@ -1881,7 +1917,7 @@ const TEAM_TABS = [['myteam', '👥 My team'], ['get', '➕ Get players'], ['tea
 const inTeam = () => tab === 'myteam' || tab === 'get' || tab === 'team';
 function render() {
   if (!S) return;
-  $('frCoins').textContent = '🪙 ' + API().coins().toLocaleString();
+  $('frCoins').textContent = '🪙 ' + API().coins().toLocaleString() + '  ·  🏋️ ' + S.tc + ' training coins';
   $('frTabs').innerHTML = (inTeam() ? TEAM_TABS : SEASON_TABS).map(([k, n]) => '<button class="' + (tab === k && !(k === 'myteam' && !inTeam()) && !(k === 'home' && inTeam()) ? 'sel' : '') + '" data-act="tab" data-t="' + k + '">' + n + '</button>').join('');
   const fn = { home: homeHtml, stand: standingsHtml, awards: awardsHtml, myteam: myTeamHtml, get: getHtml, team: teamHtml }[tab];
   $('frBody').innerHTML = (msg ? '<div class="frc" style="border-color:#ffe14d">' + msg + '</div>' : '') + fn();
@@ -1896,6 +1932,7 @@ $('frClose').onclick = hide;
 S = loadS();
 if (!S) createSeason();
 S.teams.forEach(t => { const d = TEAMS[t.id]; t.col = d[2]; t.col2 = d[3]; t.style = d[4]; });
+if (S.tc === undefined) S.tc = 6;
 if (!S.goat) {   // one-time: make the Bobcats the GOATs
   S.goat = true; const me0 = S.teams[0];
   me0.players.forEach(p => { if (me0.lineup[p.pos] === p.id) { RK.forEach(k => { p.r[k] = clamp(p.r[k] + 6, 1, 99); }); p.sal = salary(p); p.pot = Math.max(p.pot, ovr(p)); } });
@@ -1909,8 +1946,9 @@ window.FR = {
   hide,
   act,
   state: () => S,
+  tc: () => S.tc, addTC: n => { S.tc += n; saveS(); },
   teamsInfo: () => S.teams.filter(t => t.id !== 0).map(t => ({ id: t.id, nm: t.nm, em: t.em, label: STYLE_LABEL[t.style] })),
-  oppInfo: id => { const t = S.teams[id] || S.teams[1]; return { nm: t.nm, col: t.col, col2: t.col2, style: t.style, om: clamp(1 + .09 * (strength(t) - 3), .8, 1.25) }; },
+  oppInfo: id => { const t = S.teams[id] || S.teams[1]; return { nm: t.nm, col: t.col, col2: t.col2, style: t.style, om: clamp(1 + .09 * (strength(t) - 3), .8, 1.4) }; },
   injure: pool => {
     const t = S.teams[0], pos = pick(pool), p = starter(t, pos);
     if (!p || p.inj > 0) return null;
