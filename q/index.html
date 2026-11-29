@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Pac-Man + Tetris</title>
+<title>Christmas Tetris</title>
 <style>
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; overscroll-behavior:none; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; position:fixed; width:100%; }
+  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; overscroll-behavior:none; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; position:fixed; width:100%; -webkit-text-size-adjust:100%; text-size-adjust:100%; -webkit-tap-highlight-color:transparent; }
   body { display:flex; align-items:center; justify-content:center; }
   .top { position:fixed; top:8px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; z-index:2; }
   a { color:#a99ee0; text-decoration:none; font-weight:700; }
@@ -18,25 +18,9 @@
 </style>
 </head>
 <body>
-<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Menu</button><button id="fsbtn">⛶</button><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Levels</button><button id="fsbtn">⛶</button><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
 <script>
-// ===== PAC-MAN =====
-const TOP = [
-  "###################",
-  "#........#........#",
-  "#o##.###.#.###.##o#",
-  "#.................#",
-  "#.##.#.#####.#.##.#",
-  "#....#...#...#....#",
-  "####.### # ###.####",
-  "####.#       #.####",
-  "####.# ##-## #.####",
-  "####.# #   # #.####",
-  "     . #   # .     "
-];
-const M = TOP.concat(TOP.slice(0, 10).reverse());
-M[12] = M[12].replace("-", "#");
 const W = 19, H = 21, C = 24, HUD = 44, FOOT = 32;
 const $ = id => document.getElementById(id);
 const cv = $("c"), g = cv.getContext("2d");
@@ -56,283 +40,10 @@ function tone(f, d, type, v, slide, delay) {
   } catch (e) {}
 }
 
-// ---------- State ----------
-const UP = {x:0,y:-1}, LEFT = {x:-1,y:0}, DOWN = {x:0,y:1}, RIGHT = {x:1,y:0}, NONE = {x:0,y:0};
-const DIRS = [UP, LEFT, DOWN, RIGHT];
-const COLORS = ["#ff3b3b", "#2ecc71", "#ffd84d", "#f4f1ff"];
-const SCATTER = [[17,0],[1,0],[17,20],[1,20]];
-const SCHEDULE = [420, 1200, 420, 1200, 300, 1200, 300, Infinity];
-let dots, pac, ghosts, score = 0, hi = 0, lives = 3, level = 1, state = "title", paused = false;
-let bullets = [], firing = false, fireCd = 0, shots = 0;
-let tick = 0, readyT = 0, deathT = 0, winT = 0, modeIdx = 0, modeT = 0, chain = 0, waka = 0, nextLife = 10000;
-try { hi = +localStorage.getItem("pm_hi") || 0; } catch (e) {}
 
-const isScatter = () => modeIdx % 2 === 0;
-function open(c, r, door) {
-  c = ((c % W) + W) % W;
-  if (r < 0 || r >= H) return false;
-  const ch = M[r][c];
-  return ch !== "#" && (ch !== "-" || door);
-}
-function buildDots() {
-  dots = new Map();
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (M[y][x] === ".") dots.set(y * W + x, 1);
-    else if (M[y][x] === "o") dots.set(y * W + x, 2);
-  }
-  dots.delete(17 * W + 9);
-}
-function resetActors() {
-  pac = {x: 9, y: 17, dir: LEFT, want: LEFT, anim: 0, dead: false};
-  const w = Math.max(20, 60 - level * 8);
-  ghosts = [
-    {id: 0, x: 9, y: 7, dir: LEFT, state: "active", wait: 0},
-    {id: 1, x: 9, y: 10, dir: NONE, state: "wait", wait: w},
-    {id: 2, x: 8, y: 10, dir: NONE, state: "wait", wait: w * 3},
-    {id: 3, x: 10, y: 10, dir: NONE, state: "wait", wait: w * 5}
-  ];
-  ghosts.forEach(gh => { gh.fright = 0; gh.rev = false; gh.eyesT = 0; });
-  modeIdx = 0; modeT = 0; chain = 0; bullets = []; fireCd = 0;
-}
-function startLevel() { buildDots(); resetActors(); state = "ready"; readyT = 150; tone(440, 0.15, "square", 0.06, 0, 0); tone(660, 0.15, "square", 0.06, 0, 0.15); tone(880, 0.3, "square", 0.06, 0, 0.3); }
-function newGame() { score = 0; lives = 3; level = 1; nextLife = 10000; paused = false; $("pbtn").textContent = "⏸ Pause"; startLevel(); }
-function gameOver() {
-  state = "over";
-  if (score > hi) { hi = score; try { localStorage.setItem("pm_hi", hi); } catch (e) {} }
-}
+let tick = 0, paused = false;
 
-// ---------- Movement (smooth, turns only at cell centers) ----------
-function advance(e, speed, decide) {
-  let rem = speed;
-  for (let guard = 0; rem > 1e-6 && guard < 8; guard++) {
-    if (Math.abs(e.x - Math.round(e.x)) < 1e-6 && Math.abs(e.y - Math.round(e.y)) < 1e-6) {
-      e.x = Math.round(e.x); e.y = Math.round(e.y); decide(e);
-      if (!e.dir.x && !e.dir.y) return;
-    }
-    let dist;
-    if (e.dir.x) dist = e.dir.x > 0 ? Math.floor(e.x + 1e-6) + 1 - e.x : e.x - (Math.ceil(e.x - 1e-6) - 1);
-    else dist = e.dir.y > 0 ? Math.floor(e.y + 1e-6) + 1 - e.y : e.y - (Math.ceil(e.y - 1e-6) - 1);
-    const m = Math.min(rem, dist);
-    e.x += e.dir.x * m; e.y += e.dir.y * m; rem -= m;
-    if (m === dist) { e.x = Math.round(e.x); e.y = Math.round(e.y); }
-    if (e.x < -0.5) e.x += W; else if (e.x >= W - 0.5) e.x -= W;
-  }
-}
-function pacDecide(e) {
-  const w = pac.want;
-  if (open(e.x + w.x, e.y + w.y, false)) e.dir = w;
-  else if (!open(e.x + e.dir.x, e.y + e.dir.y, false)) e.dir = NONE;
-}
-function target(gh) {
-  const px = Math.round(pac.x), py = Math.round(pac.y);
-  if (gh.state === "eyes") return [9, 9];
-  if (gh.state === "leaving") return [9, 7];
-  if (isScatter()) return SCATTER[gh.id];
-  if (gh.id === 0) return [px, py];
-  if (gh.id === 1) return [px + pac.dir.x * 4, py + pac.dir.y * 4];
-  if (gh.id === 2) { const vx = px + pac.dir.x * 2, vy = py + pac.dir.y * 2, b = ghosts[0]; return [vx * 2 - Math.round(b.x), vy * 2 - Math.round(b.y)]; }
-  return (px - gh.x) ** 2 + (py - gh.y) ** 2 > 64 ? [px, py] : SCATTER[3];
-}
-function ghostDecide(gh) {
-  const cx = Math.round(gh.x), cy = Math.round(gh.y);
-  if (gh.state === "leaving" && cx === 9 && cy === 7) gh.state = "active";
-  if (gh.state === "eyes" && cx === 9 && cy === 9) { gh.state = "wait"; gh.wait = 60; gh.dir = NONE; return; }
-  const door = gh.state === "leaving" || gh.state === "eyes";
-  const opts = DIRS.filter(d => open(cx + d.x, cy + d.y, door));
-  if (!opts.length) { gh.dir = NONE; return; }
-  const back = opts.find(d => d.x === -gh.dir.x && d.y === -gh.dir.y);
-  if (gh.rev && back) { gh.rev = false; gh.dir = back; return; }
-  gh.rev = false;
-  let c = opts.filter(d => d !== back); if (!c.length) c = opts;
-  if (gh.fright > 0 && gh.state === "active") { gh.dir = c[Math.floor(Math.random() * c.length)]; return; }
-  const [tx, ty] = target(gh); let best = c[0], bd = 1e9;
-  for (const d of c) { const v = (cx + d.x - tx) ** 2 + (cy + d.y - ty) ** 2; if (v < bd) { bd = v; best = d; } }
-  gh.dir = best;
-}
-
-// ---------- Update (fixed 60 per second) ----------
-function shoot() {
-  const d = (pac.dir.x || pac.dir.y) ? pac.dir : pac.want;
-  bullets.push({x: pac.x, y: pac.y, dir: d, life: 240});
-  if (++shots % 2) tone(900 + Math.random() * 300, 0.05, "sawtooth", 0.03, -600);
-}
-// heat-seeking: distance (through the maze) from every ghost we can hit
-let bMap = null;
-function buildBulletMap() {
-  bMap = new Map(); const q = [];
-  for (const gh of ghosts) {
-    if (gh.state !== "active" && gh.state !== "leaving") continue;
-    const c = ((Math.round(gh.x) % W) + W) % W, r = Math.round(gh.y), k = r * W + c;
-    if (!bMap.has(k)) { bMap.set(k, 0); q.push([c, r]); }
-  }
-  for (let i = 0; i < q.length; i++) {
-    const [x, y] = q[i], dv = bMap.get(y * W + x);
-    for (const d of DIRS) {
-      const nx = x + d.x, ny = y + d.y;
-      if (!open(nx, ny, false)) continue;
-      const c = ((nx % W) + W) % W, k = ny * W + c;
-      if (!bMap.has(k)) { bMap.set(k, dv + 1); q.push([c, ny]); }
-    }
-  }
-}
-function bulletDecide(b) {
-  const cx = ((Math.round(b.x) % W) + W) % W, cy = Math.round(b.y), here = bMap.get(cy * W + cx);
-  if (here !== undefined) {
-    let best = null, bd = here;
-    for (const d of DIRS) {
-      if (!open(cx + d.x, cy + d.y, false)) continue;
-      const v = bMap.get(cy * W + ((cx + d.x) % W + W) % W + d.y * W);
-      if (v !== undefined && v < bd) { bd = v; best = d; }
-    }
-    if (best) { b.dir = best; return; }
-  }
-  if (!open(cx + b.dir.x, cy + b.dir.y, false)) { b.dead = true; b.dir = NONE; }
-}
-function updateBullets() {
-  if (firing && fireCd <= 0) { shoot(); fireCd = 4; }
-  if (fireCd > 0) fireCd--;
-  buildBulletMap();
-  for (const b of bullets) {
-    advance(b, 0.3, bulletDecide);
-    if (--b.life <= 0) b.dead = true;
-    if (b.dead) continue;
-    for (const gh of ghosts) {
-      if ((gh.state === "active" || gh.state === "leaving") && Math.hypot(gh.x - b.x, gh.y - b.y) < 0.6) {
-        gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; score += 100; b.dead = true; tone(700, 0.2, "square", 0.07, 500); break;
-      }
-    }
-  }
-  bullets = bullets.filter(b => !b.dead);
-}
-function die() {
-  state = "dying"; deathT = 0; lives--; tone(600, 0.9, "sawtooth", 0.08, -520);
-}
-function update() {
-  tick++;
-  if (state === "ready") { if (--readyT <= 0) state = "play"; return; }
-  if (state === "dying") { if (++deathT > 100) { if (lives <= 0) gameOver(); else { resetActors(); state = "ready"; readyT = 100; } } return; }
-  if (state === "win") { if (++winT > 120) { level++; startLevel(); } return; }
-  if (state !== "play") return;
-  // scatter / chase timer
-  if (++modeT >= SCHEDULE[modeIdx]) { modeT = 0; modeIdx++; ghosts.forEach(gh => { if (gh.state === "active") gh.rev = true; }); }
-  // pac-man
-  const before = pac.x + pac.y;
-  advance(pac, 0.12, pacDecide);
-  if (pac.x + pac.y !== before) pac.anim++;
-  const cx = ((Math.round(pac.x) % W) + W) % W, cy = Math.round(pac.y), k = cy * W + cx;
-  if (dots.has(k) && Math.hypot(pac.x - Math.round(pac.x), pac.y - cy) < 0.5) {
-    const t = dots.get(k); dots.delete(k);
-    if (t === 1) { score += 10; waka ^= 1; tone(waka ? 330 : 440, 0.06, "square", 0.05); }
-    else {
-      score += 50; chain = 0; tone(200, 0.4, "triangle", 0.1, 300);
-      const dur = Math.max(120, 420 - level * 40);
-      ghosts.forEach(gh => { if (gh.state === "active" || gh.state === "leaving") { gh.fright = dur; gh.rev = true; } });
-    }
-    if (!dots.size) { state = "win"; winT = 0; [0, 1, 2, 3, 4].forEach(i => tone(500 + i * 120, 0.15, "square", 0.07, 0, i * 0.09)); return; }
-  }
-  if (score >= nextLife) { nextLife += 10000; lives++; tone(900, 0.4, "triangle", 0.1, 400); }
-  updateBullets();
-  // ghosts
-  for (const gh of ghosts) {
-    if (gh.fright > 0) gh.fright--;
-    if (gh.state === "wait") { if (--gh.wait <= 0) { gh.state = "leaving"; gh.dir = UP; } continue; }
-    const tunnel = Math.round(gh.y) === 10 && (gh.x < 5 || gh.x > 13);
-    let sp = 0.1 + Math.min(level, 10) * 0.004;
-    if (gh.state === "eyes") sp = 0.2; else if (gh.fright > 0) sp = 0.06; else if (tunnel) sp = 0.055;
-    advance(gh, sp, ghostDecide);
-    if (gh.state === "eyes" && ++gh.eyesT > 900) { gh.x = 9; gh.y = 9; gh.state = "wait"; gh.wait = 30; gh.dir = NONE; gh.eyesT = 0; }
-  }
-  for (const gh of ghosts) {
-    if ((gh.state !== "active" && gh.state !== "leaving") || Math.hypot(gh.x - pac.x, gh.y - pac.y) > 0.65) continue;
-    if (gh.fright > 0) {
-      chain++; score += 100 * 2 ** chain; gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; tone(800, 0.25, "square", 0.08, 600);
-    } else { die(); return; }
-  }
-}
-
-// ---------- Drawing ----------
-let mazeImg = null, mazeColor = "";
-function renderMaze(color) {
-  mazeImg = document.createElement("canvas"); mazeImg.width = W * C; mazeImg.height = H * C; mazeColor = color;
-  const m = mazeImg.getContext("2d"); m.strokeStyle = color; m.lineWidth = 3; m.lineCap = "round";
-  const wall = (x, y) => x < 0 || x >= W || y < 0 || y >= H ? true : M[y][x] === "#";
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (M[y][x] === "-") { m.strokeStyle = "#ffb8ff"; m.beginPath(); m.moveTo(x * C, y * C + C / 2); m.lineTo(x * C + C, y * C + C / 2); m.stroke(); m.strokeStyle = color; continue; }
-    if (M[y][x] !== "#") continue;
-    const s = 3, X = x * C, Y = y * C;
-    m.beginPath();
-    if (!wall(x, y - 1)) { m.moveTo(X, Y + s); m.lineTo(X + C, Y + s); }
-    if (!wall(x, y + 1)) { m.moveTo(X, Y + C - s); m.lineTo(X + C, Y + C - s); }
-    if (!wall(x - 1, y)) { m.moveTo(X + s, Y); m.lineTo(X + s, Y + C); }
-    if (!wall(x + 1, y)) { m.moveTo(X + C - s, Y); m.lineTo(X + C - s, Y + C); }
-    m.stroke();
-  }
-}
 function txt(s, x, y, size, color, align) { g.font = "800 " + size + "px system-ui, sans-serif"; g.fillStyle = color; g.textAlign = align || "center"; g.textBaseline = "middle"; g.fillText(s, x, y); }
-function pacShape(cx, cy, r, a, mouth) {
-  g.fillStyle = "#ffe03a"; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a + mouth, a + Math.PI * 2 - mouth); g.closePath(); g.fill();
-}
-function pacHat(cx, cy) {
-  g.fillStyle = "#e32636"; g.beginPath(); g.moveTo(cx - 9, cy - 8); g.lineTo(cx + 8, cy - 10); g.lineTo(cx + 13, cy - 18); g.closePath(); g.fill();
-  g.fillStyle = "#fff"; g.fillRect(cx - 10, cy - 11, 19, 4); g.beginPath(); g.arc(cx + 13, cy - 18, 3.2, 0, 7); g.fill();
-}
-function drawGhost(gh) {
-  const cx = gh.x * C + C / 2, cy = HUD + gh.y * C + C / 2, r = C * 0.46;
-  const fr = gh.fright > 0 && gh.state === "active", flash = fr && gh.fright < 100 && Math.floor(tick / 8) % 2;
-  if (gh.state !== "eyes") {
-    g.fillStyle = fr ? (flash ? "#fff" : "#2b3bff") : COLORS[gh.id];
-    g.beginPath(); g.arc(cx, cy - 1, r, Math.PI, 0); g.lineTo(cx + r, cy + r);
-    const w = (Math.floor(tick / 6) % 2) * 2;
-    for (let i = 0; i < 3; i++) { g.lineTo(cx + r - (i * 2 + 1) * r / 3, cy + r - 4 + w); g.lineTo(cx + r - (i + 1) * 2 * r / 3, cy + r); }
-    g.closePath(); g.fill();
-  }
-  if (fr) {
-    g.fillStyle = flash ? "#f33" : "#ffd0a0"; g.fillRect(cx - 5, cy - 4, 3, 3); g.fillRect(cx + 2, cy - 4, 3, 3);
-    g.strokeStyle = g.fillStyle; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx - 6, cy + 5); g.lineTo(cx - 3, cy + 2); g.lineTo(cx, cy + 5); g.lineTo(cx + 3, cy + 2); g.lineTo(cx + 6, cy + 5); g.stroke();
-  } else {
-    g.fillStyle = "#fff"; g.beginPath(); g.arc(cx - 4, cy - 3, 3.6, 0, 7); g.arc(cx + 4, cy - 3, 3.6, 0, 7); g.fill();
-    g.fillStyle = "#1a2cff"; g.beginPath(); g.arc(cx - 4 + gh.dir.x * 1.8, cy - 3 + gh.dir.y * 1.8, 1.8, 0, 7); g.arc(cx + 4 + gh.dir.x * 1.8, cy - 3 + gh.dir.y * 1.8, 1.8, 0, 7); g.fill();
-  }
-}
-function pacDraw() {
-  g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height);
-  const col = state === "win" && Math.floor(winT / 12) % 2 ? "#fff" : "#1fa84a";
-  if (!mazeImg || mazeColor !== col) renderMaze(col);
-  drawSnow(); g.drawImage(mazeImg, 0, HUD);
-  txt("SCORE " + score, 8, 14, 16, "#fff", "left"); txt("BEST " + Math.max(hi, score), W * C - 8, 14, 16, "#ffd84d", "right"); txt("LEVEL " + level, W * C / 2, 32, 13, "#a99ee0");
-  if (dots) {
-    for (const [k, t] of dots) {
-      const x = k % W, y = Math.floor(k / W);
-      g.fillStyle = t === 1 ? "#fff" : "#ff3b3b"; g.beginPath();
-      if (t === 1) g.arc(x * C + C / 2, HUD + y * C + C / 2, 2.5, 0, 7);
-      else if (Math.floor(tick / 15) % 2 === 0) g.arc(x * C + C / 2, HUD + y * C + C / 2, 7, 0, 7);
-      g.fill();
-      if (t === 2 && Math.floor(tick / 15) % 2 === 0) { g.fillStyle = "#ffffffcc"; g.beginPath(); g.arc(x * C + C / 2 - 2, HUD + y * C + C / 2 - 2, 2, 0, 7); g.fill(); }
-    }
-  }
-  if (pac && state !== "title") {
-    const cx = pac.x * C + C / 2, cy = HUD + pac.y * C + C / 2, a = Math.atan2(pac.dir.y, pac.dir.x || (pac.dir.y ? 0 : -1));
-    if (state === "dying") { if (deathT < 90) pacShape(cx, cy, C * 0.48, -Math.PI / 2, Math.min(Math.PI, 0.2 + deathT * 0.035)); }
-    else { const m = (pac.dir.x || pac.dir.y) ? 0.05 + 0.3 * Math.abs(Math.sin(pac.anim * 0.35)) : 0.25; pacShape(cx, cy, C * 0.48, a, m); pacHat(cx, cy); }
-    if (state !== "dying" && state !== "win") ghosts.forEach(drawGhost);
-    else if (state === "win") ghosts.forEach(drawGhost);
-  }
-  for (let i = 0; i < Math.max(0, lives - (state === "dying" ? 0 : 0)); i++) pacShape(18 + i * 28, HUD + H * C + 16, 9, 0, 0.3);
-  for (const b of bullets) { const bx = b.x * C + C / 2, by = HUD + b.y * C + C / 2; g.fillStyle = "#ff6b2b66"; g.beginPath(); g.arc(bx - b.dir.x * 5, by - b.dir.y * 5, 3, 0, 7); g.fill(); g.fillStyle = "#ffb84d"; g.beginPath(); g.arc(bx, by, 3.8, 0, 7); g.fill(); }
-  if (state === "ready") txt("READY!", W * C / 2, HUD + 12 * C + C / 2, 20, "#ffe03a");
-  if (state === "title" || state === "over" || paused) {
-    g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
-    if (state === "title") {
-      txt("🎅 PAC-MAN 🎄", 228, 150, 40, "#ffe03a");
-      ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo + HEAT-SEEKING bullets!", "Eat every dot to win the level", "Press M for the game menu"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
-      txt("Press Space or tap to start", 228, 450, 22, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
-    } else if (state === "over") {
-      txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + score + (score >= hi && score > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff");
-      txt("Press Space or tap to play again", 228, 355, 18, "#ffe03a");
-    } else { txt("⏸ PAUSED", 228, 290, 44, "#fff"); txt("Press P or Esc to keep going", 228, 335, 18, "#ffe03a"); }
-  }
-}
-
 // ===== TETRIS =====
 const TW = 10, TH = 20; let TC = 26, TX = 16, TY = 50;
 const TSH = {
@@ -344,18 +55,18 @@ const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)"
 if (TOUCH) { TC = 23; TY = 104; TX = 113; }
 const TCOL = {G: "#4b5563", I: "#7fd8ff", O: "#ffd84d", T: "#d6222f", S: "#2ecc71", Z: "#ff7a3d", J: "#f4f1ff", L: "#ff8fb1"};
 const SNOW = Array.from({length: 70}, () => ({x: Math.random() * 456, y: Math.random() * 580, r: 1 + Math.random() * 2.5, v: 0.3 + Math.random() * 0.8, p: Math.random() * 6}));
-const isBlizzard = () => mode === "tetris" && tDiff === 2 && tLines >= 20 && tState !== "diff";
+const isBlizzard = () => false;
 function snowStep() {
   const b = isBlizzard();
   for (const s of SNOW) { s.y += s.v * (b ? 3.5 : 1); s.x += Math.sin(tick * 0.02 + s.p) * 0.4 + (b ? 2 : 0); if (s.y > 580) { s.y = -4; s.x = Math.random() * 456; } if (s.x > 460) s.x = -4; }
 }
 function drawSnow() { g.fillStyle = "#fff"; for (const s of SNOW) { g.globalAlpha = 0.4 + s.r / 5; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 7); g.fill(); } g.globalAlpha = 1; }
 function jingle() { [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659].forEach((f, i) => { if (f) tone(f, i % 4 === 2 ? 0.28 : 0.12, "triangle", 0.06, 0, i * 0.17); }); }
-function blizzard() { tMsg = "❄ BLIZZARD! ❄"; tMsgT = 180; tone(200, 0.8, "sawtooth", 0.08, 200); }
+function blizzard() {}
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
 let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
-let tDiff = 1, tDiffSel = 1;
+let tDiff = 1, tDiffSel = 1, tSwtbT = 0;
 const rnd = n => Math.floor(Math.random() * n);
 function tBagNext() {
   if (!tBag.length) { tBag = TNAMES.slice(); for (let i = tBag.length - 1; i > 0; i--) { const j = rnd(i + 1); [tBag[i], tBag[j]] = [tBag[j], tBag[i]]; } }
@@ -369,14 +80,16 @@ function tNew() {
   try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
-  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
   paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); jingle();
 }
-// Hard mode: every new level adds a random "coal" row at the bottom (3 rows on every 15th level)
+// Hard mode: every 7th level adds 1 or 2 random "coal" rows at the bottom
 function tLevelUp(old) {
-  if (tDiff !== 2 || tLevel <= old) return;
-  let n = 0; for (let l = old + 1; l <= tLevel; l++) n += l % 15 === 0 ? 3 : 1;
-  tGarbage += Math.min(6, n);
+  if (tLevel <= old) return;
+  for (let l = old + 1; l <= tLevel; l++) if (l % 5 === 0) { tSwtbT = 130; [1046, 1318, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.35, "sine", 0.06, 0, i * 0.08)); }
+  if (tDiff !== 2) return;
+  let n = 0; for (let l = old + 1; l <= tLevel; l++) if (l % 7 === 0) n += 1 + rnd(2); // only every 7th level: 1 or 2 rows
+  tGarbage = Math.min(2, tGarbage + n); // never more than 1 or 2 rows at a time
 }
 function tAddGarbage(n) {
   for (let y = 0; y < n; y++) if (tg[y].some(Boolean)) { tOver(); return false; }
@@ -385,8 +98,8 @@ function tAddGarbage(n) {
   tMsg = n > 1 ? "🎁 +" + n + " ROWS!" : "🎁 +1 ROW!"; tMsgT = 100; tone(150, 0.3, "sawtooth", 0.07, -80);
   return true;
 }
-// Hard mode shows only 1 next piece, +1 more every 3 levels (up to 5)
-function nextCount() { return tDiff === 2 ? Math.min(5, 1 + Math.floor((tLevel - 1) / 3)) : 3; }
+// you can only see 1 next piece
+function nextCount() { return 1; }
 function tSpawn(type) {
   if (!type && tGarbage > 0) { const n = tGarbage; tGarbage = 0; if (!tAddGarbage(n)) return; }
   tp = tMake(type || tNext.shift()); if (!type) tNext.push(tBagNext());
@@ -490,24 +203,27 @@ function botStep() {
 }
 function addLines() {
   if (tState === "over") return;
-  const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tLevelUp(oldL); tMsg = "+100 LINES!"; tMsgT = 90; if (tDiff === 2 && was < 20) blizzard();
+  const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90; tLevelUp(oldL); if (tDiff === 2 && was < 20) blizzard();
   [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
 }
-function skipLevels() {
+function skipLevels(n) {
+  n = n || 10;
   if (tState === "over") return;
-  const oldL = tLevel; tSkip += 10; tLevel += 10; tLevelUp(oldL); tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600);
+  const oldL = tLevel; tSkip += n; tLevel += n; tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600); tLevelUp(oldL);
 }
 // 3 difficulties: Easy is slow, Medium is normal, Hard starts faster and keeps speeding up after level 15
 function tGravity() {
   const L = tLevel - 1;
-  if (tDiff === 0) return {t: Math.ceil(GRAV[Math.min(L, 9)] * 2), rows: 1};
-  if (tDiff === 1) return {t: GRAV[Math.min(L, GRAV.length - 1)], rows: 1};
-  if (tLines >= 20) return {t: 1, rows: 1 + Math.floor((tLines - 20) / 4)};
-  return {t: Math.max(1, Math.ceil(GRAV[Math.min(L, GRAV.length - 1)] * 0.5)), rows: 1};
+  // gentle speed-up: only a little faster each level, and it stops getting faster at a playable speed
+  const med = Math.max(12, Math.round(48 - L * 2.5));
+  if (tDiff === 0) return {t: Math.max(30, 96 - L * 4), rows: 1};
+  if (tDiff === 1) return {t: med, rows: 1};
+  return {t: Math.max(9, Math.round(med * 0.8)), rows: 1};
 }
 function startDiff(i) { tDiff = i; tNew(); }
 function tUpdate() {
   tick++;
+  if (tSwtbT > 0) tSwtbT--;
   if (tBot && !paused) for (let i = 0; i < 8 && tState === "play"; i++) botStep();
   if (tMsgT > 0) tMsgT--;
   if (tState === "over" || tState === "diff") return;
@@ -525,7 +241,7 @@ function tUpdate() {
     for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= (tDiff === 2 && tLines >= 20 ? 12 : 30)) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) { if (++tLock >= (tDiff === 2 ? 24 : 30)) tLockPiece(); } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
@@ -559,14 +275,42 @@ function drawTree(cx, by) {
 function drawDiff() {
   xmasBg();
   xmasLights(20); txt("🎅 PICK A LEVEL 🎅", 228, 70, 34, "#ffe03a");
-  const D = [["1  EASY", "#5be07a", "Nice and slow. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Normal speed. Gets fast!"], ["3  HARD 🔥", "#ff5b5b", "BLIZZARD after 20 lines + naughty rows"], ];
+  const D = [["1  EASY", "#5be07a", "Nice and slow. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Normal speed. Gets fast!"], ["3  HARD", "#ff5b5b", ""], ];
   D.forEach((d, i) => {
     const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
     g.strokeStyle = tDiffSel === i ? d[1] : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, y, 360, 105);
-    txt(d[0], 228, y + 35, 28, d[1]); txt(d[2], 228, y + 70, 14, "#fff");
-    if (i === 2) txt("1 next piece (+1 per 3 levels) • 2x points", 228, y + 90, 12, "#ffb0b0");
+    txt(d[0], 228, y + (d[2] ? 35 : 52), 28, d[1]); if (d[2]) txt(d[2], 228, y + 70, 14, "#fff");
   });
   txt("Press 1, 2 or 3, or tap one", 228, 500, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
+}
+// Big icy "GREAT SWTB!" splash for a couple of seconds
+function drawSwtb() {
+  const age = 1 - tSwtbT / 130, a = Math.min(1, tSwtbT / 30);
+  const sc = age < 0.12 ? 0.1 + 1.05 * (age / 0.12) : Math.max(1, 1.15 - (age - 0.12) * 0.6);
+  g.save(); g.globalAlpha = a;
+  // frosty edges
+  const fr = g.createRadialGradient(228, 290, 120, 228, 290, 380); fr.addColorStop(0, "#9fe8ff00"); fr.addColorStop(1, "#bdf1ffcc");
+  g.fillStyle = fr; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#0a2a4a55"; g.fillRect(0, 150, cv.width, 280);
+  // icicles hanging from the top
+  g.fillStyle = "#e9fbff";
+  for (let i = 0; i < 12; i++) { const hh = (28 + (i % 3) * 22) * Math.min(1, age * 6); g.beginPath(); g.moveTo(i * 38 + 4, 0); g.lineTo(i * 38 + 34, 0); g.lineTo(i * 38 + 19, hh); g.closePath(); g.fill(); }
+  // snowflakes bursting out
+  for (let i = 0; i < 26; i++) {
+    const ang = i * 0.2417 + 0.3, r = age * (150 + (i % 6) * 55), x = 228 + Math.cos(ang) * r, y = 290 + Math.sin(ang) * r;
+    g.globalAlpha = a * (0.5 + 0.5 * Math.sin(tick * 0.3 + i)); txt("❄", x, y, 14 + (i % 4) * 7, "#e9fbff");
+  }
+  g.globalAlpha = a;
+  // the big word
+  g.translate(228, 285); g.scale(sc, sc); g.rotate(Math.sin(tick * 0.4) * 0.01);
+  g.shadowColor = "#7fe0ff"; g.shadowBlur = 35; g.lineJoin = "round"; g.lineWidth = 10; g.strokeStyle = "#0b4a8a";
+  const grad = g.createLinearGradient(0, -110, 0, 100); grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.5, "#a6ecff"); grad.addColorStop(1, "#3aa8ff");
+  g.font = "900 92px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.strokeText("GREAT", 0, -62); g.fillStyle = grad; g.fillText("GREAT", 0, -62);
+  g.font = "900 118px system-ui, sans-serif";
+  g.strokeText("SWTB!", 0, 38); g.fillStyle = grad; g.fillText("SWTB!", 0, 38);
+  g.shadowBlur = 0; g.restore();
+  g.save(); g.globalAlpha = a; txt("❄ ICE COLD! ❄", 228, 405, 24, "#e9fbff"); g.restore();
 }
 function tDraw() {
   if (tState === "diff") { drawDiff(); return; }
@@ -586,9 +330,9 @@ function tDraw() {
   }
   txt("SCORE", 8, 16, 13, "#a99ee0", "left"); txt(String(tScore), 8, 34, 18, "#fff", "left");
   txt("🎅🎄🎁", 228, 24, 22, "#fff");
-  txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD 🔥"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
+  txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
   const nn = nextCount();
-  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"];
+  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines  3 +3 levels"];
   if (TOUCH) {
     // phone: HOLD and NEXT pieces go across the top
     box(8, 44, 70, 52); txt("🎁 HOLD", 43, 53, 10, "#ffd84d"); tMini(tHold, 43, 79, 13);
@@ -601,96 +345,66 @@ function tDraw() {
   } else {
     const px = TX + TW * TC + 18;
     txt("🎁 HOLD", px + 60, TY + 8, 14, "#ffd84d"); box(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
-    txt("⭐ NEXT", px + 60, TY + 112, 14, "#ffd84d"); box(px, TY + 124, 120, 190);
-    const sz = nn > 3 ? 14 : 20, gap = 190 / nn;
+    txt("⭐ NEXT", px + 60, TY + 112, 14, "#ffd84d"); box(px, TY + 124, 120, 80);
+    const sz = 20, gap = 80 / nn;
     for (let i = 0; i < nn; i++) tMini(tNext[i], px + 60, TY + 124 + gap * (i + 0.5), sz);
-    txt("LEVEL", px + 60, TY + 340, 14, "#ffd84d"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
-    txt("LINES", px + 60, TY + 400, 14, "#ffd84d"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
-    hints.forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#9fd8c4"));
+    txt("LEVEL", px + 60, TY + 240, 14, "#ffd84d"); txt(String(tLevel), px + 60, TY + 265, 24, "#fff");
+    txt("LINES", px + 60, TY + 300, 14, "#ffd84d"); txt(String(tLines), px + 60, TY + 325, 24, "#fff");
+    hints.forEach((s, i) => txt(s, px + 60, TY + 380 + i * 16, 10, "#9fd8c4"));
   }
   if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
   if (isBlizzard()) drawSnow();
   if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 28, "#ffd84d");
+  if (tSwtbT > 0) drawSwtb();
   if (tState === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
-    if (tState === "over") { txt("GAME OVER 🎅", 228, 250, 40, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = menu", 228, 355, 17, "#ffe03a"); }
+    if (tState === "over") { txt("GAME OVER 🎅", 228, 250, 40, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = levels", 228, 355, 17, "#ffe03a"); }
     else { txt("⏸ PAUSED", 228, 290, 44, "#fff"); txt("Press P or Esc to keep going", 228, 335, 18, "#ffe03a"); }
   }
 }
 
-// ===== MENU =====
-let mode = "menu", menuSel = 0;
-const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Santa hat + heat-seeking gun!"}, {y: 320, emoji: "🎄", name: "TETRIS", sub: "Christmas edition! 🎅"}];
-function drawMenu() {
-  xmasBg();
-  xmasLights(22); txt("🎄 PICK A GAME 🎄", 228, 85, 36, "#ffe03a");
-  CARDS.forEach((c, i) => {
-    g.fillStyle = menuSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, c.y, 360, 150);
-    g.strokeStyle = menuSel === i ? "#ffe03a" : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, c.y, 360, 150);
-    txt(c.emoji, 120, c.y + 75, 60, "#fff"); txt(c.name, 275, c.y + 62, 32, "#fff"); txt(c.sub, 275, c.y + 100, 15, "#a99ee0"); txt(String(i + 1), 68, c.y + 20, 16, "#ffe03a");
-  });
-  txt("Press 1 or 2, or tap a game", 228, 520, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
-}
-function pick(i) {
-  menuSel = i; paused = false; $("pbtn").textContent = "⏸ Pause";
-  if (i === 0) { mode = "pac"; state = "title"; buildDots(); resetActors(); } else { mode = "tetris"; tState = "diff"; tDiffSel = 1; }
-}
-function toMenu() { mode = "menu"; paused = false; firing = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
+
+// ---------- Start on the level-pick screen ----------
+tState = "diff"; tDiffSel = 1;
+function toLevels() { tState = "diff"; tDiffSel = tDiff; paused = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
 
 // ---------- Input ----------
-const KEYS = {ArrowUp: UP, w: UP, ArrowLeft: LEFT, a: LEFT, ArrowDown: DOWN, s: DOWN, ArrowRight: RIGHT, d: RIGHT};
-function steer(d) {
-  if (state !== "play" && state !== "ready") return;
-  pac.want = d;
-  if (state === "play" && pac.dir.x === -d.x && pac.dir.y === -d.y) pac.dir = d;
-}
-const idle = () => mode === "menu" || (mode === "pac" ? state === "title" || state === "over" : tState === "over" || tState === "diff");
+const idle = () => tState === "over" || tState === "diff";
 function setPause(p) { if (idle()) return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
 addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (mode === "menu") {
-    if (k === "1") pick(0); else if (k === "2") pick(1);
-    else if (k === "ArrowLeft" || k === "ArrowUp") menuSel = 0; else if (k === "ArrowRight" || k === "ArrowDown") menuSel = 1;
-    else if (k === " " || k === "Enter") { e.preventDefault(); pick(menuSel); }
-    return;
-  }
-  if (k === "m") { toMenu(); return; }
+  if (k === "m") { toLevels(); return; }
   if (k === "p" || k === "Escape") { setPause(!paused); return; }
-  if (mode === "tetris") {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
-    if (e.repeat) return;
-    if (tState === "diff") {
-      if (k === "1" || k === "2" || k === "3") startDiff(+k - 1);
-      else if (k === "ArrowUp" || k === "ArrowLeft") tDiffSel = Math.max(0, tDiffSel - 1);
-      else if (k === "ArrowDown" || k === "ArrowRight") tDiffSel = Math.min(2, tDiffSel + 1);
-      else if (k === " " || k === "Enter") startDiff(tDiffSel);
-      return;
-    }
-    if (k === "b") { toggleBot(); return; }
-    if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
-    if (paused) return;
-    if (k === "ArrowLeft" || k === "a") { tDas = {dir: -1, t: 0}; tMove(-1); }
-    else if (k === "ArrowRight" || k === "d") { tDas = {dir: 1, t: 0}; tMove(1); }
-    else if (k === "ArrowDown") tSoft = true;
-    else if (k === "s") skipLevels();
-    else if (k === "l") addLines();
-    else if (k === " " || k === "x" || k === "ArrowUp") tRotate(1);
-    else if (k === "z") tRotate(-1);
-    else if (k === "w" || k === "Enter") tDrop();
-    else if (k === "c" || k === "Shift") tHoldPiece();
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
+  if (e.repeat) return;
+  if (tState === "diff") {
+    if (k === "1" || k === "2" || k === "3") startDiff(+k - 1);
+    else if (k === "ArrowUp" || k === "ArrowLeft") tDiffSel = Math.max(0, tDiffSel - 1);
+    else if (k === "ArrowDown" || k === "ArrowRight") tDiffSel = Math.min(2, tDiffSel + 1);
+    else if (k === " " || k === "Enter") startDiff(tDiffSel);
     return;
   }
-  if (KEYS[k]) { e.preventDefault(); if (!paused) steer(KEYS[k]); return; }
-  if (k === " " || k === "Enter") { e.preventDefault(); if (state === "title" || state === "over") newGame(); else firing = true; }
+  if (k === "b") { toggleBot(); return; }
+  if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
+  if (paused) return;
+  if (k === "ArrowLeft" || k === "a") { tDas = {dir: -1, t: 0}; tMove(-1); }
+  else if (k === "ArrowRight" || k === "d") { tDas = {dir: 1, t: 0}; tMove(1); }
+  else if (k === "ArrowDown") tSoft = true;
+  else if (k === "s") skipLevels(10);
+  else if (k === "3") skipLevels(3);
+  else if (k === "l") addLines();
+  else if (k === " " || k === "x" || k === "ArrowUp") tRotate(1);
+  else if (k === "z") tRotate(-1);
+  else if (k === "w" || k === "Enter") tDrop();
+  else if (k === "c" || k === "Shift") tHoldPiece();
 });
 addEventListener("keyup", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (e.key === " " || e.key === "Enter") firing = false;
   if ((k === "ArrowLeft" || k === "a") && tDas.dir === -1) tDas.dir = 0;
   if ((k === "ArrowRight" || k === "d") && tDas.dir === 1) tDas.dir = 0;
   if (k === "ArrowDown") tSoft = false;
 });
-addEventListener("blur", () => { firing = false; tSoft = false; tDas.dir = 0; });
+addEventListener("blur", () => { tSoft = false; tDas.dir = 0; });
 let sx = 0, sy = 0, moved = false, startY = 0, startT = 0, lpTimer = 0, longDone = false;
 const clearLP = () => { clearTimeout(lpTimer); lpTimer = 0; };
 cv.addEventListener("pointerdown", e => {
@@ -698,58 +412,46 @@ cv.addEventListener("pointerdown", e => {
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   clearLP();
   // holding a finger still = swap (hold) the piece
-  if (mode === "tetris" && tState === "play") lpTimer = setTimeout(() => { if (!moved && mode === "tetris" && !paused) { longDone = true; tHoldPiece(); } }, 450);
+  if (tState === "play") lpTimer = setTimeout(() => { if (!moved && !paused) { longDone = true; tHoldPiece(); } }, 450);
 });
 cv.addEventListener("pointermove", e => {
-  if (!(e.buttons || e.pointerType === "touch") || paused || mode === "menu") return;
+  if (!(e.buttons || e.pointerType === "touch") || paused) return;
   const dx = e.clientX - sx, dy = e.clientY - sy;
-  if (mode === "tetris") {
-    const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.9;
-    if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) { moved = true; clearLP(); tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
-    else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
-    return;
-  }
-  if (Math.hypot(dx, dy) > 22) { moved = true; steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP)); sx = e.clientX; sy = e.clientY; }
+  const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.9;
+  if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) { moved = true; clearLP(); tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
+  else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
 });
 cv.addEventListener("pointerup", e => {
   clearLP();
-  if (mode === "tetris" && moved && tState === "play" && !paused) {
+  if (moved && tState === "play" && !paused) {
     // a quick flick down = drop the piece all the way
     const dt = Math.max(1, performance.now() - startT), tot = e.clientY - startY;
     if (tot > 40 && tot / dt > 0.6) tDrop();
     return;
   }
   if (moved || longDone) return;
-  if (mode === "menu") { const r = cv.getBoundingClientRect(); pick((e.clientY - r.top) * cv.height / r.height < 300 ? 0 : 1); return; }
-  if (mode === "tetris") {
-    if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height; startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
-    else if (tState === "over") tNew(); else tRotate(1);
-    return;
-  }
-  if (state === "title" || state === "over") newGame();
-  else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70);
+  if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height; startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+  else if (tState === "over") tNew(); else tRotate(1);
 });
 cv.addEventListener("pointercancel", clearLP);
-$("menubtn").onclick = () => { if (mode !== "menu") toMenu(); };
+// no pinch-zoom, double-tap zoom or page wiggle on phones
+["gesturestart", "gesturechange", "gestureend", "dblclick", "contextmenu"].forEach(n => document.addEventListener(n, e => e.preventDefault(), {passive: false}));
+document.addEventListener("touchmove", e => e.preventDefault(), {passive: false});
+let lastEnd = 0;
+document.addEventListener("touchend", e => { const n = Date.now(); if (n - lastEnd < 400) e.preventDefault(); lastEnd = n; }, {passive: false});
+$("menubtn").onclick = () => toLevels();
 $("fsbtn").onclick = () => { try { const d = document, el = d.documentElement; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) {} };
 if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("fsbtn").style.display = "none";
-$("botbtn").onclick = () => { if (mode === "tetris") toggleBot(); };
+$("botbtn").onclick = () => toggleBot();
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
 
-// ---------- Main loop ----------
-buildDots(); resetActors();
-function draw() { if (mode === "menu") drawMenu(); else if (mode === "tetris") tDraw(); else pacDraw(); }
+// ---------- Main loop (fixed 60 updates per second) ----------
 const STEP = 1000 / 60; let last = performance.now(), acc = 0;
 function frame(now) {
   acc += Math.min(now - last, 250); last = now;
-  while (acc >= STEP) {
-    snowStep();
-    if (mode === "tetris") { if (!paused) tUpdate(); else tick++; }
-    else if (mode === "pac" && !paused && state !== "title" && state !== "over") update(); else tick++;
-    acc -= STEP;
-  }
-  draw(); requestAnimationFrame(frame);
+  while (acc >= STEP) { snowStep(); if (!paused) tUpdate(); else tick++; acc -= STEP; }
+  tDraw(); requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 </script>
