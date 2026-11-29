@@ -60,6 +60,7 @@ const COLORS = ["#ff3b3b", "#ffb8ff", "#3be8ff", "#ffb84d"];
 const SCATTER = [[17,0],[1,0],[17,20],[1,20]];
 const SCHEDULE = [420, 1200, 420, 1200, 300, 1200, 300, Infinity];
 let dots, pac, ghosts, score = 0, hi = 0, lives = 3, level = 1, state = "title", paused = false;
+let bullets = [], firing = false, fireCd = 0, shots = 0;
 let tick = 0, readyT = 0, deathT = 0, winT = 0, modeIdx = 0, modeT = 0, chain = 0, waka = 0, nextLife = 10000;
 try { hi = +localStorage.getItem("pm_hi") || 0; } catch (e) {}
 
@@ -88,7 +89,7 @@ function resetActors() {
     {id: 3, x: 10, y: 10, dir: NONE, state: "wait", wait: w * 5}
   ];
   ghosts.forEach(gh => { gh.fright = 0; gh.rev = false; gh.eyesT = 0; });
-  modeIdx = 0; modeT = 0; chain = 0;
+  modeIdx = 0; modeT = 0; chain = 0; bullets = []; fireCd = 0;
 }
 function startLevel() { buildDots(); resetActors(); state = "ready"; readyT = 150; tone(440, 0.15, "square", 0.06, 0, 0); tone(660, 0.15, "square", 0.06, 0, 0.15); tone(880, 0.3, "square", 0.06, 0, 0.3); }
 function newGame() { score = 0; lives = 3; level = 1; nextLife = 10000; paused = false; $("pbtn").textContent = "⏸ Pause"; startLevel(); }
@@ -147,6 +148,27 @@ function ghostDecide(gh) {
 }
 
 // ---------- Update (fixed 60 per second) ----------
+function shoot() {
+  const d = (pac.dir.x || pac.dir.y) ? pac.dir : pac.want;
+  bullets.push({x: pac.x, y: pac.y, dx: d.x, dy: d.y});
+  if (++shots % 2) tone(900 + Math.random() * 300, 0.05, "sawtooth", 0.03, -600);
+}
+function updateBullets() {
+  if (firing && fireCd <= 0) { shoot(); fireCd = 4; }
+  if (fireCd > 0) fireCd--;
+  for (const b of bullets) {
+    for (let s = 0; s < 3 && !b.dead; s++) {
+      b.x += b.dx * 0.15; b.y += b.dy * 0.15;
+      if (!open(Math.round(b.x), Math.round(b.y), false)) { b.dead = true; break; }
+      for (const gh of ghosts) {
+        if ((gh.state === "active" || gh.state === "leaving") && Math.hypot(gh.x - b.x, gh.y - b.y) < 0.6) {
+          gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; score += 100; b.dead = true; tone(700, 0.2, "square", 0.07, 500); break;
+        }
+      }
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+}
 function die() {
   state = "dying"; deathT = 0; lives--; tone(600, 0.9, "sawtooth", 0.08, -520);
 }
@@ -174,6 +196,7 @@ function update() {
     if (!dots.size) { state = "win"; winT = 0; [0, 1, 2, 3, 4].forEach(i => tone(500 + i * 120, 0.15, "square", 0.07, 0, i * 0.09)); return; }
   }
   if (score >= nextLife) { nextLife += 10000; lives++; tone(900, 0.4, "triangle", 0.1, 400); }
+  updateBullets();
   // ghosts
   for (const gh of ghosts) {
     if (gh.fright > 0) gh.fright--;
@@ -255,12 +278,13 @@ function draw() {
     else if (state === "win") ghosts.forEach(drawGhost);
   }
   for (let i = 0; i < Math.max(0, lives - (state === "dying" ? 0 : 0)); i++) pacShape(18 + i * 28, HUD + H * C + 16, 9, 0, 0.3);
+  g.fillStyle = "#ffb84d"; for (const b of bullets) { g.beginPath(); g.arc(b.x * C + C / 2, HUD + b.y * C + C / 2, 3.5, 0, 7); g.fill(); }
   if (state === "ready") txt("READY!", W * C / 2, HUD + 12 * C + C / 2, 20, "#ffe03a");
   if (state === "title" || state === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
     if (state === "title") {
       txt("🟡 PAC-MAN", 228, 150, 44, "#ffe03a");
-      ["Arrow keys / WASD / swipe to move", "Eat every dot to win the level", "Big flashing dots scare the ghosts!", "Then eat them for bonus points", "Use the tunnel in the middle to escape"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
+      ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo, shoot the ghosts!", "Eat every dot to win the level", "Big flashing dots scare ghosts too"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
       txt("Press Space or tap to start", 228, 450, 22, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
     } else if (state === "over") {
       txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + score + (score >= hi && score > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff");
@@ -281,8 +305,10 @@ addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === "p" || k === "Escape") { setPause(!paused); return; }
   if (KEYS[k]) { e.preventDefault(); if (!paused) steer(KEYS[k]); return; }
-  if (k === " " || k === "Enter") { e.preventDefault(); if (state === "title" || state === "over") newGame(); }
+  if (k === " " || k === "Enter") { e.preventDefault(); if (state === "title" || state === "over") newGame(); else firing = true; }
 });
+addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") firing = false; });
+addEventListener("blur", () => { firing = false; });
 let sx = 0, sy = 0, moved = false;
 cv.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
 cv.addEventListener("pointermove", e => {
@@ -290,7 +316,7 @@ cv.addEventListener("pointermove", e => {
   const dx = e.clientX - sx, dy = e.clientY - sy;
   if (Math.hypot(dx, dy) > 22) { moved = true; steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP)); sx = e.clientX; sy = e.clientY; }
 });
-cv.addEventListener("pointerup", () => { if (!moved && (state === "title" || state === "over")) newGame(); });
+cv.addEventListener("pointerup", () => { if (moved) return; if (state === "title" || state === "over") newGame(); else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70); });
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
 
