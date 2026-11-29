@@ -12,6 +12,7 @@
   #back { left:10px; }
   #pause { right:10px; }
   #mute { right:100px; }
+  #mode { left:130px; }
   #overlay { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,4,40,.8); text-align:center; z-index:5; }
   #overlay.show { display:grid; }
   #overlay h1 { font-size:clamp(36px,8vw,64px); margin:0 0 8px; }
@@ -22,6 +23,7 @@
 <body>
 <canvas id="c"></canvas>
 <a class="btn" id="back" href="../">← Arcade</a>
+<button class="btn" id="mode" title="Switch mode">Mode: Classic</button>
 <button class="btn" id="mute" title="Sound (M)">🔊</button>
 <button class="btn" id="pause" title="Pause (P / Esc)">⏸ Pause</button>
 <div id="overlay"><div>
@@ -56,6 +58,19 @@ let grid, tray, score, best = 0, combo, over, paused, started = false;
 let dragging = null; // {i, x, y}
 let particles = [], pops = [], flashes = [], shake = 0, shownScore = 0, banner = null;
 let muted = false;
+let mode = 'classic';
+try { if (localStorage.getItem('blockblast-mode') === 'sudoku') mode = 'sudoku'; } catch (e) {}
+function fullBoxes(g) {
+  const out = [];
+  if (mode !== 'sudoku') return out;
+  for (let br = 0; br < 3; br++) for (let bc = 0; bc < 3; bc++) {
+    let full = true;
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (!g[br * 3 + y][bc * 3 + x]) full = false;
+    if (full) out.push([br, bc]);
+  }
+  return out;
+}
+function setModeLabel() { $('mode').textContent = 'Mode: ' + (mode === 'sudoku' ? 'Sudoku' : 'Classic'); }
 let snow = Array.from({length:0},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,v:0.4+Math.random()*1.1,w:Math.random()*6.28}));
 
 try { best = +localStorage.getItem('blockblast-best') || 0; } catch (e) {}
@@ -147,13 +162,15 @@ function place(i, r, c) {
     if (grid[k].every(v => v)) rows.push(k);
     if (grid.every(row => row[k])) cols.push(k);
   }
-  const lines = rows.length + cols.length;
+  const boxes = fullBoxes(grid);
+  const lines = rows.length + cols.length + boxes.length;
   const cx = bx + (c + p.shape[0].length / 2) * cell, cy = by + (r + p.shape.length / 2) * cell;
   if (lines) {
     combo++;
     const toClear = new Set();
     rows.forEach(y => { for (let x = 0; x < N; x++) toClear.add(y * N + x); });
     cols.forEach(x => { for (let y = 0; y < N; y++) toClear.add(y * N + x); });
+    boxes.forEach(([br, bc]) => { for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) toClear.add((br * 3 + y) * N + bc * 3 + x); });
     toClear.forEach(k => {
       const y = Math.floor(k / N), x = k % N;
       burst(bx + (x + .5) * cell, by + (y + .5) * cell, grid[y][x]);
@@ -183,7 +200,7 @@ function place(i, r, c) {
 function saveGame() {
   try {
     if (over) localStorage.removeItem('blockblast-save');
-    else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo }));
+    else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo, mode }));
   } catch (e) {}
 }
 function loadGame() {
@@ -191,6 +208,7 @@ function loadGame() {
     const d = JSON.parse(localStorage.getItem('blockblast-save') || 'null');
     if (!d || d.grid.length !== N || d.grid.some(r => r.length !== N) || d.tray.length !== 3) return;
     if (!d.tray.some(t => t && canFitAnywhere.call(null, t.shape) !== undefined)) return;
+    mode = d.mode === 'sudoku' ? 'sudoku' : 'classic'; setModeLabel();
     grid = d.grid; tray = d.tray; score = d.score | 0; shownScore = score; combo = d.combo | 0;
     if (!tray.some(t => t && canFitAnywhere(t.shape))) reset();
   } catch (e) { reset(); }
@@ -223,6 +241,11 @@ function setPaused(p) {
 $('pause').onclick = () => setPaused(!paused);
 $('ovMain').onclick = () => { if (over) reset(); else setPaused(false); };
 $('ovRestart').onclick = reset;
+$('mode').onclick = () => {
+  mode = mode === 'sudoku' ? 'classic' : 'sudoku';
+  try { localStorage.setItem('blockblast-mode', mode); } catch (e) {}
+  setModeLabel(); reset();
+};
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊';
   try { localStorage.setItem('blockblast-muted', muted ? '1' : '0'); } catch (e) {}
@@ -351,8 +374,16 @@ function draw() {
   ctx.strokeStyle = '#18d4ff'; ctx.shadowColor = '#18d4ff'; ctx.shadowBlur = 16; ctx.lineWidth = 3; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.stroke(); ctx.shadowBlur = 0;
   ctx.fillStyle = '#150a3d'; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.fill();
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    ctx.fillStyle = (x + y) % 2 ? '#22126a' : '#1d0f5a';
+    ctx.fillStyle = mode === 'sudoku' ? (((x / 3 | 0) + (y / 3 | 0)) % 2 ? '#34209a' : '#170b45') : (x + y) % 2 ? '#22126a' : '#1d0f5a';
     rr(bx + x * cell + 1, by + y * cell + 1, cell - 2, cell - 2, cell * 0.12); ctx.fill();
+  }
+
+  if (mode === 'sudoku') {
+    ctx.strokeStyle = '#18d4ff'; ctx.lineWidth = 2;
+    for (let k = 1; k < 3; k++) {
+      ctx.beginPath(); ctx.moveTo(bx + k * 3 * cell, by); ctx.lineTo(bx + k * 3 * cell, by + N * cell);
+      ctx.moveTo(bx, by + k * 3 * cell); ctx.lineTo(bx + N * cell, by + k * 3 * cell); ctx.stroke();
+    }
   }
 
   // ghost preview + would-clear highlight
@@ -368,6 +399,7 @@ function draw() {
         if (tmp[k].every(v => v)) { rr(bx, by + k * cell, N * cell, cell, 6); ctx.fill(); }
         if (tmp.every(row => row[k])) { rr(bx + k * cell, by, cell, N * cell, 6); ctx.fill(); }
       }
+      fullBoxes(tmp).forEach(([br, bc]) => { rr(bx + bc * 3 * cell, by + br * 3 * cell, 3 * cell, 3 * cell, 6); ctx.fill(); });
       drawPiece(p, bx + t.c * cell, by + t.r * cell, cell, 0.45);
     }
   }
@@ -438,7 +470,7 @@ function frame(now) {
   draw();
   requestAnimationFrame(frame);
 }
-reset(); loadGame(); resize();
+setModeLabel(); reset(); loadGame(); resize();
 document.addEventListener('click', e => { if (e.target && e.target.blur) e.target.blur(); });
 requestAnimationFrame(frame);
 })();
