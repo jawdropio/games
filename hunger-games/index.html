@@ -99,7 +99,7 @@
   let fighters = [], bullets = [], obstacles = [], crates = [], apples = [], bushes = [], drops = [], fires = [], animals = [];
   let parts = [], feed = [], targets = [], pops = [], fallen = [], platforms = [], player = null, corn = { x: 2000, y: 2000 };
   let scenery = [], mapChoice = -1, curMapName = '';
-  let curLandmarks = null, curMazes = 1, curClimate = 'mild', curRelief = 1, tice = null, ZR0 = 3100;   // per-map traits
+  let curLandmarks = null, curMazes = 1, curClimate = 'mild', curRelief = 1, tice = null, ZR0 = 3100, curWinter = false;   // per-map traits
   let endTimer = 0, result = '', place = 0, winnerName = '';
   let trainScore = 0, trainLeft = 0, trainTried = {}, rating = 0, tributes = [];
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
@@ -667,10 +667,10 @@
     let tt = 'oak';
     if (kd === K.SNOW) tt = 'pine';
     else if (kd === K.SAND) tt = r < 0.4 ? 'palm' : r < 0.7 ? 'cactus' : 'dead';
-    else if (kd === K.FOREST) tt = r < 0.5 ? 'oak' : r < 0.75 ? 'birch' : 'pine';
+    else if (kd === K.FOREST) tt = curWinter ? (r < 0.9 ? 'pine' : 'birch') : r < 0.5 ? 'oak' : r < 0.75 ? 'birch' : 'pine';
     else if (kd === K.ROCKY || kd === K.MOUNT) tt = 'pine';
     else tt = r < 0.7 ? 'oak' : 'birch';
-    const o = { x, y, r: rand(18, 26), kind: 'tree', tt, snow: kd === K.SNOW, v: Math.random(), lean: rand(-0.12, 0.12) };
+    const o = { x, y, r: rand(18, 26), kind: 'tree', tt, snow: kd === K.SNOW || (curWinter && tt === 'pine'), v: Math.random(), lean: rand(-0.12, 0.12) };
     sizeObstacle(o);
     return o;
   }
@@ -748,7 +748,7 @@
     loadMapData(map);
     { const co = (map.objects || []).find(o => o.type === 'corn'); corn = co ? { x: (co.x + 0.5) * TS, y: (co.y + 0.5) * TS } : { x: WORLD / 2, y: WORLD / 2 }; }
     ZR0 = Math.max(Math.hypot(corn.x, corn.y), Math.hypot(WORLD - corn.x, corn.y), Math.hypot(corn.x, WORLD - corn.y), Math.hypot(WORLD - corn.x, WORLD - corn.y)) + 60;   // the red wall starts at the far corners of the map
-    curLandmarks = map.landmarks || null; curMazes = map.maze === undefined ? 1 : map.maze; curClimate = map.climate || 'mild'; curRelief = map.relief || 1;
+    curLandmarks = map.landmarks || null; curMazes = map.maze === undefined ? 1 : map.maze; curClimate = map.climate || 'mild'; curRelief = map.relief || 1; curWinter = !!map.winter;
     buildTerrain(map);
     { let n = 0, sx = 0, sy = 0; for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) if (tkind[ty * NT + tx] === K.LAVA) { n++; sx += tx; sy += ty; } volcano = n >= 6 ? { x: (sx / n + 0.5) * TS, y: (sy / n + 0.5) * TS } : null; nextEruption = COUNTDOWN + 20 * 60; }
     curMapName = map.name || 'Arena'; addFeed('🗺️ Map: ' + curMapName);
@@ -841,7 +841,7 @@
     for (let ty = 0; ty < NT && made < 3800; ty++) for (let tx = 0; tx < NT && made < 3800; tx++) {
       const k = tkind[ty * NT + tx];
       let chance = 0, kind = 'tree';
-      if (k === K.FOREST) chance = forestChance; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
+      if (k === K.FOREST) chance = forestChance; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = curWinter ? 0.12 : 0.07; else if (k === K.SAND) chance = 0.04;
       else if (k === K.RUINS) { chance = 0.5; kind = Math.random() < 0.55 ? 'house' : 'pillar'; } else if (k === K.ROCKY) { chance = 0.08; kind = 'rock'; }
       for (let rep = 0; rep < Math.ceil(chance); rep++) {      // a thick forest can have 2 trees in one square
         if (Math.random() >= Math.min(1, chance - rep)) continue;
@@ -2168,7 +2168,7 @@
     let near = false;
     for (const fr of fires) if (Math.hypot(fr.x - f.x, fr.y - f.y) < 170) { near = true; break; }
     if (f.isPlayer && !near) for (const o of obstacles) if (o.shelter && Math.abs(o.x - f.x) < 90 && Math.abs(o.y - f.y) < 90) { near = true; break; }   // a shelter keeps you warm
-    let cold = kd === K.SNOW ? 0.016 + 0.012 * night : (night > 0.5 ? 0.004 : 0);
+    let cold = (kd === K.SNOW || (curWinter && kd !== K.WATER)) ? 0.016 + 0.012 * night : (night > 0.5 ? 0.004 : 0);
     cold += 0.008 * rn + 0.008 * sn;                                     // wet and snowy weather is cold
     if (near) f.warmth = Math.min(100, f.warmth + 0.3);
     else if (cold > 0) f.warmth = Math.max(0, f.warmth - cold * (f.cloak > 0 ? 0.15 : 1) * (f.isPlayer ? 1 : 0.25));
