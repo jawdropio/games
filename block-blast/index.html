@@ -131,6 +131,7 @@ function reset() {
   particles = []; pops = []; flashes = []; banner = null; shake = 0;
   dealTray();
   $('overlay').classList.remove('show');
+  try { localStorage.removeItem('blockblast-save'); } catch (e) {}
 }
 function cellCount(s) { let n = 0; s.forEach(r => r.forEach(v => n += v)); return n; }
 
@@ -177,6 +178,22 @@ function place(i, r, c) {
   if (score > best) { best = score; try { localStorage.setItem('blockblast-best', best); } catch (e) {} }
   if (tray.every(t => !t)) dealTray();
   if (!tray.some(t => t && canFitAnywhere(t.shape))) endGame();
+  saveGame();
+}
+function saveGame() {
+  try {
+    if (over) localStorage.removeItem('blockblast-save');
+    else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo }));
+  } catch (e) {}
+}
+function loadGame() {
+  try {
+    const d = JSON.parse(localStorage.getItem('blockblast-save') || 'null');
+    if (!d || d.grid.length !== N || d.grid.some(r => r.length !== N) || d.tray.length !== 3) return;
+    if (!d.tray.some(t => t && canFitAnywhere.call(null, t.shape) !== undefined)) return;
+    grid = d.grid; tray = d.tray; score = d.score | 0; shownScore = score; combo = d.combo | 0;
+    if (!tray.some(t => t && canFitAnywhere(t.shape))) reset();
+  } catch (e) { reset(); }
 }
 function burst(x, y, color) {
   for (let i = 0; i < 6; i++) {
@@ -421,7 +438,8 @@ function frame(now) {
   draw();
   requestAnimationFrame(frame);
 }
-reset(); resize();
+reset(); loadGame(); resize();
+document.addEventListener('click', e => { if (e.target && e.target.blur) e.target.blur(); });
 requestAnimationFrame(frame);
 })();
 </script>
