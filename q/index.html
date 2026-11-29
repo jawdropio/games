@@ -3,239 +3,355 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dad Joke Machine</title>
+<title>Pac-Doku-Tris</title>
 <style>
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
-  body { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px; }
-  .top { position:fixed; top:12px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; }
+  body { display:flex; align-items:center; justify-content:center; }
+  .top { position:fixed; top:8px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; z-index:2; }
   a { color:#a99ee0; text-decoration:none; font-weight:700; }
-  button { font:inherit; font-weight:800; border:0; border-radius:14px; padding:12px 18px; cursor:pointer; color:#120b2e; background:#ffd84d; }
-  button:hover { filter:brightness(1.1); }
-  button.small { background:#2b2060; color:#f4f1ff; padding:8px 12px; margin-left:6px; }
-  h1 { margin:0 0 4px; font-size:clamp(24px,5vw,40px); }
-  #count { color:#a99ee0; margin-bottom:14px; }
-  #card { width:min(720px,94vw); min-height:230px; background:#241852; border-radius:24px; padding:24px; display:flex; flex-direction:column; justify-content:center; gap:16px; box-shadow:0 8px 30px #0008; }
-  #setup { font-size:clamp(20px,4vw,30px); font-weight:700; }
-  #punch { font-size:clamp(20px,4vw,30px); color:#ffd84d; min-height:1.3em; font-weight:800; }
-  .row { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; justify-content:center; }
-  #score { margin-top:12px; color:#a99ee0; }
-  #vids { position:fixed; inset:0; background:#120b2ef2; display:none; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:12px; }
-  #vids.on { display:flex; }
-  #vids video { max-width:94vw; max-height:60vh; border-radius:16px; background:#000; }
-  #vtitle { font-weight:800; }
-  #pause { position:fixed; inset:0; background:#120b2ecc; display:none; place-items:center; font-size:40px; font-weight:800; }
-  #pause.on { display:grid; }
+  button { font:inherit; font-weight:800; border:0; border-radius:12px; padding:6px 12px; margin-left:6px; cursor:pointer; background:#2b2060; color:#f4f1ff; }
+  canvas { margin-top:34px; height:min(calc(100vh - 44px), calc((100vw - 16px) * 610 / 360)); aspect-ratio:360/610; touch-action:none; border-radius:12px; background:#120b2e; }
 </style>
 </head>
 <body>
-<div class="top">
-  <a href="../">← Arcade</a>
-  <div><button class="small" id="vbtn">🐶 Dog Videos</button><button class="small" id="auto">▶ Auto</button><button class="small" id="snd">🔊</button><button class="small" id="pbtn">⏸ Pause</button></div>
-</div>
-<h1>😂 Dad Joke Machine</h1>
-<div id="count"></div>
-<div id="card"><div id="setup"></div><div id="punch"></div></div>
-<div class="row">
-  <button id="reveal">Punchline! (Space)</button>
-  <button id="next">Next joke ➡</button>
-  <button id="laugh">😂 Haha</button>
-  <button id="groan">🙄 Groan</button>
-</div>
-<div id="score"></div>
-<div id="vids"><div id="vtitle"></div><video id="vid" controls playsinline></video><div class="row"><button id="vprev">⬅ Back</button><button id="vnext">Next video ➡</button><button id="vclose">✖ Close</button></div></div>
-<div id="pause"><div>⏸ Paused<div style="font-size:18px;margin-top:10px">Press P or Esc to keep going</div></div></div>
-
+<div class="top"><a href="../">← Arcade</a><div><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<canvas id="c"></canvas>
 <script>
-// ---------- Joke data ----------
-const CLASSICS = [
-["Why don't skeletons fight each other?","They don't have the guts."],
-["What do you call a fake noodle?","An impasta!"],
-["Why did the scarecrow win an award?","He was outstanding in his field!"],
-["I only know 25 letters of the alphabet.","I don't know Y."],
-["What do you call cheese that isn't yours?","Nacho cheese!"],
-["Why can't you trust stairs?","They're always up to something."],
-["What did the ocean say to the beach?","Nothing, it just waved."],
-["Why did the bicycle fall over?","It was two tired."],
-["What do you call a bear with no teeth?","A gummy bear!"],
-["Why did the cookie go to the doctor?","It felt crumby."],
-["What's brown and sticky?","A stick!"],
-["Why do bees have sticky hair?","They use honeycombs."],
-["What do you call a sleeping bull?","A bulldozer!"],
-["How does a penguin build its house?","Igloos it together."],
-["Why did the math book look sad?","It had too many problems."],
-["What do you call a dinosaur that crashes his car?","Tyrannosaurus wrecks!"],
-["What did one wall say to the other?","I'll meet you at the corner."],
-["How does the moon cut his hair?","Eclipse it."],
-["What do you call a pig that does karate?","A pork chop!"],
-["Why did the tomato turn red?","It saw the salad dressing!"],
-["What do you call a snowman in summer?","A puddle!"],
-["What do elves learn in school?","The elf-abet!"],
-["Why was the broom late?","It over-swept."],
-["What's a ghost's favorite fruit?","Boo-berries!"],
-["What did the left eye say to the right eye?","Between us, something smells."],
-["Why did the golfer bring two pairs of pants?","In case he got a hole in one."],
-["What do you call a boomerang that doesn't come back?","A stick."],
-["Why do cows wear bells?","Their horns don't work."],
-["What kind of music do mummies listen to?","Wrap music!"],
-["How do you organize a space party?","You planet."],
-["What do you call a sleepy dinosaur?","A dino-snore!"],
-["What has ears but cannot hear?","A cornfield."],
-["Why couldn't the pony sing?","She was a little horse."],
-["What do you call a fish wearing a bowtie?","Sofishticated."],
-["What's orange and sounds like a parrot?","A carrot!"],
-["Why did the picture go to jail?","It was framed."],
-["What do you call a lazy kangaroo?","A pouch potato."],
-["I used to hate facial hair...","but then it grew on me."],
-["What do you call a factory that makes okay products?","A satisfactory."],
-["Did you hear about the restaurant on the moon?","Great food, no atmosphere."],
-["Why did the invisible man turn down the job?","He couldn't see himself doing it."],
-["What did the zero say to the eight?","Nice belt!"],
-["Why was 6 afraid of 7?","Because 7 8 9!"],
-["What do you call two birds in love?","Tweet-hearts."],
-["Why did the banana go to the doctor?","It wasn't peeling well."],
-["Why did the pizza maker go broke?","He just couldn't make enough dough."],
-["What do you call a magic dog?","A labracadabrador."],
-["What did the grape do when it got stepped on?","It let out a little whine."],
-["Why are ghosts bad liars?","You can see right through them."],
-["What did the janitor say when he jumped out of the closet?","Supplies!"],
-["Why did the computer go to the doctor?","It had a virus."],
-["What do you call a cow with no legs?","Ground beef."],
-["How do you catch a squirrel?","Climb a tree and act like a nut."],
-["What time is it when an elephant sits on the fence?","Time to get a new fence."],
-["Why don't eggs tell jokes?","They'd crack each other up."],
-["Why did the student eat his homework?","The teacher said it was a piece of cake."],
-["Why do seagulls fly over the sea?","If they flew over the bay, they'd be bagels."],
-["What's a pirate's favorite letter?","You'd think R, but it's the C."],
-["What did the pencil say to the paper?","I dot my i's on you."],
-["Why did the mushroom get invited to every party?","He's a fungi!"],
-["What do you call a belt made of watches?","A waist of time."],
-["Why can't a nose be 12 inches long?","Because then it'd be a foot."]
-];
-const KNOCK = [
-["Lettuce","Lettuce in, it's cold out here!"],["Boo","Don't cry, it's only a joke!"],
-["Orange","Orange you glad I didn't say banana?"],["Olive","Olive you!"],
-["Tank","You're welcome!"],["Atch","Bless you!"],["Dozen","Dozen anybody want to let me in?"],
-["Howl","Howl you know unless you open the door?"],["Cash","No thanks, I prefer peanuts."],
-["Wooden shoe","Wooden shoe like to hear another joke?"],["Justin","Justin time for dinner!"],
-["Ice cream","Ice cream if you don't let me in!"],["Alpaca","Alpaca the suitcase, you load the car."],
-["Honey bee","Honey bee a dear and open the door."],["Water","Water you doing in my house?"]
-];
-const HI = ["hungry","tired","thirsty","bored","cold","hot","sleepy","happy","sad","late","lost","stuck","confused","excited","nervous","grumpy","dizzy","sneezy","busy","ready","hiding","sorry","sticky","sweaty","starving","freezing","jumpy","goofy","silly","dusty","muddy","cranky","crunchy","fluffy","tiny","huge","brave","scared","shy","loud","quiet","fast","slow","dreaming","winning","losing","laughing","eating","napping","bouncing","itchy","cheesy","soggy","wiggly","giggly","funky","spooky","lucky","proud","curious"];
-const THINGS = ["chicken","banana","pizza","robot","snowman","dinosaur","penguin","pickle","sock","noodle","cow","potato","pancake","ghost","wizard","pirate","ninja","dragon","hamburger","cupcake","turtle","octopus","alien","teddy bear","taco","cactus","skateboard","unicorn","goldfish","cookie","broccoli","marshmallow","zombie","kangaroo","donut","llama","giraffe","hot dog","bumblebee","snail","monkey","walrus","trampoline","jellyfish","burrito","sloth","spider","gorilla","meatball","clown","mummy","vampire","raccoon","squirrel","waffle","toaster","backpack","pumpkin","caterpillar","grandpa robot","sandwich","flamingo","hippo","bat","parrot","T. rex","mermaid","fairy"];
-const REASONS = ["To get to the other side!","It heard the other side had better snacks.","To dodge a pop quiz.","It wanted to see what was over there. (Spoiler: more road.)","To escape a really long dad joke.","It forgot its lunch on the other side.","It was tired of the same old sidewalk.","To catch the ice cream truck!","It was late for a very important nap.","The other side had free Wi-Fi.","It lost a bet with a squirrel.","To get a better view of the sunset.","The crossing guard gave it a thumbs up.","It was following the yellow line, and the yellow line walked off.","To get to the other slide at the playground.","It was practicing for the Olympics.","To avoid doing the dishes.","It needed to borrow a cup of sugar.","Because the road was lava. Okay, it was just hot.","It was on its way to a pillow fight.","To high-five a friend on the other side.","Because its mom said look both ways. It looked. Twice.","It wanted to see its favorite cartoon.","To win the world's slowest race.","Someone yelled FREE PIZZA over there.","It was chasing a runaway balloon.","To get to the sock sale.","It had a secret dance party to attend.","Because the traffic light was on a break.","To prove it could do it with no hands.","It wanted to sing on the other side. Better acoustics.","Because it ran out of jokes on this side.","It had a date with a trampoline.","To find the world's biggest puddle.","It heard there was cake.","Because crossing under was too much digging.","To tell a friend a super-secret secret.","It was rolling, bouncing, or maybe skipping. Nobody knows.","To get a front-row seat at the parade.","Because that's what the cool kids do.","It wanted to put the 'cross' in 'crossword'.","To ask for directions back.","It got a text: 'Come over, we have snacks.'","To see if the grass was greener. It was.","It had no idea. It just followed the crowd."];
-const MIX = ["frog","cow","duck","bear","lion","goat","sheep","horse","pig","dog","cat","mouse","whale","shark","snake","monkey","zebra","camel","hippo","parrot","turtle","rabbit","penguin","giraffe","owl","tiger","wolf","deer","moose","skunk","eagle","pony","llama","walrus","gorilla","crab","bee","ant","fox","donkey","seal","bat","chicken","panda","dragon","unicorn","robot","ghost","pickle","taco","banana","pizza","potato","cookie","donut","pancake","octopus","koala","kangaroo","cheetah"];
-const TAILS = ["Nobody knows, but it's super fluffy.","It's weird, but it's got great hair.","Scientists are still scratching their heads.","It's very confused, but very friendly.","Don't ask what it eats for lunch.","It can't be tamed, but it can be tickled.","It's the world's best hide-and-seek player.","Please don't let it near the couch.","It sneezes confetti.","It has its own fan club."];
-
-const mash = (a,b) => a.slice(0, Math.ceil(a.length/2)) + b.slice(Math.floor(b.length/2));
-const HI_T = [
-  x => ["I'm " + x + ".", "Hi " + x + ", I'm Dad!"],
-  x => ["I'm really " + x + ".", "Hi really " + x + ", I'm Dad!"],
-  x => ["Dad, I am " + x + "!", "Hi " + x + "! Wait, you called me Dad. That's my name too!"]
-];
-const sizes = [CLASSICS.length, KNOCK.length, HI.length * HI_T.length, THINGS.length * REASONS.length, MIX.length * (MIX.length - 1)];
-const TOTAL = sizes.reduce((a,b) => a + b, 0);
-
-function getJoke(i) {
-  if (i < sizes[0]) return CLASSICS[i];
-  i -= sizes[0];
-  if (i < sizes[1]) return ["Knock knock! Who's there? " + KNOCK[i][0] + ".", KNOCK[i][0] + " who? " + KNOCK[i][1]];
-  i -= sizes[1];
-  if (i < sizes[2]) return HI_T[i % HI_T.length](HI[Math.floor(i / HI_T.length)]);
-  i -= sizes[2];
-  if (i < sizes[3]) return ["Why did the " + THINGS[Math.floor(i / REASONS.length)] + " cross the road?", REASONS[i % REASONS.length]];
-  i -= sizes[3];
-  const n = MIX.length - 1, a = Math.floor(i / n); let b = i % n; if (b >= a) b++;
-  return ["What do you get when you cross a " + MIX[a] + " with a " + MIX[b] + "?", "A " + mash(MIX[a], MIX[b]) + "! " + TAILS[i % TAILS.length]];
-}
-
-// ---------- State ----------
+// ===== Pac-Doku-Tris: Pac-Man + Tetris + Sudoku =====
+const W = 9, H = 13, C = 40, HUD = 90;
 const $ = id => document.getElementById(id);
-let order = [], pos = -1, revealed = false, auto = false, paused = false, sound = true, timer = 0;
-let laughs = 0, groans = 0;
-try { laughs = +localStorage.getItem("djm_laughs") || 0; groans = +localStorage.getItem("djm_groans") || 0; } catch (e) {}
-function save() { try { localStorage.setItem("djm_laughs", laughs); localStorage.setItem("djm_groans", groans); } catch (e) {} }
-function shuffle() {
-  order = Array.from({length: TOTAL}, (_, i) => i);
-  for (let i = TOTAL - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-  pos = -1;
-}
-function showScore() { $("score").textContent = "😂 " + laughs + "   🙄 " + groans; }
+const cv = $("c"), g = cv.getContext("2d");
+cv.width = W * C; cv.height = HUD + H * C;
 
 // ---------- Sound ----------
-let ac = null;
-function hit(t, freq, len, type, vol) {
-  const o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 0.4, t + len);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len);
-}
-function rimshot() {
+let sound = true, ac = null;
+function tone(f, d, type, v, slide, delay) {
   if (!sound) return;
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
-    const t = ac.currentTime;
-    hit(t, 200, 0.12, "triangle", 0.5); hit(t + 0.15, 150, 0.12, "triangle", 0.5);
-    hit(t + 0.4, 1800, 0.5, "sawtooth", 0.12);
+    const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), gn = ac.createGain();
+    o.type = type || "square"; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+    gn.gain.setValueAtTime(v || 0.07, t); gn.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(gn); gn.connect(ac.destination); o.start(t); o.stop(t + d);
   } catch (e) {}
 }
 
-// ---------- Actions ----------
-function next() {
-  pos++; if (pos >= TOTAL) shuffle(), pos = 0;
-  const j = getJoke(order[pos]);
-  $("setup").textContent = j[0]; $("punch").textContent = ""; revealed = false; timer = 0;
-  $("count").textContent = "Joke " + (pos + 1).toLocaleString() + " of " + TOTAL.toLocaleString() + " (no repeats!)";
+// ---------- Tetris pieces ----------
+const SHAPES = [
+  [[0,0],[1,0],[2,0],[3,0]], [[0,0],[1,0],[0,1],[1,1]], [[1,0],[0,1],[1,1],[2,1]],
+  [[1,0],[2,0],[0,1],[1,1]], [[0,0],[1,0],[1,1],[2,1]], [[0,0],[0,1],[1,1],[2,1]], [[2,0],[0,1],[1,1],[2,1]]
+];
+const COLORS = ["#4dd2ff","#ffd84d","#b36bff","#5be07a","#ff6b6b","#5c7cff","#ff9f43"];
+const GHOST_COLORS = ["#ff5b5b","#ff9ee0","#5be0e0","#ffa94d"];
+function rot(cells) {
+  const r = cells.map(([x, y]) => [-y, x]);
+  const mx = Math.min(...r.map(c => c[0])), my = Math.min(...r.map(c => c[1]));
+  return r.map(([x, y]) => [x - mx, y - my]);
 }
-function reveal() {
-  if (revealed) return;
-  $("punch").textContent = getJoke(order[pos])[1]; revealed = true; timer = 0; rimshot();
-}
-function setPaused(p) { paused = p; $("pause").classList.toggle("on", p); }
-$("reveal").onclick = () => reveal();
-$("next").onclick = () => next();
-$("laugh").onclick = () => { laughs++; save(); showScore(); if (!revealed) reveal(); };
-$("groan").onclick = () => { groans++; save(); showScore(); if (!revealed) reveal(); };
-$("auto").onclick = () => { auto = !auto; timer = 0; $("auto").textContent = auto ? "⏹ Auto" : "▶ Auto"; };
-$("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
-$("pbtn").onclick = () => setPaused(!paused);
-$("pause").onclick = () => setPaused(false);
-addEventListener("keydown", e => {
-  if ($("vids").classList.contains("on")) { if (e.key === "Escape") openVids(false); }
-  else if (e.key === "p" || e.key === "P" || e.key === "Escape") setPaused(!paused);
-  else if (paused) return;
-  else if (e.key === " " || e.key === "Enter") { e.preventDefault(); revealed ? next() : reveal(); }
-  else if (e.key === "ArrowRight") next();
-});
+const ri = n => Math.floor(Math.random() * n);
 
-// ---------- Dog videos (files listed in assets/videos.json) ----------
-let vlist = [], vi = 0;
-try { fetch("assets/videos.json").then(r => r.json()).then(l => { vlist = l; }).catch(() => {}); } catch (e) {}
-function showVid() {
-  const v = $("vid");
-  if (!vlist.length) { v.removeAttribute("src"); v.style.display = "none"; $("vtitle").textContent = "No dog videos yet! Upload one and tell me its name. 🐶"; return; }
-  v.style.display = ""; const it = vlist[vi]; v.src = "assets/" + it.file; $("vtitle").textContent = "🐶 " + it.title + " (" + (vi + 1) + "/" + vlist.length + ")"; v.play().catch(() => {});
-}
-function openVids(on) { $("vids").classList.toggle("on", on); if (on) showVid(); else $("vid").pause(); }
-$("vbtn").onclick = () => openVids(true);
-$("vclose").onclick = () => openVids(false);
-$("vnext").onclick = () => { if (vlist.length) { vi = (vi + 1) % vlist.length; showVid(); } };
-$("vprev").onclick = () => { if (vlist.length) { vi = (vi - 1 + vlist.length) % vlist.length; showVid(); } };
+// ---------- State ----------
+let grid, pellets, pac, ghosts, piece, score, lives, lines, level, got, scaredT, chompCd, msgT, msgTxt;
+let tick = 0, state = "title", paused = false, gTimer = 0, pelT = 0, hi = 0, dCache = null, dTick = -1;
+try { hi = +localStorage.getItem("pdt_hi") || 0; } catch (e) {}
+function msg(t) { msgTxt = t; msgT = 150; }
 
-// ---------- Fixed 60-updates-per-second loop (runs auto-play) ----------
-const STEP = 1000 / 60; let last = performance.now(), acc = 0;
+function newGame() {
+  grid = Array.from({length: H}, () => Array(W).fill(0));
+  pellets = new Map(); ghosts = []; got = Array(9).fill(false);
+  score = 0; lives = 3; lines = 0; level = 1; scaredT = 0; chompCd = 0; msgT = 0; gTimer = 0; pelT = 0;
+  pac = {x: 4, y: H - 1, dir: {x: 1, y: 0}, want: {x: 1, y: 0}, t: 0, inv: 120};
+  addGhost(); addGhost(); spawnPiece();
+  for (let i = 0; i < 8; i++) addPellet();
+  state = "play"; paused = false; $("pbtn").textContent = "⏸ Pause";
+  msg("Eat 1-9 once each = SUDOKU!");
+}
+function gameOver() {
+  state = "over"; tone(300, 0.8, "sawtooth", 0.1, -250);
+  if (score > hi) { hi = score; try { localStorage.setItem("pdt_hi", hi); } catch (e) {} }
+}
+
+// ---------- Board helpers ----------
+function fits(cells, x, y) {
+  return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < W && Y < H && (Y < 0 || grid[Y][X] === 0); });
+}
+function covers(x, y) { return !!piece && piece.cells.some(([cx, cy]) => piece.x + cx === x && piece.y + cy === y); }
+function free(x, y) { return x >= 0 && x < W && y >= 0 && y < H && grid[y][x] === 0 && !covers(x, y); }
+function overlaps(cells, px, py, x, y) { return cells.some(([cx, cy]) => px + cx === x && py + cy === y); }
+function occupied(x, y) { return ghosts.some(gh => gh.x === x && gh.y === y) || (pac.x === x && pac.y === y) || pellets.has(y * W + x); }
+
+function spawnPiece() {
+  const idx = ri(7); let cells = SHAPES[idx];
+  for (let r = ri(4); r > 0; r--) cells = rot(cells);
+  const w = Math.max(...cells.map(c => c[0])) + 1, h = Math.max(...cells.map(c => c[1])) + 1;
+  piece = {cells, c: idx, x: ri(W - w + 1), y: -h}; gTimer = 0;
+}
+function addPellet() {
+  const onBoard = new Set([...pellets.values()]);
+  const want = [];
+  for (let n = 1; n <= 9; n++) if (!got[n - 1] && !onBoard.has(n)) want.push(n);
+  const n = want.length && Math.random() < 0.8 ? want[ri(want.length)] : 1 + ri(9);
+  for (let i = 0; i < 40; i++) {
+    const x = ri(W), y = ri(H);
+    if (free(x, y) && !occupied(x, y)) { pellets.set(y * W + x, n); return; }
+  }
+}
+function addGhost() { const gh = {x: 0, y: 0, t: 0, sleep: 0, c: ghosts.length % 4}; ghosts.push(gh); respawnGhost(gh); }
+function respawnGhost(gh) {
+  for (let i = 0; i < 40; i++) {
+    const x = ri(W), y = ri(4);
+    if (free(x, y) && Math.abs(x - pac.x) + Math.abs(y - pac.y) > 4) { gh.x = x; gh.y = y; break; }
+  }
+  gh.sleep = 100; gh.t = 0;
+}
+function relocatePac() {
+  const pw = piece ? Math.max(...piece.cells.map(c => c[0])) + 1 : 0;
+  for (let i = 0; i < 80; i++) {
+    const x = ri(W), y = ri(H);
+    const farGhost = ghosts.every(gh => Math.abs(gh.x - x) + Math.abs(gh.y - y) > 3);
+    const safeCol = !piece || x < piece.x || x >= piece.x + pw || i > 60;
+    if (free(x, y) && farGhost && safeCol) { pac.x = x; pac.y = y; return; }
+  }
+  for (let y = H - 1; y >= 0; y--) for (let x = 0; x < W; x++) if (free(x, y)) { pac.x = x; pac.y = y; return; }
+}
+function killPac() {
+  lives--; tone(500, 0.6, "sawtooth", 0.1, -420);
+  if (lives <= 0) { gameOver(); return; }
+  relocatePac(); pac.inv = 150; pac.t = 0; msg("Ouch! " + lives + " " + (lives === 1 ? "life" : "lives") + " left");
+}
+
+// ---------- Falling blocks ----------
+function fall() {
+  if (fits(piece.cells, piece.x, piece.y + 1)) {
+    piece.y++;
+    ghosts.forEach(gh => { if (covers(gh.x, gh.y)) { respawnGhost(gh); score += 25; } });
+    if (covers(pac.x, pac.y)) killPac();
+  } else lock();
+}
+function lock() {
+  for (const [cx, cy] of piece.cells) {
+    const x = piece.x + cx, y = piece.y + cy;
+    if (y < 0) { gameOver(); return; }
+    grid[y][x] = piece.c + 1; pellets.delete(y * W + x);
+  }
+  score += 5; tone(110, 0.12, "triangle", 0.12, -40);
+  clearLines(); spawnPiece();
+  ghosts.forEach(gh => { if (grid[gh.y][gh.x]) respawnGhost(gh); });
+  if (grid[pac.y][pac.x]) relocatePac();
+}
+function clearLines() {
+  const full = []; for (let y = 0; y < H; y++) if (grid[y].every(v => v)) full.push(y);
+  if (!full.length) return;
+  const shift = y => full.filter(r => r > y).length;
+  const ng = grid.filter((_, y) => !full.includes(y));
+  while (ng.length < H) ng.unshift(Array(W).fill(0));
+  grid = ng;
+  const np = new Map();
+  for (const [k, n] of pellets) { const y = Math.floor(k / W), x = k % W; if (!full.includes(y)) np.set((y + shift(y)) * W + x, n); }
+  pellets = np; pac.y += shift(pac.y); ghosts.forEach(gh => { gh.y += shift(gh.y); });
+  lines += full.length; score += [0, 200, 500, 900, 1500][full.length];
+  [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.15, "square", 0.07, 0, i * 0.06));
+  msg(full.length + (full.length > 1 ? " lines" : " line") + " cleared!");
+  const nl = 1 + Math.floor(lines / 4);
+  if (nl > level) { level = nl; if (ghosts.length < Math.min(4, 2 + Math.floor((level - 1) / 2))) addGhost(); msg("Level " + level + "! Faster!"); }
+}
+function movePiece(dx) {
+  if (state !== "play" || paused) return;
+  const nx = piece.x + dx;
+  if (fits(piece.cells, nx, piece.y) && !overlaps(piece.cells, nx, piece.y, pac.x, pac.y)) {
+    piece.x = nx; ghosts.forEach(gh => { if (covers(gh.x, gh.y)) respawnGhost(gh); });
+  }
+}
+function rotatePiece() {
+  if (state !== "play" || paused) return;
+  const nc = rot(piece.cells);
+  for (const off of [0, -1, 1, -2, 2]) {
+    if (fits(nc, piece.x + off, piece.y) && !overlaps(nc, piece.x + off, piece.y, pac.x, pac.y)) {
+      piece.cells = nc; piece.x += off; ghosts.forEach(gh => { if (covers(gh.x, gh.y)) respawnGhost(gh); }); return;
+    }
+  }
+}
+
+// ---------- Pac-Man ----------
+function eat(n) {
+  if (got[n - 1]) { score = Math.max(0, score - 50); tone(120, 0.25, "sawtooth", 0.1); msg("Already ate a " + n + "! -50"); return; }
+  got[n - 1] = true; score += 50; tone(500 + n * 60, 0.08, "square", 0.07);
+  if (got.every(Boolean)) {
+    score += 1000; got = Array(9).fill(false); scaredT = 420;
+    [0, 1, 2, 3, 4].forEach(i => tone(500 + i * 130, 0.18, "triangle", 0.1, 0, i * 0.07));
+    let top = 0; while (top < H && grid[top].every(v => v === 0)) top++;
+    if (top < H) grid[top] = Array(W).fill(0);
+    msg("SUDOKU! +1000, ghosts scared, top row smashed!");
+  }
+}
+function hitGhost(gh) {
+  if (gh.sleep > 0) return;
+  if (scaredT > 0) { score += 200; respawnGhost(gh); tone(800, 0.2, "square", 0.08, 500); }
+  else if (pac.inv <= 0) killPac();
+}
+function movePac() {
+  for (const d of [pac.want, pac.dir]) {
+    const nx = pac.x + d.x, ny = pac.y + d.y;
+    if (free(nx, ny)) {
+      pac.dir = d; pac.x = nx; pac.y = ny;
+      const k = ny * W + nx;
+      if (pellets.has(k)) { const n = pellets.get(k); pellets.delete(k); eat(n); }
+      for (const gh of ghosts.slice()) { if (pac.x !== nx || pac.y !== ny || state !== "play") break; if (gh.x === nx && gh.y === ny) hitGhost(gh); }
+      return;
+    }
+  }
+}
+function chomp() {
+  if (chompCd > 0) return;
+  const x = pac.x + pac.want.x, y = pac.y + pac.want.y;
+  if (x >= 0 && x < W && y >= 0 && y < H && grid[y][x]) { grid[y][x] = 0; score += 10; chompCd = 90; tone(220, 0.1, "square", 0.09, -100); }
+}
+
+// ---------- Ghosts ----------
+function distMap() {
+  if (dTick === tick && dCache) return dCache;
+  const d = new Map([[pac.y * W + pac.x, 0]]), q = [[pac.x, pac.y]];
+  for (let i = 0; i < q.length; i++) {
+    const [x, y] = q[i];
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = x + dx, ny = y + dy, k = ny * W + nx;
+      if (free(nx, ny) && !d.has(k)) { d.set(k, d.get(y * W + x) + 1); q.push([nx, ny]); }
+    }
+  }
+  dTick = tick; dCache = d; return d;
+}
+function ghostMove(gh) {
+  const opts = [[1,0],[-1,0],[0,1],[0,-1]].map(([dx, dy]) => [gh.x + dx, gh.y + dy]).filter(([x, y]) => free(x, y));
+  if (!opts.length) return;
+  let best;
+  if (scaredT > 0) {
+    best = Math.random() < 0.4 ? opts[ri(opts.length)] : opts.reduce((a, b) => (Math.abs(b[0] - pac.x) + Math.abs(b[1] - pac.y) > Math.abs(a[0] - pac.x) + Math.abs(a[1] - pac.y) ? b : a));
+  } else {
+    const d = distMap(); let bd = 1e9;
+    for (const o of opts) { const v = d.get(o[1] * W + o[0]); if (v !== undefined && v < bd) { bd = v; best = o; } }
+    if (!best || Math.random() < 0.15) best = opts[ri(opts.length)];
+  }
+  gh.x = best[0]; gh.y = best[1];
+  if (gh.x === pac.x && gh.y === pac.y) hitGhost(gh);
+}
+
+// ---------- Update (fixed 60 per second) ----------
 function update() {
-  if (!auto) return;
-  timer++;
-  if (!revealed && timer > 240) reveal();
-  else if (revealed && timer > 300) next();
+  if (state !== "play") return;
+  tick++;
+  if (pac.inv > 0) pac.inv--; if (scaredT > 0) scaredT--; if (chompCd > 0) chompCd--; if (msgT > 0) msgT--;
+  if (++gTimer >= Math.max(12, 54 - level * 5)) { gTimer = 0; fall(); }
+  if (state !== "play") return;
+  if (++pac.t >= 7) { pac.t = 0; movePac(); }
+  for (const gh of ghosts) {
+    if (state !== "play") return;
+    if (gh.sleep > 0) { gh.sleep--; continue; }
+    if (++gh.t >= Math.max(9, 18 - level) * (scaredT > 0 ? 1.6 : 1)) { gh.t = 0; ghostMove(gh); }
+  }
+  if (++pelT >= 30) { pelT = 0; if (pellets.size < 10) addPellet(); }
 }
+
+// ---------- Drawing ----------
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+function txt(s, x, y, size, color, align) { g.font = "800 " + size + "px system-ui, sans-serif"; g.fillStyle = color; g.textAlign = align || "center"; g.textBaseline = "middle"; g.fillText(s, x, y); }
+function block(x, y, col, a) {
+  g.globalAlpha = a || 1; g.fillStyle = col; rr(x * C + 2, HUD + y * C + 2, C - 4, C - 4, 8); g.fill();
+  g.fillStyle = "#ffffff44"; rr(x * C + 6, HUD + y * C + 5, C - 14, 8, 4); g.fill(); g.globalAlpha = 1;
+}
+function drawPac() {
+  if (pac.inv > 0 && Math.floor(tick / 6) % 2) return;
+  const cx = pac.x * C + C / 2, cy = HUD + pac.y * C + C / 2, a = Math.atan2(pac.want.y, pac.want.x), m = 0.12 + 0.3 * Math.abs(Math.sin(tick * 0.2));
+  g.fillStyle = "#ffe03a"; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 16, a + m, a + Math.PI * 2 - m); g.closePath(); g.fill();
+  g.fillStyle = "#222"; g.beginPath(); g.arc(cx + Math.cos(a - 1.2) * 7, cy + Math.sin(a - 1.2) * 7, 2.5, 0, 7); g.fill();
+}
+function drawGhost(gh) {
+  const cx = gh.x * C + C / 2, cy = HUD + gh.y * C + C / 2;
+  const sc = scaredT > 0, flash = sc && scaredT < 100 && Math.floor(tick / 8) % 2;
+  g.globalAlpha = gh.sleep > 0 ? 0.35 : 1;
+  g.fillStyle = sc ? (flash ? "#fff" : "#3b5bff") : GHOST_COLORS[gh.c];
+  g.beginPath(); g.arc(cx, cy - 2, 15, Math.PI, 0); g.lineTo(cx + 15, cy + 14);
+  for (let i = 0; i < 3; i++) { g.lineTo(cx + 15 - (i * 10 + 5), cy + 9); g.lineTo(cx + 15 - (i + 1) * 10, cy + 14); }
+  g.closePath(); g.fill();
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(cx - 5, cy - 4, 4, 0, 7); g.arc(cx + 5, cy - 4, 4, 0, 7); g.fill();
+  g.fillStyle = "#123"; g.beginPath(); g.arc(cx - 5 + Math.sign(pac.x - gh.x) * 1.5, cy - 4, 2, 0, 7); g.arc(cx + 5 + Math.sign(pac.x - gh.x) * 1.5, cy - 4, 2, 0, 7); g.fill();
+  g.globalAlpha = 1;
+}
+function draw() {
+  g.fillStyle = "#120b2e"; g.fillRect(0, 0, cv.width, cv.height);
+  if (!grid) { title(); return; }
+  // HUD
+  txt("SCORE " + score, 10, 18, 17, "#fff", "left"); txt("BEST " + Math.max(hi, score), W * C / 2 + 20, 18, 14, "#a99ee0");
+  txt("❤".repeat(Math.max(0, lives)), W * C - 8, 18, 16, "#ff6b8b", "right"); txt("LV " + level, 10, 38, 13, "#a99ee0", "left");
+  for (let i = 0; i < 9; i++) {
+    const x = 9 + i * 38; g.fillStyle = got[i] ? "#ffd84d" : "#2b2060"; rr(x, 48, 36, 30, 8); g.fill();
+    txt(i + 1, x + 18, 64, 18, got[i] ? "#120b2e" : "#6f63a8");
+  }
+  g.fillStyle = "#2b2060"; g.fillRect(9, 84, 342, 4); g.fillStyle = chompCd > 0 ? "#ff9f43" : "#5be07a"; g.fillRect(9, 84, 342 * (1 - chompCd / 90), 4);
+  // board
+  g.fillStyle = "#1b1346"; g.fillRect(0, HUD, W * C, H * C);
+  g.strokeStyle = "#ffffff10"; g.lineWidth = 1;
+  for (let i = 0; i <= W; i++) { g.beginPath(); g.moveTo(i * C, HUD); g.lineTo(i * C, HUD + H * C); g.stroke(); }
+  for (let i = 0; i <= H; i++) { g.beginPath(); g.moveTo(0, HUD + i * C); g.lineTo(W * C, HUD + i * C); g.stroke(); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (grid[y][x]) block(x, y, COLORS[grid[y][x] - 1]);
+  for (const [k, n] of pellets) {
+    const x = k % W, y = Math.floor(k / W);
+    g.fillStyle = got[n - 1] ? "#7a6fb5" : "#ffd84d"; g.beginPath(); g.arc(x * C + C / 2, HUD + y * C + C / 2, 12, 0, 7); g.fill();
+    txt(n, x * C + C / 2, HUD + y * C + C / 2 + 1, 16, "#120b2e");
+  }
+  if (piece) {
+    let sy = piece.y; while (fits(piece.cells, piece.x, sy + 1)) sy++;
+    g.strokeStyle = COLORS[piece.c]; g.lineWidth = 2;
+    for (const [cx, cy] of piece.cells) { const y = sy + cy; if (y >= 0) { g.globalAlpha = 0.5; g.strokeRect((piece.x + cx) * C + 4, HUD + y * C + 4, C - 8, C - 8); g.globalAlpha = 1; } }
+  }
+  ghosts.forEach(drawGhost); drawPac();
+  if (piece) for (const [cx, cy] of piece.cells) if (piece.y + cy >= 0) block(piece.x + cx, piece.y + cy, COLORS[piece.c]);
+  if (msgT > 0 && state === "play") { g.globalAlpha = Math.min(1, msgT / 30); txt(msgTxt, W * C / 2, HUD + 20, 16, "#fff"); g.globalAlpha = 1; }
+  if (state === "title") title();
+  if (state === "over") { dim(); txt("GAME OVER", 180, 250, 40, "#ff6b6b"); txt("Score " + score + (score >= hi && score > 0 ? "  🏆 NEW BEST!" : ""), 180, 300, 22, "#fff"); txt("Press Space or tap to play again", 180, 350, 16, "#ffd84d"); }
+  if (paused && state === "play") { dim(); txt("⏸ PAUSED", 180, 300, 40, "#fff"); txt("Press P or Esc to go on", 180, 345, 16, "#ffd84d"); }
+}
+function dim() { g.fillStyle = "#120b2ed0"; g.fillRect(0, 0, cv.width, cv.height); }
+function title() {
+  dim(); txt("🟡 PAC-DOKU-TRIS", 180, 130, 32, "#ffd84d");
+  const L = ["🟡 Arrow keys (or swipe): move Pac-Man", "🧱 A / D move block, W / Q turn, S drop", "👄 Space (or tap): chomp a block", "🔢 Eat numbers 1-9 once each = SUDOKU!", "🟦 Eating a repeat number costs points", "👻 Dodge ghosts and falling blocks", "📏 Fill a row to clear it"];
+  L.forEach((s, i) => txt(s, 180, 210 + i * 32, 16, "#f4f1ff"));
+  txt("Press Space or tap to start", 180, 500, 20, (Math.floor(Date.now() / 500) % 2) ? "#ffd84d" : "#fff");
+}
+
+// ---------- Input ----------
+const DIRS = {ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0]};
+function setPause(p) { if (state !== "play") return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
+function startOrChomp() { if (state === "play") { if (!paused) chomp(); } else newGame(); }
+addEventListener("keydown", e => {
+  const k = e.key;
+  if (k === "p" || k === "P" || k === "Escape") { setPause(!paused); return; }
+  if (DIRS[k]) { e.preventDefault(); if (state === "play" && !paused) { const d = DIRS[k]; pac.want = {x: d[0], y: d[1]}; } return; }
+  if (k === " " || k === "Enter") { e.preventDefault(); if (!e.repeat) startOrChomp(); return; }
+  if (state !== "play" || paused) return;
+  const l = k.toLowerCase();
+  if (l === "a") movePiece(-1); else if (l === "d") movePiece(1); else if (l === "w" || l === "q") rotatePiece(); else if (l === "s") { fall(); gTimer = 0; }
+});
+let sx = 0, sy = 0, moved = false;
+cv.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+cv.addEventListener("pointermove", e => {
+  if (!(e.buttons || e.pointerType === "touch") || state !== "play" || paused) return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (Math.hypot(dx, dy) > 22) { moved = true; pac.want = Math.abs(dx) > Math.abs(dy) ? {x: Math.sign(dx), y: 0} : {x: 0, y: Math.sign(dy)}; sx = e.clientX; sy = e.clientY; }
+});
+cv.addEventListener("pointerup", () => { if (!moved) startOrChomp(); });
+$("pbtn").onclick = () => setPause(!paused);
+$("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
+
+// ---------- Main loop ----------
+const STEP = 1000 / 60; let last = performance.now(), acc = 0;
 function frame(now) {
   acc += Math.min(now - last, 250); last = now;
   while (acc >= STEP) { if (!paused) update(); acc -= STEP; }
-  requestAnimationFrame(frame);
+  draw(); requestAnimationFrame(frame);
 }
-shuffle(); next(); showScore(); requestAnimationFrame(frame);
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
