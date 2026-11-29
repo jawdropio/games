@@ -18,7 +18,7 @@
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
 <button id="exitBtn">🚪 Exit</button>
-<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button></div>
+<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button><a id="newsLink" href="../news/">📰 News (coin code)</a></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
@@ -41,7 +41,9 @@
   let RW = 360, RH = 200, img = null, focal = 200, colCos, colSin, colTan, zbuf;
   const FOV = 1.2, EYE = 30;
   let eye = EYE;
-  const QH = [200, 280, 360, 440];   // picture sizes: Low, Medium, High, Ultra
+  const QH = [200, 280, 360, 440];
+  let zoomIdx = 0, fovCur = 1.2;   // zoom: 0 normal, 1 wide, 2 wider, 3 widest
+  const ZOOM_FOV = [1.2, 1.5, 1.8, 2.05], ZOOM_DIST = [1, 1.8, 2.8, 4], ZOOM_TOP = [1, 0.65, 0.42, 0.28];   // picture sizes: Low, Medium, High, Ultra
   const stepT = [];
   { let tt = 6; while (tt < 3000) { stepT.push(tt); tt += 1.6 + tt * 0.018; } }
   const NSTEPS = stepT.length;
@@ -54,7 +56,7 @@
     RW = Math.max(320, Math.min(860, Math.round(RH * vw / vh)));
     buf.width = RW; buf.height = RH;
     img = null; tcan.width = RW; tcan.height = RH; timg = tctx.createImageData(RW, RH); T32 = new Uint32Array(timg.data.buffer); snap = new Float32Array(NSTEPS * RW); wallPerp = new Float32Array(RW);
-    focal = (RW / 2) / Math.tan(FOV / 2);
+    focal = (RW / 2) / Math.tan(fovCur / 2);
     colCos = new Float32Array(RW); colSin = new Float32Array(RW); colTan = new Float32Array(RW); zbuf = new Float32Array(RW);
     for (let i = 0; i < RW; i++) {
       const off = Math.atan((i + 0.5 - RW / 2) / focal);
@@ -423,7 +425,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomIdx = 0;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -592,7 +594,7 @@
     Math.random = realRandom;
     applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
-    setTimeout(() => addFeed('Press V to change the camera 🎥'), 100);
+    setTimeout(() => addFeed('V = camera 🎥  •  Z = zoom out 🔭  •  mouse up/down = aim up and down'), 100);
     addFeed(sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
@@ -662,6 +664,10 @@
     }
     keys[k] = true;
     if (paused) return;
+    if (k === 'z' || k === '-' || k === '=' || k === '+') {
+      zoomIdx = k === 'z' ? (zoomIdx + 1) % 4 : (k === '-' ? Math.min(3, zoomIdx + 1) : Math.max(0, zoomIdx - 1));
+      addFeed('🔭 Zoom: ' + ['Normal', 'Wide', 'Wider', 'Widest'][zoomIdx]);
+    }
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { camMode = ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3; addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
     if (k === 'b' && mode === 'arena' && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
@@ -696,7 +702,7 @@
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
     if (document.pointerLockElement === canvas || mouse.down) {
       player.angle += (e.movementX || 0) * 0.0025;
-      if (ghostMode() || buildMode) pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
+      pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
     }
   });
 
@@ -710,7 +716,7 @@
     const fx = vw - 80, fy = vh - 110;
     if (Math.hypot(e.clientX - fx, e.clientY - fy) < 60 && touch.fireId === null) { touch.fireId = e.pointerId; }
     else if (e.clientX < vw / 2 && touch.moveId === null) { touch.moveId = e.pointerId; touch.mox = e.clientX; touch.moy = e.clientY; touch.mx = 0; touch.my = 0; }
-    else if (touch.lookId === null) { touch.lookId = e.pointerId; touch.lx = e.clientX; }
+    else if (touch.lookId === null) { touch.lookId = e.pointerId; touch.lx = e.clientX; touch.ly = e.clientY; }
   });
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType === 'mouse') return;
@@ -721,7 +727,8 @@
       touch.mx = dx / m; touch.my = dy / m;
     } else if (e.pointerId === touch.lookId) {
       if (state === 'play' && !paused && (player.alive || ghostMode())) player.angle += (e.clientX - touch.lx) * 0.006;
-      touch.lx = e.clientX;
+      pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.clientY - (touch.ly || e.clientY)) * 0.0016));
+      touch.lx = e.clientX; touch.ly = e.clientY;
     }
   });
   function endPointer(e) {
@@ -760,7 +767,10 @@
     sel.addEventListener('change', () => { mapChoice = parseInt(sel.value, 10); sel.blur(); });
   }
 
-  function selectWeapon(k) { if (player.ammo[k] > 0 && (k !== 'rpg' || rpgUnlocked)) player.cur = k; }
+  function selectWeapon(k) {
+    if (k === 'rpg' && !rpgUnlocked) { addFeed('🔒 The RPG is locked. Use the coin code on the 📰 News page (button on the title screen).'); return; }
+    if (player.ammo[k] > 0) player.cur = k;
+  }
   function cycleWeapon(d) {
     let i = ORDER.indexOf(player.cur);
     for (let n = 0; n < ORDER.length; n++) {
@@ -873,7 +883,6 @@
   function toggleBuild() {
     if (mode !== 'arena' || sandbox) { if (sandbox) addFeed('You are in the Build Studio, so building stays on. Use Exit to leave.'); return; }
     buildMode = !buildMode;
-    if (!buildMode && !ghostMode()) pitch = 0;
     addFeed(buildMode ? '🏗️ Build mode ON: look at the ground and click!' : 'Build mode off.');
   }
   function eraseEdits() {
@@ -1082,12 +1091,16 @@
     for (let i = 0; i < n; i++) parts.push({ x, y, z: rand(10, 36), vx: rand(-spd, spd), vy: rand(-spd, spd), vz: rand(-0.5, 2.5), life, max: life, col, size: size || 6 });
   }
 
-  function fire(f, mul, jit) {
+  function fire(f, mul, jit, tgt) {
     if (f.cd > 0 || !f.alive || tick < COUNTDOWN && mode === 'arena') return;
-    const w = WEAPONS[f.cur], hz = f.crouch ? 18 : 26, g0 = surfH(f.x, f.y);
+    const w = WEAPONS[f.cur], hz = f.crouch ? 18 : 26, g0 = surfH(f.x, f.y), z0 = g0 + hz;
+    // how steeply the shot goes up (+) or down (-): the player aims with the mouse, bots aim at their target
+    let slope = 0;
+    if (f.isPlayer) slope = (pitch + kick) * RH / focal;
+    else if (tgt) { const d = Math.hypot(tgt.x - f.x, tgt.y - f.y) || 1; slope = ((tgt.gz !== undefined ? tgt.gz : surfH(tgt.x, tgt.y)) + 22 - z0) / d; }
     for (let i = 0; i < w.count; i++) {
       const a = f.angle + (w.count > 1 ? (i - (w.count - 1) / 2) * w.spread : 0) + (Math.random() - 0.5) * jit;
-      bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), hz, z: g0 + hz, lastG: g0, ang: a, tgt: null,
+      bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), z: z0, vz: slope * w.speed, ang: a, tgt: null,
         vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, dmg: w.dmg * mul, owner: f, life: w.life, key: f.cur });
     }
     f.cd = w.cd * (f.isPlayer ? 1 : 1.8);
@@ -1120,6 +1133,8 @@
       const a = Math.atan2(bl.tgt.y - bl.y, bl.tgt.x - bl.x), da = Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang));
       bl.ang += Math.max(-0.07, Math.min(0.07, da));
       bl.vx = Math.cos(bl.ang) * w.speed; bl.vy = Math.sin(bl.ang) * w.speed;
+      const dd = Math.hypot(bl.tgt.x - bl.x, bl.tgt.y - bl.y) || 1, want = ((bl.tgt.gz !== undefined ? bl.tgt.gz : surfH(bl.tgt.x, bl.tgt.y)) + 22 - bl.z) / dd;
+      bl.vz += (want * w.speed - bl.vz) * 0.2;   // the seeker also climbs or dives to the target
     }
     if (tick % 2 === 0) spark(bl.x, bl.y, '#c8c8c8', 1, 0.4, 14, 5);   // smoke trail
   }
@@ -1412,7 +1427,7 @@
     } else if (target && isFighter && f.hp < 35) {
       dx = f.x - target.x; dy = f.y - target.y;                          // hurt: run away, shoot back sometimes
       f.angle = Math.atan2(target.y - f.y, target.x - f.x);
-      if (td < 420 && Math.random() < 0.25) fire(f, 0.6, f.aimJit, td);
+      if (td < 420 && Math.random() < 0.25) fire(f, 0.6, f.aimJit, target);
     } else {
       let crate = null, cd = 1100;
       if ((f.cur === 'sling' || f.hp < 40) && !f.need) {
@@ -1428,7 +1443,7 @@
         const approach = td > want + 40 ? 1 : td < want - 60 ? -1 : 0;
         dx = Math.cos(a) * approach + Math.cos(a + Math.PI / 2) * f.strafe * 0.7;
         dy = Math.sin(a) * approach + Math.sin(a + Math.PI / 2) * f.strafe * 0.7;
-        if (td < 520 && Math.random() < 0.9) fire(f, 0.6, f.aimJit, td);
+        if (td < 520 && Math.random() < 0.9) fire(f, 0.6, f.aimJit, target);
       } else if (f.need === 'water' && waterSpots.length) {
         f.wade = true;
         if (kd === K.WATER) moving = false;                              // drinking!
@@ -1634,29 +1649,29 @@
     for (let i = bullets.length - 1; i >= 0; i--) {
       const bl = bullets[i], w = WEAPONS[bl.key];
       if (w.homing) steerMissile(bl, w);
-      bl.x += bl.vx; bl.y += bl.vy; bl.life--;
-      const g = surfH(bl.x, bl.y);
-      let dead = bl.life <= 0 || g - bl.lastG > 7;       // a cliff or steep hill stops it
-      bl.lastG = g; bl.z = g + bl.hz;                    // shots fly along the ground like before
+      bl.x += bl.vx; bl.y += bl.vy; bl.z += bl.vz; bl.life--;
+      let dead = bl.life <= 0 || bl.z <= surfH(bl.x, bl.y) || bl.x < 0 || bl.y < 0 || bl.x > WORLD || bl.y > WORLD;   // ground, hills and the map edge stop shots
       if (!dead && tkind && solidAt(bl.x, bl.y)) dead = true;
       if (!dead) for (const o of obstacles) { if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
       if (!dead) for (const f of fighters) {
         if (!f.alive || f === bl.owner || isAlly(bl.owner, f)) continue;
-        if (Math.hypot(bl.x - f.x, bl.y - f.y) < f.r + 4) {
+        const rz = bl.z - (f.gz || 0);
+        if (rz >= -4 && rz <= (f.crouch ? 34 : 48) && Math.hypot(bl.x - f.x, bl.y - f.y) < f.r + 4) {
           dead = true;
           if (!w.explode) hurt(f, bl.dmg, bl.owner);
           break;
         }
       }
       if (!dead) for (const a of animals) {
-        if (a.alive && Math.hypot(bl.x - a.x, bl.y - a.y) < a.r + 4) {
+        const rz = bl.z - (a.gz || 0);
+        if (a.alive && rz >= -4 && rz <= 26 && Math.hypot(bl.x - a.x, bl.y - a.y) < a.r + 4) {
           dead = true;
           if (!w.explode) hurtAnimal(a, bl.dmg, bl.owner);
           break;
         }
       }
       if (!dead && mode === 'training') for (const t of targets) {
-        if (t.alive && Math.hypot(bl.x - t.x, bl.y - t.y) < t.r + 4) {
+        if (t.alive && bl.z >= 0 && bl.z <= 64 && Math.hypot(bl.x - t.x, bl.y - t.y) < t.r + 4) {
           dead = true;
           if (!w.explode) hitTarget(t, bl.key);
           break;
@@ -1704,7 +1719,7 @@
   function skyX(az) {
     let d = az - player.angle;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    if (Math.abs(d) > FOV / 2 + 0.4) return null;
+    if (Math.abs(d) > fovCur / 2 + 0.4) return null;
     return RW / 2 + focal * Math.tan(d);
   }
   function drawPortrait(cx, cy, s, col, name, a) {
@@ -1724,9 +1739,15 @@
 
   const rgbStr = c => 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')';
   const fogT = new Float32Array(NSTEPS);
+  function applyFov(f) {
+    fovCur = f; focal = (RW / 2) / Math.tan(f / 2);
+    for (let i = 0; i < RW; i++) { const off = Math.atan((i + 0.5 - RW / 2) / focal); colCos[i] = Math.cos(off); colSin[i] = Math.sin(off); colTan[i] = Math.tan(off); }
+  }
   function render3D() {
+    const wantFov = (camMode === 1 && player.alive) ? ZOOM_FOV[0] : ZOOM_FOV[zoomIdx];
+    if (Math.abs(fovCur - wantFov) > 0.002) applyFov(Math.abs(fovCur - wantFov) < 0.02 ? wantFov : fovCur + (wantFov - fovCur) * 0.25);
     camera();
-    const hor = Math.round(Math.max(RH * 0.15, Math.min(RH * 0.85, RH / 2 + (pitch + kick) * RH))), k = RH / 200;
+    const hor = Math.round(Math.max(RH * 0.03, Math.min(RH * 0.97, RH / 2 + (pitch + kick) * RH))), k = RH / 200;
     HOR = hor;
     const pa = player.angle, cpa = Math.cos(pa), spa = Math.sin(pa), px = CAMX, py = CAMY;
     const tm = performance.now() / 1000;
@@ -1876,14 +1897,15 @@
   function camera() {
     const px = ix(player), py = iy(player);
     if (camMode === 1 && player.alive) {
-      let d = 150;
+      const maxD = 150 * ZOOM_DIST[zoomIdx];
+      let d = maxD;
       const bx = -Math.cos(player.angle), by = -Math.sin(player.angle);
-      for (let st = 30; st <= 150; st += 15) {
+      for (let st = 30; st <= maxD; st += 15) {
         const x = px + bx * st, y = py + by * st;
         if (solidAt(x, y) || obstacles.some(o => o.S > 60 && Math.hypot(o.x - x, o.y - y) < o.cr + 8)) { d = Math.max(25, st - 25); break; }
       }
       camDist += (d - camDist) * 0.2;
-      CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75;
+      CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75 + zoomIdx * 35;
     } else {
       camDist += (0 - camDist) * 0.3;
       CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.hidden ? 12 : player.crouch ? 18 : EYE);
@@ -1894,7 +1916,7 @@
   // the top view: like looking down at the map from the sky
   function renderTop() {
     computeDI();
-    const S = Math.min(vw, vh) / 1100, px = ix(player), py = iy(player), tm = performance.now() / 1000;
+    const S = Math.min(vw, vh) / 1100 * ZOOM_TOP[zoomIdx], px = ix(player), py = iy(player), tm = performance.now() / 1000;
     const hw = vw / 2 / S + 100, hh = vh / 2 / S + 100;
     ctx.fillStyle = '#3a0a0a'; ctx.fillRect(0, 0, vw, vh);
     ctx.save();
@@ -2558,12 +2580,12 @@
       text('🌋 HUNGER GAMES 🌋', cx, cy - 130, Math.min(56, vw / 12));
       text('Be the last one standing in the arena!', cx, cy - 90, 20, '#ffd8a8');
       text('W A S D = move   •   Mouse = look (up = aim higher)   •   Click = shoot   •   Shift = sprint', cx, cy - 40, 17);
-      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  B = build  •  G = quality', cx, cy - 14, 15);
+      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  B = build  •  Z = zoom out  •  G = quality', cx, cy - 14, 15);
       text('Keep 💧 water, 🍖 food and 🌡 warmth up. Walk up to 🍓 berries / 🍎 apples / 🍗 meat and press E to eat!', cx, cy + 12, 17);
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
       if (++unlockPoll % 60 === 0) checkUnlock();
-      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: use the coin code on the 📰 News page to unlock it', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
+      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: press the 📰 News button, type the coin code there, then come back!', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
       text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins, cx, cy + 122, 15, '#ddd');
       return;
     }
@@ -2660,7 +2682,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
