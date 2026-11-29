@@ -332,7 +332,16 @@ const TSH = {
   S: [3, [[1,0],[2,0],[0,1],[1,1]]], Z: [3, [[0,0],[1,0],[1,1],[2,1]]], J: [3, [[0,0],[0,1],[1,1],[2,1]]], L: [3, [[2,0],[0,1],[1,1],[2,1]]]
 };
 const TNAMES = Object.keys(TSH);
-const TCOL = {I: "#4dd2ff", O: "#ffd84d", T: "#b36bff", S: "#5be07a", Z: "#ff6b6b", J: "#5c7cff", L: "#ff9f43"};
+const TCOL = {I: "#7fd8ff", O: "#ffd84d", T: "#d6222f", S: "#2ecc71", Z: "#ff7a3d", J: "#f4f1ff", L: "#ff8fb1"};
+const SNOW = Array.from({length: 70}, () => ({x: Math.random() * 456, y: Math.random() * 580, r: 1 + Math.random() * 2.5, v: 0.3 + Math.random() * 0.8, p: Math.random() * 6}));
+const isBlizzard = () => mode === "tetris" && tDiff === 2 && tLines >= 20 && tState !== "diff";
+function snowStep() {
+  const b = isBlizzard();
+  for (const s of SNOW) { s.y += s.v * (b ? 3.5 : 1); s.x += Math.sin(tick * 0.02 + s.p) * 0.4 + (b ? 2 : 0); if (s.y > 580) { s.y = -4; s.x = Math.random() * 456; } if (s.x > 460) s.x = -4; }
+}
+function drawSnow() { g.fillStyle = "#fff"; for (const s of SNOW) { g.globalAlpha = 0.4 + s.r / 5; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 7); g.fill(); } g.globalAlpha = 1; }
+function jingle() { [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659].forEach((f, i) => { if (f) tone(f, i % 4 === 2 ? 0.28 : 0.12, "triangle", 0.06, 0, i * 0.17); }); }
+function blizzard() { tMsg = "❄ BLIZZARD! ❄"; tMsgT = 180; tone(200, 0.8, "sawtooth", 0.08, 200); }
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
 let tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
@@ -351,7 +360,7 @@ function tNew() {
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
   tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
-  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn();
+  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); jingle();
 }
 function tSpawn(type) {
   tp = tMake(type || tNext.shift()); if (!type) tNext.push(tBagNext());
@@ -397,7 +406,7 @@ function tLockPiece() {
     tClear = full; tClearT = 16; tState = "clear";
     tScore += [0, 100, 300, 500, 800][full.length] * tLevel * (tDiff === 2 ? 2 : 1);
     [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
-    if (full.length === 4) { tMsg = "TETRIS!"; tMsgT = 90; }
+    if (full.length === 4) { tMsg = "HO HO HO! 🎅"; tMsgT = 90; }
   } else { tCanHold = true; tSpawn(); }
 }
 // ---------- Tetris bot (looks 2 pieces ahead, super fast) ----------
@@ -455,7 +464,7 @@ function botStep() {
 }
 function addLines() {
   if (tState === "over") return;
-  tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90;
+  const was = tLines; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90; if (tDiff === 2 && was < 20) blizzard();
   [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
 }
 function skipLevels() {
@@ -467,7 +476,8 @@ function tGravity() {
   const L = tLevel - 1;
   if (tDiff === 0) return {t: Math.ceil(GRAV[Math.min(L, 9)] * 2), rows: 1};
   if (tDiff === 1) return {t: GRAV[Math.min(L, GRAV.length - 1)], rows: 1};
-  return {t: Math.max(1, Math.ceil(GRAV[Math.min(L, GRAV.length - 1)] * 0.7)), rows: L > 14 ? 1 + Math.floor((L - 14) / 2) : 1};
+  if (tLines >= 20) return {t: 1, rows: 1 + Math.floor((tLines - 20) / 4)};
+  return {t: Math.max(1, Math.ceil(GRAV[Math.min(L, GRAV.length - 1)] * 0.5)), rows: 1};
 }
 function startDiff(i) { tDiff = i; tNew(); }
 function tUpdate() {
@@ -478,7 +488,7 @@ function tUpdate() {
   if (tState === "clear") {
     if (--tClearT <= 0) {
       tg = tg.filter((_, y) => !tClear.includes(y)); while (tg.length < TH) tg.unshift(Array(TW).fill(null));
-      tLines += tClear.length; tClear = []; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tState = "play"; tCanHold = true; tSpawn();
+      const was = tLines; tLines += tClear.length; tClear = []; if (tDiff === 2 && was < 20 && tLines >= 20) blizzard(); tLevel = 1 + Math.floor(tLines / 10) + tSkip; tState = "play"; tCanHold = true; tSpawn();
     }
     return;
   }
@@ -489,12 +499,13 @@ function tUpdate() {
     for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= 30) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) { if (++tLock >= (tDiff === 2 && tLines >= 20 ? 12 : 30)) tLockPiece(); } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
   g.fillStyle = "#ffffff55"; g.fillRect(x + 1, y + 1, size - 2, 4); g.fillRect(x + 1, y + 1, 4, size - 2);
-  g.fillStyle = "#00000055"; g.fillRect(x + 1, y + size - 5, size - 2, 4); g.globalAlpha = 1;
+  g.fillStyle = "#00000055"; g.fillRect(x + 1, y + size - 5, size - 2, 4);
+  g.fillStyle = "#ffffff77"; g.fillRect(x + size / 2 - 2, y + 1, 4, size - 2); g.fillRect(x + 1, y + size / 2 - 2, size - 2, 4); g.globalAlpha = 1;
 }
 function tMini(t, cx, cy, s) {
   if (!t) return; const [n, cells] = TSH[t];
@@ -503,25 +514,27 @@ function tMini(t, cx, cy, s) {
   for (const [x, y] of cells) tBlock(ox + (x - minX) * s, oy + (y - minY) * s, TCOL[t], s);
 }
 function drawDiff() {
-  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#0a1f2c"; g.fillRect(0, 0, cv.width, cv.height); drawSnow();
   txt("PICK A LEVEL", 228, 65, 38, "#ffe03a");
-  const D = [["1  EASY", "#5be07a", "Nice and slow. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Normal speed. Gets fast!"], ["3  HARD 🔥", "#ff5b5b", "Starts faster, and keeps speeding up"], ];
+  const D = [["1  EASY", "#5be07a", "Nice and slow. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Normal speed. Gets fast!"], ["3  HARD 🔥", "#ff5b5b", "Fast! Then BLIZZARD after 20 lines"], ];
   D.forEach((d, i) => {
     const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
     g.strokeStyle = tDiffSel === i ? d[1] : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, y, 360, 105);
     txt(d[0], 228, y + 35, 28, d[1]); txt(d[2], 228, y + 70, 14, "#fff");
-    if (i === 2) txt("after level 15 • 2x points", 228, y + 90, 12, "#ffb0b0");
+    if (i === 2) txt("becomes REALLY hard • 2x points", 228, y + 90, 12, "#ffb0b0");
   });
   txt("Press 1, 2 or 3, or tap one", 228, 500, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
 }
 function tDraw() {
   if (tState === "diff") { drawDiff(); return; }
-  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#15103a"; g.fillRect(TX, TY, TW * TC, TH * TC);
+  g.fillStyle = "#0a1f2c"; g.fillRect(0, 0, cv.width, cv.height); drawSnow();
+  g.fillStyle = "#10303f"; g.fillRect(TX, TY, TW * TC, TH * TC);
   g.strokeStyle = "#ffffff10"; g.lineWidth = 1;
   for (let i = 0; i <= TW; i++) { g.beginPath(); g.moveTo(TX + i * TC, TY); g.lineTo(TX + i * TC, TY + TH * TC); g.stroke(); }
   for (let i = 0; i <= TH; i++) { g.beginPath(); g.moveTo(TX, TY + i * TC); g.lineTo(TX + TW * TC, TY + i * TC); g.stroke(); }
-  g.strokeStyle = "#a99ee0"; g.lineWidth = 3; g.strokeRect(TX - 1.5, TY - 1.5, TW * TC + 3, TH * TC + 3);
+  g.strokeStyle = "#fff"; g.lineWidth = 5; g.strokeRect(TX - 2.5, TY - 2.5, TW * TC + 5, TH * TC + 5);
+  g.strokeStyle = "#d6222f"; g.setLineDash([9, 9]); g.strokeRect(TX - 2.5, TY - 2.5, TW * TC + 5, TH * TC + 5); g.setLineDash([]);
+  for (let i = 0; i < 20; i++) { g.fillStyle = ["#ff4b4b", "#5be07a", "#ffd84d", "#4dd2ff"][(i + Math.floor(tick / 20)) % 4]; g.beginPath(); g.arc(TX + 7 + i * 13.4, TY - 7, 3, 0, 7); g.fill(); }
   for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (tg[y][x]) tBlock(TX + x * TC, TY + y * TC, tClear.includes(y) && Math.floor(tClearT / 3) % 2 ? "#fff" : TCOL[tg[y][x]], TC);
   if (tState !== "clear" && tState !== "over") {
     let gy = tp.y; while (tFits(tp.cells, tp.x, gy + 1)) gy++;
@@ -531,14 +544,15 @@ function tDraw() {
   txt("SCORE", 8, 16, 13, "#a99ee0", "left"); txt(String(tScore), 8, 34, 18, "#fff", "left");
   txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD 🔥"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
   const px = TX + TW * TC + 18;
-  txt("HOLD", px + 60, TY + 8, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
-  txt("NEXT", px + 60, TY + 112, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 124, 120, 190);
+  txt("🎁 HOLD", px + 60, TY + 8, 14, "#a99ee0"); g.fillStyle = "#10303f"; g.fillRect(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
+  txt("⭐ NEXT", px + 60, TY + 112, 14, "#a99ee0"); g.fillStyle = "#10303f"; g.fillRect(px, TY + 124, 120, 190);
   tNext.forEach((t, i) => tMini(t, px + 60, TY + 160 + i * 58, 20));
   txt("LEVEL", px + 60, TY + 340, 14, "#a99ee0"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
   txt("LINES", px + 60, TY + 400, 14, "#a99ee0"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
   ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
   if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
-  if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 34, "#ffd84d");
+  if (isBlizzard()) drawSnow();
+  if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 28, "#ffd84d");
   if (tState === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
     if (tState === "over") { txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = menu", 228, 355, 17, "#ffe03a"); }
@@ -548,10 +562,10 @@ function tDraw() {
 
 // ===== MENU =====
 let mode = "menu", menuSel = 0;
-const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Heat-seeking minigun!"}, {y: 320, emoji: "🧱", name: "TETRIS", sub: "Stack, clear, repeat"}];
+const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Heat-seeking minigun!"}, {y: 320, emoji: "🎄", name: "TETRIS", sub: "Christmas edition! 🎅"}];
 function drawMenu() {
-  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
-  txt("PICK A GAME", 228, 80, 40, "#ffe03a");
+  g.fillStyle = "#0a1f2c"; g.fillRect(0, 0, cv.width, cv.height); drawSnow();
+  txt("🎄 PICK A GAME 🎄", 228, 80, 36, "#ffe03a");
   CARDS.forEach((c, i) => {
     g.fillStyle = menuSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, c.y, 360, 150);
     g.strokeStyle = menuSel === i ? "#ffe03a" : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, c.y, 360, 150);
@@ -655,6 +669,7 @@ const STEP = 1000 / 60; let last = performance.now(), acc = 0;
 function frame(now) {
   acc += Math.min(now - last, 250); last = now;
   while (acc >= STEP) {
+    if (mode !== "pac") snowStep();
     if (mode === "tetris") { if (!paused) tUpdate(); else tick++; }
     else if (mode === "pac" && !paused && state !== "title" && state !== "over") update(); else tick++;
     acc -= STEP;
