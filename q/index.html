@@ -3,15 +3,219 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>q</title>
+<title>Dad Joke Machine</title>
 <style>
-  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; display:grid; place-items:center; text-align:center; }
-  a { position:fixed; top:12px; left:12px; color:#a99ee0; text-decoration:none; font-weight:700; }
-  h1 { font-size:48px; margin:0 0 12px; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px; }
+  .top { position:fixed; top:12px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; }
+  a { color:#a99ee0; text-decoration:none; font-weight:700; }
+  button { font:inherit; font-weight:800; border:0; border-radius:14px; padding:12px 18px; cursor:pointer; color:#120b2e; background:#ffd84d; }
+  button:hover { filter:brightness(1.1); }
+  button.small { background:#2b2060; color:#f4f1ff; padding:8px 12px; margin-left:6px; }
+  h1 { margin:0 0 4px; font-size:clamp(24px,5vw,40px); }
+  #count { color:#a99ee0; margin-bottom:14px; }
+  #card { width:min(720px,94vw); min-height:230px; background:#241852; border-radius:24px; padding:24px; display:flex; flex-direction:column; justify-content:center; gap:16px; box-shadow:0 8px 30px #0008; }
+  #setup { font-size:clamp(20px,4vw,30px); font-weight:700; }
+  #punch { font-size:clamp(20px,4vw,30px); color:#ffd84d; min-height:1.3em; font-weight:800; }
+  .row { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; justify-content:center; }
+  #score { margin-top:12px; color:#a99ee0; }
+  #pause { position:fixed; inset:0; background:#120b2ecc; display:none; place-items:center; font-size:40px; font-weight:800; }
+  #pause.on { display:grid; }
 </style>
 </head>
 <body>
-<a href="../">← Arcade</a>
-<div><h1>🎮 q</h1><p>🚧 Under construction. Tell your buddy what to build!</p></div>
+<div class="top">
+  <a href="../">← Arcade</a>
+  <div><button class="small" id="auto">▶ Auto</button><button class="small" id="snd">🔊</button><button class="small" id="pbtn">⏸ Pause</button></div>
+</div>
+<h1>😂 Dad Joke Machine</h1>
+<div id="count"></div>
+<div id="card"><div id="setup"></div><div id="punch"></div></div>
+<div class="row">
+  <button id="reveal">Punchline! (Space)</button>
+  <button id="next">Next joke ➡</button>
+  <button id="laugh">😂 Haha</button>
+  <button id="groan">🙄 Groan</button>
+</div>
+<div id="score"></div>
+<div id="pause"><div>⏸ Paused<div style="font-size:18px;margin-top:10px">Press P or Esc to keep going</div></div></div>
+
+<script>
+// ---------- Joke data ----------
+const CLASSICS = [
+["Why don't skeletons fight each other?","They don't have the guts."],
+["What do you call a fake noodle?","An impasta!"],
+["Why did the scarecrow win an award?","He was outstanding in his field!"],
+["I only know 25 letters of the alphabet.","I don't know Y."],
+["What do you call cheese that isn't yours?","Nacho cheese!"],
+["Why can't you trust stairs?","They're always up to something."],
+["What did the ocean say to the beach?","Nothing, it just waved."],
+["Why did the bicycle fall over?","It was two tired."],
+["What do you call a bear with no teeth?","A gummy bear!"],
+["Why did the cookie go to the doctor?","It felt crumby."],
+["What's brown and sticky?","A stick!"],
+["Why do bees have sticky hair?","They use honeycombs."],
+["What do you call a sleeping bull?","A bulldozer!"],
+["How does a penguin build its house?","Igloos it together."],
+["Why did the math book look sad?","It had too many problems."],
+["What do you call a dinosaur that crashes his car?","Tyrannosaurus wrecks!"],
+["What did one wall say to the other?","I'll meet you at the corner."],
+["How does the moon cut his hair?","Eclipse it."],
+["What do you call a pig that does karate?","A pork chop!"],
+["Why did the tomato turn red?","It saw the salad dressing!"],
+["What do you call a snowman in summer?","A puddle!"],
+["What do elves learn in school?","The elf-abet!"],
+["Why was the broom late?","It over-swept."],
+["What's a ghost's favorite fruit?","Boo-berries!"],
+["What did the left eye say to the right eye?","Between us, something smells."],
+["Why did the golfer bring two pairs of pants?","In case he got a hole in one."],
+["What do you call a boomerang that doesn't come back?","A stick."],
+["Why do cows wear bells?","Their horns don't work."],
+["What kind of music do mummies listen to?","Wrap music!"],
+["How do you organize a space party?","You planet."],
+["What do you call a sleepy dinosaur?","A dino-snore!"],
+["What has ears but cannot hear?","A cornfield."],
+["Why couldn't the pony sing?","She was a little horse."],
+["What do you call a fish wearing a bowtie?","Sofishticated."],
+["What's orange and sounds like a parrot?","A carrot!"],
+["Why did the picture go to jail?","It was framed."],
+["What do you call a lazy kangaroo?","A pouch potato."],
+["I used to hate facial hair...","but then it grew on me."],
+["What do you call a factory that makes okay products?","A satisfactory."],
+["Did you hear about the restaurant on the moon?","Great food, no atmosphere."],
+["Why did the invisible man turn down the job?","He couldn't see himself doing it."],
+["What did the zero say to the eight?","Nice belt!"],
+["Why was 6 afraid of 7?","Because 7 8 9!"],
+["What do you call two birds in love?","Tweet-hearts."],
+["Why did the banana go to the doctor?","It wasn't peeling well."],
+["Why did the pizza maker go broke?","He just couldn't make enough dough."],
+["What do you call a magic dog?","A labracadabrador."],
+["What did the grape do when it got stepped on?","It let out a little whine."],
+["Why are ghosts bad liars?","You can see right through them."],
+["What did the janitor say when he jumped out of the closet?","Supplies!"],
+["Why did the computer go to the doctor?","It had a virus."],
+["What do you call a cow with no legs?","Ground beef."],
+["How do you catch a squirrel?","Climb a tree and act like a nut."],
+["What time is it when an elephant sits on the fence?","Time to get a new fence."],
+["Why don't eggs tell jokes?","They'd crack each other up."],
+["Why did the student eat his homework?","The teacher said it was a piece of cake."],
+["Why do seagulls fly over the sea?","If they flew over the bay, they'd be bagels."],
+["What's a pirate's favorite letter?","You'd think R, but it's the C."],
+["What did the pencil say to the paper?","I dot my i's on you."],
+["Why did the mushroom get invited to every party?","He's a fungi!"],
+["What do you call a belt made of watches?","A waist of time."],
+["Why can't a nose be 12 inches long?","Because then it'd be a foot."]
+];
+const KNOCK = [
+["Lettuce","Lettuce in, it's cold out here!"],["Boo","Don't cry, it's only a joke!"],
+["Orange","Orange you glad I didn't say banana?"],["Olive","Olive you!"],
+["Tank","You're welcome!"],["Atch","Bless you!"],["Dozen","Dozen anybody want to let me in?"],
+["Howl","Howl you know unless you open the door?"],["Cash","No thanks, I prefer peanuts."],
+["Wooden shoe","Wooden shoe like to hear another joke?"],["Justin","Justin time for dinner!"],
+["Ice cream","Ice cream if you don't let me in!"],["Alpaca","Alpaca the suitcase, you load the car."],
+["Honey bee","Honey bee a dear and open the door."],["Water","Water you doing in my house?"]
+];
+const HI = ["hungry","tired","thirsty","bored","cold","hot","sleepy","happy","sad","late","lost","stuck","confused","excited","nervous","grumpy","dizzy","sneezy","busy","ready","hiding","sorry","sticky","sweaty","starving","freezing","jumpy","goofy","silly","dusty","muddy","cranky","crunchy","fluffy","tiny","huge","brave","scared","shy","loud","quiet","fast","slow","dreaming","winning","losing","laughing","eating","napping","bouncing","itchy","cheesy","soggy","wiggly","giggly","funky","spooky","lucky","proud","curious"];
+const THINGS = ["chicken","banana","pizza","robot","snowman","dinosaur","penguin","pickle","sock","noodle","cow","potato","pancake","ghost","wizard","pirate","ninja","dragon","hamburger","cupcake","turtle","octopus","alien","teddy bear","taco","cactus","skateboard","unicorn","goldfish","cookie","broccoli","marshmallow","zombie","kangaroo","donut","llama","giraffe","hot dog","bumblebee","snail","monkey","walrus","trampoline","jellyfish","burrito","sloth","spider","gorilla","meatball","clown","mummy","vampire","raccoon","squirrel","waffle","toaster","backpack","pumpkin","caterpillar","grandpa robot","sandwich","flamingo","hippo","bat","parrot","T. rex","mermaid","fairy"];
+const REASONS = ["To get to the other side!","It heard the other side had better snacks.","To dodge a pop quiz.","It wanted to see what was over there. (Spoiler: more road.)","To escape a really long dad joke.","It forgot its lunch on the other side.","It was tired of the same old sidewalk.","To catch the ice cream truck!","It was late for a very important nap.","The other side had free Wi-Fi.","It lost a bet with a squirrel.","To get a better view of the sunset.","The crossing guard gave it a thumbs up.","It was following the yellow line, and the yellow line walked off.","To get to the other slide at the playground.","It was practicing for the Olympics.","To avoid doing the dishes.","It needed to borrow a cup of sugar.","Because the road was lava. Okay, it was just hot.","It was on its way to a pillow fight.","To high-five a friend on the other side.","Because its mom said look both ways. It looked. Twice.","It wanted to see its favorite cartoon.","To win the world's slowest race.","Someone yelled FREE PIZZA over there.","It was chasing a runaway balloon.","To get to the sock sale.","It had a secret dance party to attend.","Because the traffic light was on a break.","To prove it could do it with no hands.","It wanted to sing on the other side. Better acoustics.","Because it ran out of jokes on this side.","It had a date with a trampoline.","To find the world's biggest puddle.","It heard there was cake.","Because crossing under was too much digging.","To tell a friend a super-secret secret.","It was rolling, bouncing, or maybe skipping. Nobody knows.","To get a front-row seat at the parade.","Because that's what the cool kids do.","It wanted to put the 'cross' in 'crossword'.","To ask for directions back.","It got a text: 'Come over, we have snacks.'","To see if the grass was greener. It was.","It had no idea. It just followed the crowd."];
+const MIX = ["frog","cow","duck","bear","lion","goat","sheep","horse","pig","dog","cat","mouse","whale","shark","snake","monkey","zebra","camel","hippo","parrot","turtle","rabbit","penguin","giraffe","owl","tiger","wolf","deer","moose","skunk","eagle","pony","llama","walrus","gorilla","crab","bee","ant","fox","donkey","seal","bat","chicken","panda","dragon","unicorn","robot","ghost","pickle","taco","banana","pizza","potato","cookie","donut","pancake","octopus","koala","kangaroo","cheetah"];
+const TAILS = ["Nobody knows, but it's super fluffy.","It's weird, but it's got great hair.","Scientists are still scratching their heads.","It's very confused, but very friendly.","Don't ask what it eats for lunch.","It can't be tamed, but it can be tickled.","It's the world's best hide-and-seek player.","Please don't let it near the couch.","It sneezes confetti.","It has its own fan club."];
+
+const mash = (a,b) => a.slice(0, Math.ceil(a.length/2)) + b.slice(Math.floor(b.length/2));
+const HI_T = [
+  x => ["I'm " + x + ".", "Hi " + x + ", I'm Dad!"],
+  x => ["I'm really " + x + ".", "Hi really " + x + ", I'm Dad!"],
+  x => ["Dad, I am " + x + "!", "Hi " + x + "! Wait, you called me Dad. That's my name too!"]
+];
+const sizes = [CLASSICS.length, KNOCK.length, HI.length * HI_T.length, THINGS.length * REASONS.length, MIX.length * (MIX.length - 1)];
+const TOTAL = sizes.reduce((a,b) => a + b, 0);
+
+function getJoke(i) {
+  if (i < sizes[0]) return CLASSICS[i];
+  i -= sizes[0];
+  if (i < sizes[1]) return ["Knock knock! Who's there? " + KNOCK[i][0] + ".", KNOCK[i][0] + " who? " + KNOCK[i][1]];
+  i -= sizes[1];
+  if (i < sizes[2]) return HI_T[i % HI_T.length](HI[Math.floor(i / HI_T.length)]);
+  i -= sizes[2];
+  if (i < sizes[3]) return ["Why did the " + THINGS[Math.floor(i / REASONS.length)] + " cross the road?", REASONS[i % REASONS.length]];
+  i -= sizes[3];
+  const n = MIX.length - 1, a = Math.floor(i / n); let b = i % n; if (b >= a) b++;
+  return ["What do you get when you cross a " + MIX[a] + " with a " + MIX[b] + "?", "A " + mash(MIX[a], MIX[b]) + "! " + TAILS[i % TAILS.length]];
+}
+
+// ---------- State ----------
+const $ = id => document.getElementById(id);
+let order = [], pos = -1, revealed = false, auto = false, paused = false, sound = true, timer = 0;
+let laughs = 0, groans = 0;
+try { laughs = +localStorage.getItem("djm_laughs") || 0; groans = +localStorage.getItem("djm_groans") || 0; } catch (e) {}
+function save() { try { localStorage.setItem("djm_laughs", laughs); localStorage.setItem("djm_groans", groans); } catch (e) {} }
+function shuffle() {
+  order = Array.from({length: TOTAL}, (_, i) => i);
+  for (let i = TOTAL - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  pos = -1;
+}
+function showScore() { $("score").textContent = "😂 " + laughs + "   🙄 " + groans; }
+
+// ---------- Sound ----------
+let ac = null;
+function hit(t, freq, len, type, vol) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * 0.4, t + len);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len);
+}
+function rimshot() {
+  if (!sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const t = ac.currentTime;
+    hit(t, 200, 0.12, "triangle", 0.5); hit(t + 0.15, 150, 0.12, "triangle", 0.5);
+    hit(t + 0.4, 1800, 0.5, "sawtooth", 0.12);
+  } catch (e) {}
+}
+
+// ---------- Actions ----------
+function next() {
+  pos++; if (pos >= TOTAL) shuffle(), pos = 0;
+  const j = getJoke(order[pos]);
+  $("setup").textContent = j[0]; $("punch").textContent = ""; revealed = false; timer = 0;
+  $("count").textContent = "Joke " + (pos + 1).toLocaleString() + " of " + TOTAL.toLocaleString() + " (no repeats!)";
+}
+function reveal() {
+  if (revealed) return;
+  $("punch").textContent = getJoke(order[pos])[1]; revealed = true; timer = 0; rimshot();
+}
+function setPaused(p) { paused = p; $("pause").classList.toggle("on", p); }
+$("reveal").onclick = () => reveal();
+$("next").onclick = () => next();
+$("laugh").onclick = () => { laughs++; save(); showScore(); if (!revealed) reveal(); };
+$("groan").onclick = () => { groans++; save(); showScore(); if (!revealed) reveal(); };
+$("auto").onclick = () => { auto = !auto; timer = 0; $("auto").textContent = auto ? "⏹ Auto" : "▶ Auto"; };
+$("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
+$("pbtn").onclick = () => setPaused(!paused);
+$("pause").onclick = () => setPaused(false);
+addEventListener("keydown", e => {
+  if (e.key === "p" || e.key === "P" || e.key === "Escape") setPaused(!paused);
+  else if (paused) return;
+  else if (e.key === " " || e.key === "Enter") { e.preventDefault(); revealed ? next() : reveal(); }
+  else if (e.key === "ArrowRight") next();
+});
+
+// ---------- Fixed 60-updates-per-second loop (runs auto-play) ----------
+const STEP = 1000 / 60; let last = performance.now(), acc = 0;
+function update() {
+  if (!auto) return;
+  timer++;
+  if (!revealed && timer > 240) reveal();
+  else if (revealed && timer > 300) next();
+}
+function frame(now) {
+  acc += Math.min(now - last, 250); last = now;
+  while (acc >= STEP) { if (!paused) update(); acc -= STEP; }
+  requestAnimationFrame(frame);
+}
+shuffle(); next(); showScore(); requestAnimationFrame(frame);
+</script>
 </body>
 </html>
