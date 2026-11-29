@@ -64,7 +64,8 @@
       colCos[i] = Math.cos(off); colSin[i] = Math.sin(off); colTan[i] = Math.tan(off);
     }
   }
-  window.addEventListener('resize', resize); resize();
+  let pendingResize = false;
+  window.addEventListener('resize', () => { pendingResize = true; }); resize();
 
   // ---------- settings ----------
   const TS = 100;                                       // size of one map square
@@ -98,6 +99,7 @@
   let fighters = [], bullets = [], obstacles = [], crates = [], apples = [], bushes = [], drops = [], fires = [], animals = [];
   let parts = [], feed = [], targets = [], pops = [], fallen = [], platforms = [], player = null, corn = { x: 2000, y: 2000 };
   let scenery = [], mapChoice = -1, curMapName = '';
+  let curLandmarks = null, curMazes = 1, curClimate = 'mild', curRelief = 1, tice = null, ZR0 = 3100;   // per-map traits
   let endTimer = 0, result = '', place = 0, winnerName = '';
   let trainScore = 0, trainLeft = 0, trainTried = {}, rating = 0, tributes = [];
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
@@ -215,9 +217,19 @@
     for (let i = 0; i < 8; i++) objects.push({ type: 'spawn', x: Math.round(20 + Math.cos(i / 8 * 6.283) * 3), y: Math.round(20 + Math.sin(i / 8 * 6.283) * 3) });
     return { size: 40, palette: {}, tiles: rows, objects };
   }
+  // your 40 x 40 map is blown up to 80 x 80 so it is as huge as the others
+  function upscaleMap(m) {
+    const n = m.tiles.length, tiles = [];
+    for (let y = 0; y < n * 2; y++) { let row = ''; for (let x = 0; x < n * 2; x++) row += m.tiles[y >> 1][x >> 1] || 'g'; tiles.push(row); }
+    const co = (m.objects || []).find(o => o.type === 'corn') || { x: n / 2, y: n / 2 };
+    const objects = (m.objects || []).map(o => (o.type === 'corn' || Math.hypot(o.x - co.x, o.y - co.y) < 4.5)
+      ? { type: o.type, x: Math.round(co.x * 2 + (o.x - co.x)), y: Math.round(co.y * 2 + (o.y - co.y)) }
+      : { type: o.type, x: o.x * 2 + 1, y: o.y * 2 + 1 });
+    return Object.assign({}, m, { tiles, objects, size: n * 2 });
+  }
   function loadMapData(m) {
     NT = m.tiles.length; WORLD = NT * TS;
-    tkind = new Uint8Array(NT * NT); tcol = new Uint8Array(NT * NT * 3); hasSolid = false;
+    tkind = new Uint8Array(NT * NT); tcol = new Uint8Array(NT * NT * 3); tice = new Uint8Array(NT * NT); hasSolid = false;
     const pal = m.palette || {}, cache = {};
     for (let y = 0; y < NT; y++) for (let x = 0; x < NT; x++) {
       const ch = (m.tiles[y] && m.tiles[y][x]) || 'g';
@@ -230,6 +242,7 @@
       }
       const i = y * NT + x;
       tkind[i] = c.kind; tcol[i * 3] = c.rgb[0]; tcol[i * 3 + 1] = c.rgb[1]; tcol[i * 3 + 2] = c.rgb[2];
+      if (m.frozen && c.kind === K.WATER) { tkind[i] = K.SNOW; tcol[i * 3] = 196; tcol[i * 3 + 1] = 226; tcol[i * 3 + 2] = 248; tice[i] = 1; }   // a frozen lake: ice you can walk on
       if (c.kind === K.MOUNT || c.kind === K.TALL) hasSolid = true;
     }
     buildMinimap();
@@ -303,7 +316,13 @@
     for (let cy = 0; cy < GW; cy++) for (let cx = 0; cx < GW; cx++) {
       const ci = cy * GW + cx, kd = tkind[(cy >> 2) * NT + (cx >> 2)];
       TCK[ci] = kd;
-      H[ci] = baseHeight(kd, fbm(cx * 0.06, cy * 0.06, seed), fbm(cx * 0.22 + 50, cy * 0.22, seed + 3), cx);
+      let hh = baseHeight(kd, fbm(cx * 0.06 / (NT / 40), cy * 0.06 / (NT / 40), seed), fbm(cx * 0.22 + 50, cy * 0.22, seed + 3), cx);
+      if (kd !== K.WATER && kd !== K.LAVA && kd !== K.BRIDGE && kd !== K.MOUNT && kd !== K.TALL) {
+        const dd = Math.hypot((cx + 0.5) * CELL - corn.x, (cy + 0.5) * CELL - corn.y);
+        hh = 8 + (hh - 8) * curRelief * Math.max(0.05, Math.min(1, (dd - 500) / 1000));   // flat land around the Cornucopia
+      }
+      if (tice[(cy >> 2) * NT + (cx >> 2)]) hh = 3;
+      H[ci] = hh;
     }
     const H0 = H.slice();
     for (let pass = 0; pass < 2; pass++) {          // smooth the land into hills, but mountains keep their steep sides
@@ -482,16 +501,16 @@
       obstacles.push(o); placed.push({ x, y, r: d.cr }); lmList.push(o);
       for (const kind of (LM_LOOT[type] || [])) { const a = rand(0, 6.28); crates.push({ x: x + Math.cos(a) * (d.cr + 35), y: y + Math.sin(a) * (d.cr + 35), r: 16, kind }); }
     };
-    placeMaze(placed);
+    for (let mz = 0; mz < curMazes; mz++) placeMaze(placed);
     // a giant waterfall where a mountain meets a lake
-    for (let t = 0; t < 700; t++) {
+    if (!curLandmarks || curLandmarks.includes('fall')) for (let t = 0; t < 700; t++) {
       const tx = Math.floor(rand(2, NT - 2)), ty = Math.floor(rand(2, NT - 2));
       if (tkind[ty * NT + tx] !== K.WATER) continue;
       let spot = null;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k2 = tkind[(ty + dy) * NT + tx + dx]; if (k2 === K.MOUNT || k2 === K.TALL) { spot = { x: (tx + 0.5 + dx * 0.4) * TS, y: (ty + 0.5 + dy * 0.4) * TS }; break; } }
       if (spot) { const o = { x: spot.x, y: spot.y, r: 30, cr: 30, kind: 'lm', lt: 'fall', S: 280, ww: 120, gz: surfH(spot.x, spot.y), v: 0.5, ent: null }; obstacles.push(o); lmList.push(o); break; }
     }
-    const plan = ['castle', 'temple', 'treehouse', 'lighthouse', 'shipwreck', 'hospital', 'museum', 'tribute', 'stadium', 'warehouse', 'tower', 'viewing', 'hq', 'hq', 'hq', 'cave', 'cave', 'bunker', 'bunker', 'lab', 'base', 'base', 'ucity'];
+    const plan = (curLandmarks || ['castle', 'temple', 'treehouse', 'lighthouse', 'shipwreck', 'hospital', 'museum', 'tribute', 'stadium', 'warehouse', 'tower', 'viewing', 'hq', 'hq', 'hq', 'cave', 'cave', 'bunker', 'bunker', 'lab', 'base', 'base', 'ucity']).filter(t => LM[t]);
     for (const type of plan) {
       const spot = find((type === 'lighthouse' || type === 'shipwreck') ? nearWater : null, LM[type].cr);
       if (spot) add(type, spot.x, spot.y, type === 'hq' ? { dn: hqNums.pop() } : null);
@@ -679,7 +698,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0; volcano = null; bombs = []; nextEruption = 0; director = false; corpses = []; killBanner = null; slowT = 0; sponsorPts = 0; underT = 0; traps = []; lmList = []; underFrom = null; museumNext = 0; revealT = 0; celebrate = 0; winnerD = 0;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0; volcano = null; bombs = []; nextEruption = 0; director = false; corpses = []; killBanner = null; slowT = 0; dir.yaw = undefined; dir.fa = undefined; dirLook.yaw = 0; dirLook.pitch = 0; sponsorPts = 0; underT = 0; traps = []; lmList = []; underFrom = null; museumNext = 0; revealT = 0; celebrate = 0; winnerD = 0;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -720,8 +739,12 @@
     director = !!opts.director; sandbox = !!opts.sandbox; peacekeeper = !!opts.peacekeeper || sandbox || director; watching = false; buildMode = sandbox; lastOpts = opts;
     camMode = opts.cam || 0; nextEvent = COUNTDOWN + 100 * 60;
     const maps = window.HG_MAPS || [];
-    const map = maps.length ? (maps[mapChoice] || maps[Math.floor(Math.random() * maps.length)]) : fallbackMap();
+    let map = maps.length ? (maps[mapChoice] || maps[Math.floor(Math.random() * maps.length)]) : fallbackMap();
+    if (map.tiles.length <= 40) map = upscaleMap(map);
     loadMapData(map);
+    { const co = (map.objects || []).find(o => o.type === 'corn'); corn = co ? { x: (co.x + 0.5) * TS, y: (co.y + 0.5) * TS } : { x: WORLD / 2, y: WORLD / 2 }; }
+    ZR0 = Math.max(Math.hypot(corn.x, corn.y), Math.hypot(WORLD - corn.x, corn.y), Math.hypot(corn.x, WORLD - corn.y), Math.hypot(WORLD - corn.x, WORLD - corn.y)) + 60;   // the red wall starts at the far corners of the map
+    curLandmarks = map.landmarks || null; curMazes = map.maze === undefined ? 1 : map.maze; curClimate = map.climate || 'mild'; curRelief = map.relief || 1;
     buildTerrain(map);
     { let n = 0, sx = 0, sy = 0; for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) if (tkind[ty * NT + tx] === K.LAVA) { n++; sx += tx; sy += ty; } volcano = n >= 6 ? { x: (sx / n + 0.5) * TS, y: (sy / n + 0.5) * TS } : null; nextEruption = COUNTDOWN + 20 * 60; }
     curMapName = map.name || 'Arena'; addFeed('🗺️ Map: ' + curMapName);
@@ -778,7 +801,7 @@
       // shores where bots can go to drink
       waterSpots = [];
       for (let ty = 1; ty < NT - 1; ty++) for (let tx = 1; tx < NT - 1; tx++) {
-        if (tkind[ty * NT + tx] !== K.WATER) continue;
+        if (tkind[ty * NT + tx] !== K.WATER && !tice[ty * NT + tx]) continue;
         const nb = [tkind[ty * NT + tx + 1], tkind[ty * NT + tx - 1], tkind[(ty + 1) * NT + tx], tkind[(ty - 1) * NT + tx]];
         if (nb.some(k => k !== K.WATER && k !== K.MOUNT && k !== K.TALL && k !== K.LAVA)) waterSpots.push({ x: (tx + 0.5) * TS, y: (ty + 0.5) * TS });
       }
@@ -807,11 +830,13 @@
       else if (o.type === 'animal') addAnimal(c.x, c.y, Math.random() < 0.6 ? 'rabbit' : 'deer');
     });
     // trees, rocks and ruins grow by themselves on the ground types
-    let made = 0;
-    for (let ty = 0; ty < NT && made < 3000; ty++) for (let tx = 0; tx < NT && made < 3000; tx++) {
+    let made = 0, forestTiles = 0, grassTiles = 0;
+    for (let i = 0; i < NT * NT; i++) { if (tkind[i] === K.FOREST) forestTiles++; else if (tkind[i] === K.GRASS) grassTiles++; }
+    const forestChance = Math.min(2.4, 2800 / Math.max(1, forestTiles)), scSc = Math.min(1, 8500 / Math.max(1, forestTiles * 4.2 + grassTiles * 0.9 + 400));
+    for (let ty = 0; ty < NT && made < 3800; ty++) for (let tx = 0; tx < NT && made < 3800; tx++) {
       const k = tkind[ty * NT + tx];
       let chance = 0, kind = 'tree';
-      if (k === K.FOREST) chance = 2.4; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
+      if (k === K.FOREST) chance = forestChance; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
       else if (k === K.RUINS) { chance = 0.5; kind = Math.random() < 0.55 ? 'house' : 'pillar'; } else if (k === K.ROCKY) { chance = 0.08; kind = 'rock'; }
       for (let rep = 0; rep < Math.ceil(chance); rep++) {      // a thick forest can have 2 trees in one square
         if (Math.random() >= Math.min(1, chance - rep)) continue;
@@ -828,7 +853,7 @@
       const k = tkind[ty * NT + tx];
       const opts = k === K.GRASS ? [['shrub', 0.25], ['shrub', 0.1], ['flower', 0.45], ['stone', 0.04]] : k === K.FOREST ? [['fern', 0.9], ['fern', 0.7], ['fern', 0.5], ['shrub', 0.7], ['shrub', 0.5], ['shrub', 0.3], ['flower', 0.1], ['stone', 0.05]] : k === K.SAND ? [['shrub', 0.05], ['stone', 0.05]] : k === K.SNOW ? [['stone', 0.05]] : (k === K.RUINS || k === K.ROCKY) ? [['stone', 0.2]] : k === K.FIELD ? [['flower', 0.12]] : [];
       for (const op of opts) {
-        if (Math.random() >= op[1]) continue;
+        if (Math.random() >= op[1] * scSc) continue;
         const x = (tx + rand(0.1, 0.9)) * TS, y = (ty + rand(0.1, 0.9)) * TS;
         if (nearStuff(x, y, 70)) continue;
         const t = op[0], v = Math.random();
@@ -841,22 +866,23 @@
     }
     buildCornucopia();
     placeLandmarks();
+    const M = Math.max(1, Math.round((NT / 40) * (NT / 40) * 0.6));   // bigger maps get more loot and animals
     // supplies, apples, berries and wildlife
     const loot = [K.RUINS, K.MINE, K.GRASS, K.FOREST, K.SAND, K.SNOW];
-    for (let i = 0; i < 14; i++) { const s = randSpot(loot, 200); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: crateKindFor(s.x, s.y) }); }
-    for (let i = 0; i < 6; i++) { const s = randSpot([K.RUINS], 100) || randSpot(loot, 200); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: crateKindFor(s.x, s.y) }); }
-    for (let i = 0; i < 4; i++) { const s = randSpot([K.MINE], 100); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: weaponKind() }); }
-    for (let i = 0; i < 16; i++) { const s = randSpot([K.GRASS, K.FOREST, K.FIELD], 150); if (s) apples.push({ x: s.x, y: s.y, r: 12 }); }
-    for (let i = 0; i < 45; i++) { const s = randSpot([K.FIELD, K.FOREST, K.GRASS], 150); if (s) bushes.push({ x: s.x, y: s.y, r: 14, ready: true, cd: 0 }); }
+    for (let i = 0; i < 14 * M; i++) { const s = randSpot(loot, 200); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: crateKindFor(s.x, s.y) }); }
+    for (let i = 0; i < 6 * M; i++) { const s = randSpot([K.RUINS], 100) || randSpot(loot, 200); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: crateKindFor(s.x, s.y) }); }
+    for (let i = 0; i < 4 * M; i++) { const s = randSpot([K.MINE], 100); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: weaponKind() }); }
+    for (let i = 0; i < 16 * M; i++) { const s = randSpot([K.GRASS, K.FOREST, K.FIELD], 150); if (s) apples.push({ x: s.x, y: s.y, r: 12 }); }
+    for (let i = 0; i < 45 * M; i++) { const s = randSpot([K.FIELD, K.FOREST, K.GRASS], 150); if (s) bushes.push({ x: s.x, y: s.y, r: 14, ready: true, cd: 0 }); }
     const wild = [K.GRASS, K.FOREST, K.SNOW, K.FIELD, K.SAND];
-    for (let i = 0; i < 14; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'rabbit'); }
-    for (let i = 0; i < 10; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'deer'); }
-    for (let i = 0; i < 4; i++) { const s = randSpot([K.FOREST, K.GRASS], 700); if (s) addAnimal(s.x, s.y, 'boar'); }
+    for (let i = 0; i < 14 * M; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'rabbit'); }
+    for (let i = 0; i < 10 * M; i++) { const s = randSpot(wild, 500); if (s) addAnimal(s.x, s.y, 'deer'); }
+    for (let i = 0; i < 4 * M; i++) { const s = randSpot([K.FOREST, K.GRASS], 700); if (s) addAnimal(s.x, s.y, 'boar'); }
     Math.random = realRandom;
     applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
     setTimeout(() => addFeed('V = camera 🎥  •  scroll or pinch = zoom 🔭  •  mouse up/down = aim'), 100);
-    addFeed(director ? '🍿 You are watching the Hunger Games! Tab = next camera, V = top view.' : sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
+    addFeed(director ? '🍿 Watching the Hunger Games! Mouse = look around, Tab = next camera, J = jump in and play!' : sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
 
@@ -1005,7 +1031,7 @@
 
   function addFeed(t) { feed.push({ t, life: 360 }); if (feed.length > 5) feed.shift(); }
   function aliveCount() { return fighters.filter(f => f.alive).length; }
-  function zoneR() { return mode === 'training' ? TR : sandbox ? 1e6 : Math.max(MINR, R0 - Math.max(0, tick - COUNTDOWN - ZONE_DELAY + lavaBoost) / ZONE_TIME * (R0 - MINR)); }
+  function zoneR() { return mode === 'training' ? TR : sandbox ? 1e6 : Math.max(MINR, ZR0 - Math.max(0, tick - COUNTDOWN - ZONE_DELAY + lavaBoost) / ZONE_TIME * (ZR0 - MINR)); }
 
   // ---------- day and night ----------
   function computeDI() {
@@ -1048,11 +1074,12 @@
     keys[k] = true;
     if (paused) return;
     if (k === 'z' || k === '-' || k === '=' || k === '+') {
-      zoomF = k === 'z' ? (Math.round(zoomF) + 1) % 4 : Math.max(0, Math.min(3.8, zoomF + (k === '-' ? 0.5 : -0.5)));
+      zoomF = k === 'z' ? (Math.round(zoomF) + 1) % 4 : Math.max(0, Math.min(4.6, zoomF + (k === '-' ? 0.5 : -0.5)));
       addFeed('🔭 Zoom: ' + (zoomF === 0 ? 'normal' : zoomF.toFixed(1)));
     }
-    if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
+    if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; pendingResize = true; addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { setCamMode(ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3); addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
+    if (k === 'j' && (director || peacekeeper) && !sandbox) { joinAsTribute(); return; }
     if (k === 'b' && mode === 'arena' && !director && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
     if (buildMode) {
       if (k >= '0' && k <= '9') { buildSel = k === '0' ? 9 : +k - 1; return; }
@@ -1085,7 +1112,7 @@
     let nz = zoomF + d;
     if (camMode !== 2 && nz > 3.2) { setCamMode(2); nz = 3.2; addFeed('🗺️ Top view! Scroll to zoom, V to change camera'); }
     else if (camMode === 2 && nz < -0.25) { setCamMode(0); nz = 0; addFeed('👁 First person'); }
-    zoomF = Math.max(0, Math.min(3.8, nz));
+    zoomF = Math.max(0, Math.min(4.6, nz));
   }, { passive: false });
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
@@ -1095,7 +1122,11 @@
   document.addEventListener('mousemove', e => {
     mousePx = e.clientX; mousePy = e.clientY;
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
-    if (!director && (document.pointerLockElement === canvas || mouse.down)) {
+    if (director) {   // in Watch mode the mouse lets you look around the camera's view
+      if (document.pointerLockElement === canvas || mouse.down) { dirLook.yaw += (e.movementX || 0) * 0.0025; dirLook.pitch = Math.max(-0.6, Math.min(0.6, dirLook.pitch - (e.movementY || 0) * 0.0016)); dirLook.idle = 0; }
+      return;
+    }
+    if (document.pointerLockElement === canvas || mouse.down) {
       player.angle += (e.movementX || 0) * 0.0025;
       pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
     }
@@ -1325,7 +1356,8 @@
   }
   // ----- Peacekeeper powers -----
   // ---------- Watch mode: a TV director that cuts between the tributes ----------
-  const dir = { shot: 'follow', target: null, t: 0, ang: 0, ang0: 0, last: [], deathT: 0, deathPos: null };
+  const dir = { shot: 'follow', target: null, t: 0, ang: 0, ang0: 0, last: [], deathT: 0, deathPos: null, yaw: undefined, pitchV: 0, fa: undefined };
+  const dirLook = { yaw: 0, pitch: 0, idle: 999 };   // how far you have looked away from the director's camera
   function pickShot() {
     const alive = fighters.filter(f => f.alive);
     if (!alive.length) return;
@@ -1353,16 +1385,20 @@
     if (!tg) return;
     const shot = dir.deathT > 0 ? 'orbit' : dir.shot, tz = surfH(tg.x, tg.y) + 30;
     let cx, cy, cz;
-    if (shot === 'follow') { const a = tg.angle || 0; cx = tg.x - Math.cos(a) * 150 + Math.cos(a + 1.57) * 40; cy = tg.y - Math.sin(a) * 150 + Math.sin(a + 1.57) * 40; cz = 55; }
-    else if (shot === 'orbit') { dir.ang += 0.012; cx = tg.x + Math.cos(dir.ang) * 280; cy = tg.y + Math.sin(dir.ang) * 280; cz = 110; }
+    if (shot === 'follow') { const ta = tg.angle || 0; dir.fa = dir.fa === undefined ? ta : dir.fa + Math.atan2(Math.sin(ta - dir.fa), Math.cos(ta - dir.fa)) * 0.03; const a = dir.fa; cx = tg.x - Math.cos(a) * 150 + Math.cos(a + 1.57) * 40; cy = tg.y - Math.sin(a) * 150 + Math.sin(a + 1.57) * 40; cz = 55; }
+    else if (shot === 'orbit') { dir.ang += 0.007; cx = tg.x + Math.cos(dir.ang) * 280; cy = tg.y + Math.sin(dir.ang) * 280; cz = 110; }
     else if (shot === 'peek') { cx = tg.x + Math.cos(dir.ang0) * 150; cy = tg.y + Math.sin(dir.ang0) * 150; cz = 26; }   // a low sneak peek at somebody hiding
     else { cx = tg.x - 420; cy = tg.y - 250; cz = 330; }                              // a high shot looking down on the action
     cx = Math.max(40, Math.min(WORLD - 40, cx)); cy = Math.max(40, Math.min(WORLD - 40, cy));
-    f.x += (cx - f.x) * 0.045; f.y += (cy - f.y) * 0.045;
-    gEye += (Math.max(30, cz + surfH(cx, cy) - surfH(f.x, f.y)) - gEye) * 0.05;
+    const lim = (v, m) => Math.max(-m, Math.min(m, v));   // the camera never whips around: it can only fly and turn so fast
+    f.x += lim((cx - f.x) * 0.022, 9); f.y += lim((cy - f.y) * 0.022, 9);
+    gEye += lim((Math.max(30, cz + surfH(cx, cy) - surfH(f.x, f.y)) - gEye) * 0.025, 2.5);
     const camZ = surfH(f.x, f.y) + gEye, dx = tg.x - f.x, dy = tg.y - f.y, h = Math.hypot(dx, dy) || 1, wantYaw = Math.atan2(dy, dx);
-    f.angle += Math.atan2(Math.sin(wantYaw - f.angle), Math.cos(wantYaw - f.angle)) * 0.07;
-    pitch += (Math.max(-0.5, Math.min(0.5, Math.tan(Math.atan2(tz - camZ, h)) * focal / RH)) - pitch) * 0.07;
+    if (dir.yaw === undefined) { dir.yaw = f.angle; dir.pitchV = pitch; }
+    dir.yaw += lim(Math.atan2(Math.sin(wantYaw - dir.yaw), Math.cos(wantYaw - dir.yaw)) * 0.035, 0.02);
+    dir.pitchV += lim((Math.max(-0.5, Math.min(0.5, Math.tan(Math.atan2(tz - camZ, h)) * focal / RH)) - dir.pitchV) * 0.035, 0.01);
+    if (dirLook.idle++ > 150) { dirLook.yaw *= 0.97; dirLook.pitch *= 0.97; }          // after a few seconds the camera drifts back to the action
+    f.angle = dir.yaw + dirLook.yaw; pitch = Math.max(-0.5, Math.min(0.5, dir.pitchV + dirLook.pitch));
   }
   function statusOf(f) {
     if (f.hp < 35) return '🩹 badly hurt';
@@ -1386,9 +1422,23 @@
       ctx.fillStyle = t.hp / t.maxhp > 0.4 ? '#69db7c' : '#ff6b6b'; ctx.fillRect(cx + 40, vh - 84, 210 * t.hp / t.maxhp, 14);
       text('❤ ' + Math.ceil(t.hp) + '    ⚔ ' + t.kills + ' kills', cx + 40, vh - 44, 16, '#ffffff', 'left');
     } else text('💀 A tribute has fallen...', cx - 250, vh - 56, 24, '#ff8787', 'left');
-    text('CAM: ' + (dir.deathT > 0 ? 'orbit' : dir.shot) + '   •   Tab = next camera   •   V = top view   •   scroll = zoom   •   [ ] = speed', cx, vh - 8, 12, '#dddddd');
+    text('CAM: ' + (dir.deathT > 0 ? 'orbit' : dir.shot) + '   •   Tab = next camera   •   move the mouse to look around   •   V = top view   •   scroll = zoom   •   [ ] = speed   •   J = jump in and PLAY!', cx, vh - 8, 12, '#dddddd');
   }
 
+  // jump into the Games as a tribute while you are watching
+  function joinAsTribute() {
+    if (!(director || peacekeeper) || sandbox || mode !== 'arena' || endTimer > 0) return;
+    const ref = (dir.target && dir.target.alive) ? dir.target : fighters.find(f => f.alive);
+    let x = player.x, y = player.y;
+    for (let t = 0; t < 80; t++) { const a = rand(0, 6.28), d = rand(150, 450), cx = (ref ? ref.x : player.x) + Math.cos(a) * d, cy = (ref ? ref.y : player.y) + Math.sin(a) * d; if (passable(cx, cy) && cx > 60 && cy > 60 && cx < WORLD - 60 && cy < WORLD - 60) { x = cx; y = cy; break; } }
+    const f = makeFighter(x, y, true, 'You', tributeColor(), 0);
+    f.district = tributeDistrict(); applyPerk(f, f.district, tribute.legend);
+    f.angle = player.angle; f.godT = Math.max(f.godT, 300); f.ammo.bow = 6;      // a few seconds of protection and a bow to start
+    fighters.push(f); player = f;
+    director = false; peacekeeper = false; watching = false; camMode = 0; pitch = 0; sponsorPts = 0; zoomF = 0;
+    addFeed('🎮 You jumped into the Games as ' + tributeName() + ' of District ' + f.district + '! Good luck!');
+    lockMouse(); sfx.ding();
+  }
   function selTarget() { return pkSel >= 0 && fighters[pkSel] && fighters[pkSel].alive ? fighters[pkSel] : null; }
   function pkCycle() {
     if (director) { dir.t = 0; dir.deathT = 0; dir.target = null; return; }
@@ -1500,7 +1550,10 @@
   function weatherLabel() { return weather.shown === 'clear' || weather.i < 0.05 ? '' : '   •   ' + WNAMES[weather.shown]; }
   function updateWeather() {
     if (mode !== 'arena' || sandbox) { weather.i = 0; weather.shown = 'clear'; return; }
-    if (tick >= weather.next) { const r = Math.random(); setWeather(r < 0.4 ? 'clear' : r < 0.65 ? 'rain' : r < 0.75 ? 'storm' : r < 0.9 ? 'fog' : 'snow'); }
+    if (tick >= weather.next) {
+      const w = ({ mild: [0.4, 0.65, 0.75, 0.9], dry: [0.7, 0.75, 0.85, 1], wet: [0.2, 0.55, 0.7, 0.95], cold: [0.25, 0.3, 0.35, 0.5], hot: [0.55, 0.6, 0.85, 1] })[curClimate] || [0.4, 0.65, 0.75, 0.9], r = Math.random();
+      setWeather(r < w[0] ? 'clear' : r < w[1] ? 'rain' : r < w[2] ? 'storm' : r < w[3] ? 'fog' : 'snow');
+    }
     if (weather.i < weather.goal) weather.i = Math.min(weather.goal, weather.i + 0.004);
     else if (weather.i > weather.goal) weather.i = Math.max(weather.goal, weather.i - 0.004);
     if (weather.i <= 0.01 && weather.goal === 0) weather.shown = 'clear';
@@ -2077,7 +2130,7 @@
     f.hunger = Math.max(0, f.hunger - 0.0045 * rate * (f.hungerMul || 1));
     f.thirst = Math.max(0, f.thirst - ((f.isPlayer && sprintNow) ? 0.012 : 0.007) * rate);
     if (rn > 0.2) f.thirst = Math.min(100, f.thirst + 0.04 * rn);      // rain water!
-    if (kd === K.WATER) {
+    if (kd === K.WATER || (tice && tice[Math.floor(f.y / TS) * NT + Math.floor(f.x / TS)])) {
       f.thirst = Math.min(100, f.thirst + 1.4);
       if (f.isPlayer) { if (!warned.drank) { warned.drank = 1; addFeed('💧 Drinking from the water!'); } if (tick % 20 === 0) sfx.drink(); }
     }
@@ -2349,6 +2402,8 @@
     const tm = performance.now() / 1000;
     const training = mode === 'training';
     computeDI();
+    if (!isFinite(DI.light)) DI.light = 1;
+    if (!isFinite(weather.i)) weather.i = 0;
     const light = DI.light, l01 = (light - 0.12) / 0.88, warm = DI.warm;
     const fogEnd = 6000 * fogMult();
     const wetMul = 1 - 0.18 * ((weather.shown === 'rain' || weather.shown === 'storm') ? weather.i : 0);
@@ -2557,7 +2612,7 @@
   // the top view: like looking down at the map from the sky
   function renderTop() {
     computeDI();
-    const mc = Math.max(0, Math.min(1, (zoomCur - 2.9) / 0.9)), wc = mode === 'arena' ? WORLD / 2 : TC;   // zoomed far out: look at the middle of the whole map
+    const mc = Math.max(0, Math.min(1, (zoomCur - 3.4) / 1.2)), wc = mode === 'arena' ? WORLD / 2 : TC;   // zoomed far out: look at the middle of the whole map
     const S = Math.min(vw, vh) / 1100 * Math.pow(0.62, zoomCur), px = ix(player) * (1 - mc) + wc * mc, py = iy(player) * (1 - mc) + wc * mc, tm = performance.now() / 1000;
     TOP.S = S; TOP.px = px; TOP.py = py; buildPos = buildMode ? buildTarget() : null;
     const hw = vw / 2 / S + 100, hh = vh / 2 / S + 100;
@@ -3510,7 +3565,7 @@
     const wantCur = camMode === 2 ? 'crosshair' : 'default'; if (canvas.style.cursor !== wantCur) canvas.style.cursor = wantCur;
     ctx.imageSmoothingEnabled = true;
     try { ctx.imageSmoothingQuality = 'high'; } catch (e) {}
-    const sx = shake > 0 ? rand(-shake, shake) : 0, sy = shake > 0 ? rand(-shake, shake) : 0;
+    const sx = shake > 0 && !director ? rand(-shake, shake) : 0, sy = shake > 0 && !director ? rand(-shake, shake) : 0;
     const bobY = player.alive ? Math.sin(bobT * 2) * 2.5 : 0;
     if (camMode !== 2) ctx.drawImage(buf, sx - 6, sy - 6 + bobY, vw + 12, vh + 12);
     const nightA = 0.5 * (1 - (DI.light - 0.12) / 0.88) * (player.nvgT > 0 ? 0.12 : 1);
@@ -3533,25 +3588,31 @@
   // ---------- main loop (fixed 60 updates per second) ----------
   const STEP = 1000 / 60;
   let last = performance.now(), acc = 0;
+  let errCount = 0;
   function frame(now) {
-    let d = now - last; last = now;
-    if (d > 100) d = 100;
-    uiT += d / STEP;
-    if (state === 'play' && !paused) {
-      acc += d * (peacekeeper ? SPEEDS[speedIdx] : 1) * (slowT > 0 ? 0.35 : 1);
-      if (acc > STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5)) acc = STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5);
-      while (acc >= STEP && state === 'play') { update(); acc -= STEP; }
-      ALPHA = Math.min(1, acc / STEP);
-    } else { acc = 0; ALPHA = 1; muteAmbient(); }
-    const w0 = performance.now();
-    render();
-    // pick a picture quality that fits this computer (once, at the start): a steady picture is smoother than a changing one
-    if (state === 'play' && !paused && !benchDone) {
-      benchSum += performance.now() - w0;
-      if (++benchN >= 50) {
-        if (benchSum / benchN > 11 && qualityLevel > 0) { qualityLevel--; resize(); benchN = 0; benchSum = 0; }
-        else benchDone = true;
+    try {
+      if (pendingResize) { pendingResize = false; resize(); }   // changing the picture size here (before drawing) means no black flash
+      let d = now - last; last = now;
+      if (d > 100) d = 100;
+      uiT += d / STEP;
+      if (state === 'play' && !paused) {
+        acc += d * (peacekeeper ? SPEEDS[speedIdx] : 1) * (slowT > 0 ? 0.35 : 1);
+        if (acc > STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5)) acc = STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5);
+        while (acc >= STEP && state === 'play') { update(); acc -= STEP; }
+        ALPHA = Math.min(1, acc / STEP);
+      } else { acc = 0; ALPHA = 1; muteAmbient(); }
+      const w0 = performance.now();
+      render();
+      // pick a picture quality that fits this computer (once, at the start): a steady picture is smoother than a changing one
+      if (state === 'play' && !paused && !benchDone) {
+        benchSum += performance.now() - w0;
+        if (++benchN >= 50) {
+          if (benchSum / benchN > 11 && qualityLevel > 0) { qualityLevel--; pendingResize = true; benchN = 0; benchSum = 0; }
+          else benchDone = true;
+        }
       }
+    } catch (e) {
+      if (errCount++ < 5) console.error('HUNGER GAMES hiccup (the game keeps going):', e);   // a problem in one frame must never freeze or blank the game
     }
     requestAnimationFrame(frame);
   }
