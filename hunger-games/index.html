@@ -103,6 +103,8 @@
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
   let wasNight = false, warned = {}, lastCount = -1, pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gEye = 80, sprintNow = false, woodMsg = 0;
   let dmgReason = '', dmgReasonT = 0, vigGrad = null, vigW = 0, vigH = 0;
+  const TOP = { S: 1, px: 0, py: 0 };
+  let mousePx = 0, mousePy = 0, suppressPause = false;
   let buildMode = false, buildSel = 0, buildPos = null, sandbox = false, lastOpts = null, resetArm = 0, edits = { add: [], del: [], next: 1 };
   let pitch = 0, kick = 0, drawT = 0, HOR = 100, lightning = 0, thunderT = 0, pkSel = -1, pkFollow = false, speedIdx = 2, allianceOn = false;
   let waterSpots = [], floods = [], blazes = [];
@@ -237,6 +239,7 @@
     for (let y = 0; y < NT; y++) for (let x = 0; x < NT; x++) paintMini(x, y);
   }
   function paintMini(x, y) {
+    topDirty = true;
     const i = y * NT + x;
     miniCtx.fillStyle = 'rgb(' + tcol[i * 3] + ',' + tcol[i * 3 + 1] + ',' + tcol[i * 3 + 2] + ')';
     miniCtx.fillRect(x, y, 1, 1);
@@ -252,6 +255,7 @@
 
   // ---------- terrain: hills, valleys and lakes ----------
   const CELL = 25;
+  let topMap = null, topCtx = null, topDirty = true;
   let GW = 0, TH = null, TCK = null, TCR = null, TCG = null, TCB = null;
   const NZ = new Float32Array(256);
   for (let i = 0; i < 256; i++) NZ[i] = 0.92 + 0.16 * (((i * 2654435761) >>> 0) % 1000) / 1000;
@@ -311,6 +315,7 @@
     for (let ci = 0; ci < N2; ci++) { const kd = TCK[ci]; if (kd === K.BRIDGE) H[ci] = 8; else if (kd === K.LAVA) H[ci] = -8; else if (kd === K.MINE) H[ci] = H[ci] * 0.5 + 2; }
     TH.set(H);
     colorTerrain(seed);
+    topDirty = true;
   }
   function colorTerrain(seed) {
     for (let cy = 0; cy < GW; cy++) for (let cx = 0; cx < GW; cx++) {
@@ -432,9 +437,16 @@
   }
 
   function lockMouse() {
+    if (camMode === 2) return;   // the top view needs a normal mouse cursor
     try { const p = canvas.requestPointerLock && canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
   }
   function unlockMouse() { try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {} }
+  function setCamMode(m) {
+    const wasTop = camMode === 2;
+    camMode = m;
+    if (m === 2 && !wasTop) { suppressPause = true; setTimeout(() => { suppressPause = false; }, 500); unlockMouse(); }
+    else if (m !== 2 && wasTop) lockMouse();
+  }
 
   function resetCommon(m) {
     mode = m; tick = 0; todShift = 0; lavaBoost = 0;
@@ -683,14 +695,15 @@
     keys[k] = true;
     if (paused) return;
     if (k === 'z' || k === '-' || k === '=' || k === '+') {
-      zoomF = k === 'z' ? (Math.round(zoomF) + 1) % 4 : Math.max(0, Math.min(4.5, zoomF + (k === '-' ? 0.5 : -0.5)));
+      zoomF = k === 'z' ? (Math.round(zoomF) + 1) % 4 : Math.max(0, Math.min(3.8, zoomF + (k === '-' ? 0.5 : -0.5)));
       addFeed('🔭 Zoom: ' + (zoomF === 0 ? 'normal' : zoomF.toFixed(1)));
     }
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
-    if (k === 'v') { camMode = ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3; addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
+    if (k === 'v') { setCamMode(ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3); addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
     if (k === 'b' && mode === 'arena' && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
     if (buildMode) {
       if (k >= '0' && k <= '9') { buildSel = k === '0' ? 9 : +k - 1; return; }
+      if (k === '[' || k === ']') { buildSel = (buildSel + (k === ']' ? 1 : -1) + BUILD.length) % BUILD.length; return; }
       if (k === 'backspace') { if (tick < resetArm) eraseEdits(); else { resetArm = tick + 180; addFeed('Press Backspace again to erase ALL your edits on this map.'); } return; }
     }
     if (peacekeeper) {
@@ -714,19 +727,19 @@
   window.addEventListener('wheel', e => {
     if (state !== 'play' || paused) return;
     e.preventDefault();
-    if (buildMode && !e.ctrlKey) { buildSel = (buildSel + (e.deltaY > 0 ? 1 : -1) + BUILD.length) % BUILD.length; return; }
     const d = Math.max(-0.6, Math.min(0.6, e.deltaY * (e.ctrlKey ? 0.012 : 0.004)));
     let nz = zoomF + d;
-    if (camMode !== 2 && nz > 3.2) { camMode = 2; nz = 3.2; addFeed('🗺️ Top view! Scroll to zoom, V to change camera'); }
-    else if (camMode === 2 && nz < -0.25) { camMode = 0; nz = 0; addFeed('👁 First person'); }
-    zoomF = Math.max(0, Math.min(4.5, nz));
+    if (camMode !== 2 && nz > 3.2) { setCamMode(2); nz = 3.2; addFeed('🗺️ Top view! Scroll to zoom, V to change camera'); }
+    else if (camMode === 2 && nz < -0.25) { setCamMode(0); nz = 0; addFeed('👁 First person'); }
+    zoomF = Math.max(0, Math.min(3.8, nz));
   }, { passive: false });
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
-    if (wasLocked && !locked && state === 'play' && !paused) togglePause();
+    if (wasLocked && !locked && state === 'play' && !paused && !suppressPause) togglePause();
     wasLocked = locked;
   });
   document.addEventListener('mousemove', e => {
+    mousePx = e.clientX; mousePy = e.clientY;
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
     if (document.pointerLockElement === canvas || mouse.down) {
       player.angle += (e.movementX || 0) * 0.0025;
@@ -735,7 +748,7 @@
   });
 
   canvas.addEventListener('pointerdown', e => {
-    initAudio();
+    initAudio(); mousePx = e.clientX; mousePy = e.clientY;
     if (state !== 'play') { advance(); return; }
     if (paused) { togglePause(); lockMouse(); return; }
     if (e.pointerType === 'mouse') { usingTouch = false; lockMouse(); if (buildMode) { buildClick(e.button === 2); return; } mouse.down = true; return; }
@@ -866,6 +879,7 @@
   }
   // where you are pointing: follow the line of sight down to the ground (look down to aim closer)
   function buildTarget() {
+    if (camMode === 2) return { x: Math.max(30, Math.min(WORLD - 30, TOP.px + (mousePx - vw / 2) / TOP.S)), y: Math.max(30, Math.min(WORLD - 30, TOP.py + (mousePy - vh / 2) / TOP.S)) };   // top view: point with the mouse
     const cp = Math.cos(player.angle), sp = Math.sin(player.angle), slope = (pitch + kick) * RH / focal;
     for (let t = 30; t < 1800; t += 10) {
       const x = CAMX + cp * t, y = CAMY + sp * t;
@@ -900,6 +914,7 @@
     saveEdits(); sfx.hit();
   }
   function buildClick(right) {
+    if (camMode === 2) buildPos = buildTarget();
     if (!buildPos) return;
     const item = BUILD[buildSel];
     if (right || item.t === 'delete') { buildDelete(buildPos.x, buildPos.y); return; }
@@ -1949,25 +1964,74 @@
     CAMGH = surfH(CAMX, CAMY);
   }
 
+  // the map seen from above, with hills and lakes shaded (rebuilt only when the land changes)
+  function buildTopMap() {
+    if (!TH) return;
+    if (!topMap || topMap.width !== GW) { topMap = document.createElement('canvas'); topMap.width = GW; topMap.height = GW; topCtx = topMap.getContext('2d'); }
+    const im = topCtx.createImageData(GW, GW), d = im.data;
+    for (let i = 0; i < GW * GW; i++) {
+      let r, g, b2;
+      if (TH[i] < 0 && TCK[i] !== K.LAVA) { const k = 0.6 + 0.4 * (1 + Math.max(-1, TH[i] / 38)); r = 47 * k; g = 127 * k; b2 = 216 * k; }
+      else if (TCK[i] === K.LAVA) { r = 232; g = 89; b2 = 12; }
+      else { r = TCR[i]; g = TCG[i]; b2 = TCB[i]; }
+      d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b2; d[i * 4 + 3] = 255;
+    }
+    topCtx.putImageData(im, 0, 0); topDirty = false;
+  }
+  const canopyR = o => o.tt === 'pine' ? o.ww * 0.5 : o.tt === 'birch' ? o.ww * 0.45 : o.tt === 'palm' ? o.ww * 0.42 : o.tt === 'dead' ? 16 : o.tt === 'cactus' ? 14 : o.ww * 0.4;
+  function topTree(o, S) {
+    const R = canopyR(o), v = o.v === undefined ? 0.5 : o.v, circ = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+    if (R * S < 2.5) { circ(o.x, o.y, R, o.snow ? '#cfe3d6' : o.tt === 'pine' ? '#27704a' : '#2c8139'); return; }   // far away: just a green dot
+    switch (o.tt) {
+      case 'pine': circ(o.x, o.y, R, o.snow ? '#cfe3d6' : '#1d5a34'); circ(o.x, o.y, R * 0.7, o.snow ? '#e4f1e8' : '#27704a'); circ(o.x, o.y, R * 0.38, o.snow ? '#f6fbf8' : '#2f8456'); break;
+      case 'birch': circ(o.x, o.y, R, '#4a8f3a'); circ(o.x - R * 0.15, o.y - R * 0.15, R * 0.75, '#6fb04c'); circ(o.x - R * 0.3, o.y - R * 0.3, R * 0.4, '#98cf63'); break;
+      case 'palm':
+        for (let a = 0; a < 7; a++) { ctx.strokeStyle = a % 2 ? '#2d7d2d' : '#3f9a3b'; ctx.lineWidth = R * 0.28; ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(o.x + Math.cos(a * 0.9 + v * 6) * R, o.y + Math.sin(a * 0.9 + v * 6) * R); ctx.stroke(); }
+        circ(o.x, o.y, R * 0.2, '#6b4423'); break;
+      case 'dead':
+        ctx.strokeStyle = '#6b6258'; ctx.lineWidth = 5;
+        for (let a = 0; a < 4; a++) { ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(o.x + Math.cos(a * 1.6 + v * 6) * R, o.y + Math.sin(a * 1.6 + v * 6) * R); ctx.stroke(); }
+        break;
+      case 'cactus': circ(o.x, o.y, R, '#3f8f3f'); circ(o.x, o.y, R * 0.5, '#2f7a2f'); break;
+      default:   // an oak: a lumpy canopy of overlapping puffs
+        circ(o.x, o.y, R, '#1f6a2c'); circ(o.x - R * 0.3, o.y - R * 0.1, R * 0.7, '#2c8139'); circ(o.x + R * 0.3, o.y + R * 0.15, R * 0.65, '#2f8a3c'); circ(o.x - R * 0.2, o.y - R * 0.3, R * 0.4, '#4fae55');
+    }
+  }
+
   // the top view: like looking down at the map from the sky
   function renderTop() {
     computeDI();
-    const mc = Math.max(0, Math.min(1, (zoomCur - 3) / 1.5)), wc = mode === 'arena' ? WORLD / 2 : TC;   // zoomed far out: look at the middle of the whole map
+    const mc = Math.max(0, Math.min(1, (zoomCur - 2.9) / 0.9)), wc = mode === 'arena' ? WORLD / 2 : TC;   // zoomed far out: look at the middle of the whole map
     const S = Math.min(vw, vh) / 1100 * Math.pow(0.62, zoomCur), px = ix(player) * (1 - mc) + wc * mc, py = iy(player) * (1 - mc) + wc * mc, tm = performance.now() / 1000;
+    TOP.S = S; TOP.px = px; TOP.py = py; buildPos = buildMode ? buildTarget() : null;
     const hw = vw / 2 / S + 100, hh = vh / 2 / S + 100;
     ctx.fillStyle = '#3a0a0a'; ctx.fillRect(0, 0, vw, vh);
     ctx.save();
     ctx.translate(vw / 2, vh / 2); ctx.scale(S, S); ctx.translate(-px, -py);
-    if (mode === 'arena' && mini) { ctx.imageSmoothingEnabled = false; ctx.drawImage(mini, 0, 0, WORLD, WORLD); }
+    if (mode === 'arena' && TH) { if (topDirty) buildTopMap(); ctx.imageSmoothingEnabled = true; ctx.drawImage(topMap, 0, 0, WORLD, WORLD); }
     else { ctx.fillStyle = '#d6bc8c'; ctx.beginPath(); ctx.arc(ZX, ZY, zoneR(), 0, 7); ctx.fill(); }
     const circ = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
     for (const p of platforms) { circ(p.x, p.y, 42, '#a6adc0'); ctx.strokeStyle = 'rgb(' + p.col.join(',') + ')'; ctx.lineWidth = 6; ctx.stroke(); }
+    // shadows first, then the tops of the trees, rocks and the horn
+    for (const o of obstacles) {
+      if (o.kind !== 'tree' || Math.abs(o.x - px) > hw || Math.abs(o.y - py) > hh) continue;
+      const R = canopyR(o);
+      if (R * S < 2.5) continue;
+      ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(o.x + 14, o.y + 18, R * 0.95, R * 0.8, 0, 0, 7); ctx.fill();
+    }
     for (const o of obstacles) {
       if (Math.abs(o.x - px) > hw || Math.abs(o.y - py) > hh) continue;
-      if (o.kind === 'tree') { circ(o.x, o.y, o.r * 1.25, o.snow ? '#dcefe3' : '#237a32'); circ(o.x - 4, o.y - 4, o.r * 0.8, o.snow ? '#f4fbf6' : '#3fae55'); }
+      if (o.kind === 'tree') topTree(o, S);
       else if (o.kind === 'rock') { circ(o.x, o.y, o.cr, '#868e96'); circ(o.x - 4, o.y - 4, o.cr * 0.6, '#b0b7bd'); }
       else if (o.kind === 'corn') { circ(o.x, o.y, 58, '#d9a31c'); circ(o.x, o.y, 36, '#f2c230'); circ(o.x, o.y, 14, '#7a4b00'); }
       else { ctx.fillStyle = '#cdbba8'; ctx.fillRect(o.x - 12, o.y - 12, 24, 24); }
+    }
+    if (S > 0.22) for (const sc of scenery) {   // bushes, flowers and stones when you are close enough
+      if (Math.abs(sc.x - px) > hw || Math.abs(sc.y - py) > hh) continue;
+      if (sc.t === 'shrub') { circ(sc.x, sc.y, sc.ww * 0.4, sc.dry ? '#8a7a3a' : '#2f8037'); circ(sc.x - 5, sc.y - 5, sc.ww * 0.22, sc.dry ? '#b8a456' : '#46a047'); }
+      else if (sc.t === 'flower') circ(sc.x, sc.y, 6, FLOWERC[Math.floor((sc.v || 0) * FLOWERC.length)]);
+      else if (sc.t === 'fern') circ(sc.x, sc.y, 12, '#3a8f3f');
+      else if (sc.t === 'stone') circ(sc.x, sc.y, 7, '#9aa1a8');
     }
     for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : c.kind === 'supplies' ? '#37b24d' : c.kind === 'cloak' ? '#4dabf7' : '#f59f00');
     for (const a of apples) circ(a.x, a.y, 11, '#fa5252');
@@ -1988,6 +2052,18 @@
       ctx.fillStyle = f.hp / f.maxhp > 0.4 ? '#69db7c' : '#ff6b6b'; ctx.fillRect(fx - 18, fy - 30, 36 * f.hp / f.maxhp, 5);
     }
     if (player.alive) { ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(player.angle) * 320, py + Math.sin(player.angle) * 320); ctx.stroke(); }
+    if (buildMode && buildPos) {   // what you are about to place (or delete) under the mouse
+      const it = BUILD[buildSel];
+      if (it.t === 'delete') {
+        const n = nearestEditable(buildPos.x, buildPos.y);
+        if (n) { ctx.strokeStyle = '#ff3b3b'; ctx.lineWidth = Math.max(5, 3 / S); ctx.beginPath(); ctx.arc(n.o.x, n.o.y, Math.max(50, 18 / S), 0, 7); ctx.stroke(); }
+      } else {
+        const ok = canBuildAt(buildPos.x, buildPos.y, it.t);
+        ctx.globalAlpha = ok ? 0.85 : 0.4; ctx.font = Math.max(44, 22 / S) + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#000';
+        ctx.fillText(it.icon, buildPos.x, buildPos.y + Math.max(14, 7 / S)); ctx.globalAlpha = 1;
+        ctx.strokeStyle = ok ? '#ffe066' : '#ff6b6b'; ctx.lineWidth = Math.max(4, 2 / S); ctx.beginPath(); ctx.arc(buildPos.x, buildPos.y, Math.max(34, 16 / S), 0, 7); ctx.stroke();
+      }
+    }
     // everything outside the safe circle is the red wall
     ctx.fillStyle = 'rgba(200,20,20,.6)';
     ctx.beginPath(); ctx.rect(-9000, -9000, 22000, 22000); ctx.arc(ZX, ZY, zoneR(), 0, Math.PI * 2, true); ctx.fill('evenodd');
@@ -2477,14 +2553,14 @@
     });
     const it = BUILD[buildSel];
     text('🏗️ BUILD MODE: ' + it.name + '   •   left-click ' + (it.t === 'delete' ? 'deletes' : 'places') + '   •   right-click deletes', vw / 2, vh - 92, 14, '#ffe066');
-    text('1-9, 0 or mouse wheel = choose   •   look at the ground   •   B = leave   •   Backspace twice = erase all my edits', vw / 2, vh - 74, 12, '#dddddd');
+    text((camMode === 2 ? '1-9, 0 or [ ] = choose   •   point with the mouse and click   •   scroll = zoom   •   B = leave   •   Backspace twice = erase my edits' : '1-9, 0 or [ ] = choose   •   look at the ground   •   scroll = zoom out to the top view   •   B = leave   •   Backspace x2 = erase my edits'), vw / 2, vh - 74, 12, '#dddddd');
   }
 
   function drawHUD() {
     const cx = vw / 2, cy = vh / 2;
     const ghost = ghostMode() && !player.alive;
     // crosshair and hit marker
-    if (!ghost || peacekeeper) {
+    if ((!ghost || peacekeeper) && camMode !== 2) {
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2; ctx.beginPath();
       ctx.moveTo(cx - 12, cy); ctx.lineTo(cx - 4, cy); ctx.moveTo(cx + 4, cy); ctx.lineTo(cx + 12, cy);
       ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy - 4); ctx.moveTo(cx, cy + 4); ctx.lineTo(cx, cy + 12); ctx.stroke();
@@ -2659,6 +2735,7 @@
     // playing (or game over screen over the last view)
     zoomCur += (zoomF - zoomCur) * 0.18; if (Math.abs(zoomF - zoomCur) < 0.002) zoomCur = zoomF;
     if (camMode === 2) renderTop(); else render3D();
+    const wantCur = camMode === 2 ? 'crosshair' : 'default'; if (canvas.style.cursor !== wantCur) canvas.style.cursor = wantCur;
     ctx.imageSmoothingEnabled = true;
     try { ctx.imageSmoothingQuality = 'high'; } catch (e) {}
     const sx = shake > 0 ? rand(-shake, shake) : 0, sy = shake > 0 ? rand(-shake, shake) : 0;
@@ -2721,7 +2798,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { TOP, camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
