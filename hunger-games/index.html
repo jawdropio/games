@@ -9,7 +9,7 @@
   canvas#c { display:block; width:100vw; height:100vh; }
   #arcade { position:fixed; top:12px; left:12px; z-index:5; color:#fff; background:rgba(0,0,0,.45); padding:6px 10px; border-radius:10px; text-decoration:none; font-weight:700; }
   #titleBtns { position:fixed; left:50%; bottom:40px; transform:translateX(-50%); z-index:5; display:none; gap:12px; flex-wrap:wrap; justify-content:center; width:min(96vw, 900px); }
-  #titleBtns select { max-width:230px; } #titleBtns a, #titleBtns button, #titleBtns select { color:#fff; background:#5a43c0; border:3px solid #ffe066; padding:10px 18px; border-radius:12px; text-decoration:none; font-weight:800; font-size:20px; cursor:pointer; font-family:inherit; }
+  #titleBtns select { max-width:230px; } #titleBtns input { font-size:18px; padding:9px 12px; border-radius:12px; border:3px solid #ffe066; background:#1d1445; color:#fff; width:150px; font-family:inherit; } #titleBtns a, #titleBtns button, #titleBtns select { color:#fff; background:#5a43c0; border:3px solid #ffe066; padding:10px 18px; border-radius:12px; text-decoration:none; font-weight:800; font-size:20px; cursor:pointer; font-family:inherit; }
   #exitBtn { position:fixed; top:12px; right:112px; z-index:5; display:none; font-size:16px; font-weight:700; color:#fff; background:rgba(120,20,20,.6); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
   #pauseBtn { position:fixed; top:12px; right:12px; z-index:5; font-size:16px; font-weight:700; color:#fff; background:rgba(0,0,0,.45); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
 </style>
@@ -18,7 +18,7 @@
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
 <button id="exitBtn">🚪 Exit</button>
-<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button><a id="newsLink" href="../news/">📰 News (coin code)</a></div>
+<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button><a id="newsLink" href="../news/">📰 News (coin code)</a><input type="text" id="codeIn" maxlength="20" placeholder="🔑 Secret code" autocomplete="off"><button id="codeBtn">Unlock</button></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
@@ -116,9 +116,25 @@
   // The NEWS page remembers which coin codes you used. Using the big coin code there unlocks the RPG here.
   let rpgUnlocked = false, unlockPoll = 0;
   function checkUnlock() {
-    try { const done = JSON.parse(localStorage.getItem('dailyjaw-coins-claimed') || '[]'); rpgUnlocked = Array.isArray(done) && done.indexOf(1908337233) >= 0; } catch (e) { rpgUnlocked = false; }
+    let news = false, own = false;
+    try { const done = JSON.parse(localStorage.getItem('dailyjaw-coins-claimed') || '[]'); news = Array.isArray(done) && done.indexOf(1908337233) >= 0; } catch (e) {}
+    try { own = localStorage.getItem('hunger-games-rpg') === '1'; } catch (e) {}
+    rpgUnlocked = news || own;
   }
   checkUnlock();
+  // the secret code box on the title screen
+  let codeMsg = '', codeMsgT = 0;
+  function submitCode() {
+    const inp = document.getElementById('codeIn'), v = String(inp.value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    inp.value = '';
+    if (v === 'hi') {
+      try { localStorage.setItem('hunger-games-rpg', '1'); } catch (e) {}
+      checkUnlock(); initAudio(); sfx.ding();
+      codeMsg = '🚀 Code accepted! The RPG is unlocked. Press 5 in a match.';
+    } else codeMsg = v ? '🤔 That is not a code. Try again!' : '';
+    codeMsgT = 300;
+  }
+  document.getElementById('codeBtn').addEventListener('click', submitCode);
   // world and map
   let NT = 40, WORLD = 4000, tkind = null, tcol = null, hasSolid = false, platFlag = null, ZX = 2000, ZY = 2000, mini = null, miniCtx = null;
   let DI = { t: 0.25, e: 1, light: 1, warm: 0, day: 1 };
@@ -652,6 +668,7 @@
 
   window.addEventListener('keydown', e => {
     initAudio();
+    if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter') submitCode(); return; }   // typing in the code box
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     if (k === 'p') { if (state === 'play') { togglePause(); if (!paused) lockMouse(); } return; }
@@ -2597,7 +2614,8 @@
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
       if (++unlockPoll % 60 === 0) checkUnlock();
-      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: press the 📰 News button, type the coin code there, then come back!', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
+      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: type a secret code in the box below (or use the coin code on the 📰 News page)', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
+      if (codeMsgT > 0) { codeMsgT--; text(codeMsg, cx, cy + 204, 18, '#ffe066'); }
       text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins, cx, cy + 122, 15, '#ddd');
       return;
     }
