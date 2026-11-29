@@ -15,7 +15,7 @@
 </style>
 </head>
 <body>
-<div class="top"><a href="../">← Arcade</a><div><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<div class="top"><a href="../">← Arcade</a><div><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
 <script>
 // ===== PAC-MAN =====
@@ -399,8 +399,44 @@ function tLockPiece() {
     if (full.length === 4) { tMsg = "TETRIS!"; tMsgT = 90; }
   } else { tCanHold = true; tSpawn(); }
 }
+// ---------- Tetris bot ----------
+let tBot = false, botT = 0;
+function toggleBot() { tBot = !tBot; $("botbtn").textContent = "🤖 Bot: " + (tBot ? "ON" : "OFF"); botT = 0; }
+function botScore(cells, x) {
+  let y = tp.y; if (!tFits(cells, x, y)) return null;
+  while (tFits(cells, x, y + 1)) y++;
+  const b = tg.map(r => r.slice());
+  for (const [cx, cy] of cells) { if (y + cy < 0) return null; b[y + cy][x + cx] = 1; }
+  let lines = 0; const rows = b.filter(r => { const f = r.every(Boolean); if (f) lines++; return !f; });
+  while (rows.length < TH) rows.unshift(Array(TW).fill(null));
+  const hs = []; let holes = 0;
+  for (let c = 0; c < TW; c++) {
+    let r = 0; while (r < TH && !rows[r][c]) r++;
+    hs.push(TH - r); for (let k = r + 1; k < TH; k++) if (!rows[k][c]) holes++;
+  }
+  let bump = 0; for (let c = 0; c < TW - 1; c++) bump += Math.abs(hs[c] - hs[c + 1]);
+  return -0.51 * hs.reduce((a, v) => a + v, 0) + 0.76 * lines - 0.36 * holes - 0.18 * bump;
+}
+function botPlan() {
+  let cells = tp.cells, best = {s: -1e9, r: 0, x: tp.x};
+  for (let r = 0; r < 4; r++) {
+    for (let x = -3; x < TW; x++) { const s = botScore(cells, x); if (s !== null && s > best.s) best = {s, r, x}; }
+    cells = cells.map(([cx, cy]) => [tp.n - 1 - cy, cx]);
+  }
+  // x of the piece after turning r times is the same; only the shape changes
+  tp.plan = {r: best.r, x: best.x, turned: 0};
+}
+function botStep() {
+  if (!tp.plan) botPlan();
+  const p = tp.plan;
+  if (p.turned < p.r) { p.turned++; tRotate(1); }
+  else if (tp.x < p.x) { const ox = tp.x; tMove(1); if (tp.x === ox) tDrop(); }
+  else if (tp.x > p.x) { const ox = tp.x; tMove(-1); if (tp.x === ox) tDrop(); }
+  else tDrop();
+}
 function tUpdate() {
   tick++;
+  if (tBot && tState === "play" && !paused && ++botT >= 3) { botT = 0; botStep(); }
   if (tMsgT > 0) tMsgT--;
   if (tState === "over") return;
   if (tState === "clear") {
@@ -450,7 +486,8 @@ function tDraw() {
   tNext.forEach((t, i) => tMini(t, px + 60, TY + 160 + i * 58, 20));
   txt("LEVEL", px + 60, TY + 340, 14, "#a99ee0"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
   txt("LINES", px + 60, TY + 400, 14, "#a99ee0"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
-  ["←→ move  Space turn", "Z turn back  ↓ soft", "↑ drop fast  C hold", "M menu  P pause"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
+  ["←→ move  Space turn", "Z turn back  ↓ soft", "↑ drop fast  C hold", "B bot  M menu  P pause"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
+  if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
   if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 34, "#ffd84d");
   if (tState === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
@@ -500,6 +537,7 @@ addEventListener("keydown", e => {
   if (mode === "tetris") {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
     if (e.repeat) return;
+    if (k === "b") { toggleBot(); return; }
     if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
     if (paused) return;
     if (k === "ArrowLeft" || k === "a") { tDas = {dir: -1, t: 0}; tMove(-1); }
@@ -543,6 +581,7 @@ cv.addEventListener("pointerup", e => {
   if (state === "title" || state === "over") newGame();
   else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70);
 });
+$("botbtn").onclick = () => { if (mode === "tetris") toggleBot(); };
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
 
