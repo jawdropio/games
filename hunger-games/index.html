@@ -82,7 +82,7 @@
     bow:   { name: 'Bow',       icon: '🏹', dmg: 28, speed: 13, cd: 40, life: 90,  count: 1, spread: 0,    col: '#ffd8a8', size: 5 },
     knives:{ name: 'Knives',    icon: '🔪', dmg: 9,  speed: 10, cd: 34, life: 55,  count: 3, spread: 0.26, col: '#e9ecef', size: 6 },
     boom:  { name: 'Boom Pop',  icon: '💥', dmg: 45, speed: 7,  cd: 70, life: 80,  count: 1, spread: 0,    col: '#ff922b', size: 12, explode: 75 },
-    rpg:   { name: 'RPG',       icon: '🚀', dmg: 90, speed: 6.5, cd: 45, life: 140, count: 1, spread: 0,    col: '#aab2a0', size: 12, explode: 130, homing: true }
+    rpg:   { name: 'RPG',       icon: '🚀', dmg: 220, speed: 13, cd: 7, life: 260, count: 1, spread: 0.05, col: '#aab2a0', size: 12, explode: 210, homing: true, turn: 0.17, range: 2600, cone: 3.0 }
   };
   const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg'];
   const AMMO_PACK = { bow: 10, knives: 12, boom: 4 };
@@ -549,7 +549,7 @@
       if (rating >= 5) player.ammo.bow += 8;
       if (rating >= 8) player.ammo.knives += 10;
       if (rating >= 10) { player.ammo.boom += 3; player.maxhp = 120; player.hp = 120; }
-      if (rpgUnlocked) { player.ammo.rpg = 12; addFeed('🚀 Secret RPG unlocked! Press 5. It finds enemies by itself!'); }
+      if (rpgUnlocked) { player.ammo.rpg = Infinity; addFeed('🚀 Secret RPG unlocked! Press 5: unlimited super-fast rockets that hunt enemies!'); }
     }
     let hs = 7; for (const ch of String(curMapName)) hs = (hs * 31 + ch.charCodeAt(0)) | 0;
     const realRandom = Math.random; Math.random = mulberry(hs ^ 0x5bd1e995);
@@ -1140,29 +1140,38 @@
     if (f.isPlayer || dist(f, player) < 700) sfx.shoot(f.cur);
   }
 
-  // the RPG's seeker: it finds the closest enemy in front of it and steers toward them
+  // the RPG's seeker: it hunts the closest enemy (even behind it) and steers, climbs or dives right into them.
+  // A burst of rockets spreads out: each one picks an enemy that no other rocket of yours is chasing.
   function steerMissile(bl, w) {
     if (!bl.tgt || !bl.tgt.alive) {
       bl.tgt = null;
-      let bd = 900;
-      const consider = o => {
-        if (!o.alive) return;
-        const d = Math.hypot(o.x - bl.x, o.y - bl.y);
-        if (d >= bd) return;
-        const a = Math.atan2(o.y - bl.y, o.x - bl.x);
-        if (Math.abs(Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang))) > 1.3) return;
-        bd = d; bl.tgt = o;
-      };
-      for (const f of fighters) if (f !== bl.owner && !isAlly(bl.owner, f)) consider(f);
-      if (mode === 'training') for (const t of targets) consider(t);
-      if (!bl.tgt) for (const a of animals) consider(a);
+      for (let pass = 0; pass < 2 && !bl.tgt; pass++) {
+        let bd = w.range;
+        const consider = o => {
+          if (!o.alive) return;
+          if (pass === 0 && bullets.some(q => q !== bl && q.owner === bl.owner && q.tgt === o)) return;
+          const d = Math.hypot(o.x - bl.x, o.y - bl.y);
+          if (d >= bd) return;
+          const a = Math.atan2(o.y - bl.y, o.x - bl.x);
+          if (Math.abs(Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang))) > w.cone) return;
+          bd = d; bl.tgt = o;
+        };
+        for (const f of fighters) if (f !== bl.owner && !isAlly(bl.owner, f)) consider(f);
+        if (mode === 'training') for (const t of targets) consider(t);
+        if (!bl.tgt) for (const a of animals) consider(a);
+      }
     }
     if (bl.tgt) {
       const a = Math.atan2(bl.tgt.y - bl.y, bl.tgt.x - bl.x), da = Math.atan2(Math.sin(a - bl.ang), Math.cos(a - bl.ang));
-      bl.ang += Math.max(-0.07, Math.min(0.07, da));
+      bl.ang += Math.max(-w.turn, Math.min(w.turn, da));
       bl.vx = Math.cos(bl.ang) * w.speed; bl.vy = Math.sin(bl.ang) * w.speed;
-      const dd = Math.hypot(bl.tgt.x - bl.x, bl.tgt.y - bl.y) || 1, want = ((bl.tgt.gz !== undefined ? bl.tgt.gz : surfH(bl.tgt.x, bl.tgt.y)) + 22 - bl.z) / dd;
-      bl.vz += (want * w.speed - bl.vz) * 0.2;   // the seeker also climbs or dives to the target
+      const dd = Math.hypot(bl.tgt.x - bl.x, bl.tgt.y - bl.y) || 1;
+      let tz = (bl.tgt.gz !== undefined ? bl.tgt.gz : surfH(bl.tgt.x, bl.tgt.y)) + 22;
+      const gAhead = Math.max(surfH(bl.x + bl.vx * 4, bl.y + bl.vy * 4), surfH(bl.x + bl.vx * 8, bl.y + bl.vy * 8), surfH(bl.x + bl.vx * 14, bl.y + bl.vy * 14));
+      if (dd > 150) tz = Math.max(tz, gAhead + 26);                       // fly over hills until close to the target
+      bl.vz += (((tz - bl.z) / dd) * w.speed - bl.vz) * 0.35;
+      const need = gAhead + 22 - bl.z;                                    // and climb mountains if the way is blocked
+      if (need > 0 && dd > 150) bl.vz = Math.max(bl.vz, need / 5);
     }
     if (tick % 2 === 0) spark(bl.x, bl.y, '#c8c8c8', 1, 0.4, 14, 5);   // smoke trail
   }
@@ -1227,7 +1236,7 @@
     }
   }
 
-  function explode(x, y, owner, dmg, rad, cause) {
+  function explode(x, y, owner, dmg, rad, cause, safe) {
     sfx.boom();
     parts.push({ x, y, z: 30, vx: 0, vy: 0, vz: 0, life: 22, max: 22, col: '#ff922b', size: rad * 1.1 });
     spark(x, y, '#ffd43b', 10, 5, 30, 12);
@@ -1237,7 +1246,7 @@
     for (const f of fighters) {
       if (!f.alive) continue;
       const d = Math.hypot(f.x - x, f.y - y);
-      if (d < rad + f.r) hurt(f, dmg * (f === owner ? 0.4 : 1) * (1 - d / (rad + f.r) * 0.5), owner, cause);
+      if (d < rad + f.r) hurt(f, dmg * (f === owner ? (safe ? 0 : 0.4) : 1) * (1 - d / (rad + f.r) * 0.5), owner, cause);
     }
     for (const a of animals) if (a.alive && Math.hypot(a.x - x, a.y - y) < rad + a.r) hurtAnimal(a, dmg, owner);
     if (mode === 'training') for (const t of targets) if (t.alive && Math.hypot(t.x - x, t.y - y) < rad + t.r) hitTarget(t, 'boom');
@@ -1679,8 +1688,7 @@
       if (w.homing) steerMissile(bl, w);
       bl.x += bl.vx; bl.y += bl.vy; bl.z += bl.vz; bl.life--;
       let dead = bl.life <= 0 || bl.z <= surfH(bl.x, bl.y) || bl.x < 0 || bl.y < 0 || bl.x > WORLD || bl.y > WORLD;   // ground, hills and the map edge stop shots
-      if (!dead && tkind && solidAt(bl.x, bl.y)) dead = true;
-      if (!dead) for (const o of obstacles) { if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
+      if (!dead) for (const o of obstacles) { if (w.homing && o.kind !== 'corn') continue; if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
       if (!dead) for (const f of fighters) {
         if (!f.alive || f === bl.owner || isAlly(bl.owner, f)) continue;
         const rz = bl.z - (f.gz || 0);
@@ -1706,7 +1714,7 @@
         }
       }
       if (dead) {
-        if (w.explode) explode(bl.x, bl.y, bl.owner, bl.dmg, w.explode);
+        if (w.explode) explode(bl.x, bl.y, bl.owner, bl.dmg, w.explode, undefined, !!w.homing);
         else spark(bl.x, bl.y, '#ffffff', 2, 1.5, 6, 3);
         bullets.splice(i, 1);
       }
