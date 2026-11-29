@@ -86,14 +86,32 @@ const sfx = {
 };
 
 /* ---------- game ---------- */
+const WEIGHTS = SHAPES.map(sh => { const n = cellCount(sh); return n <= 4 ? 3 : n === 5 ? 2 : 1; });
+const WSUM = WEIGHTS.reduce((a, b) => a + b, 0);
 function newPiece() {
-  return { shape: SHAPES[Math.floor(Math.random() * SHAPES.length)], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+  let r = Math.random() * WSUM, k = 0;
+  while (k < SHAPES.length - 1 && (r -= WEIGHTS[k]) > 0) k++;
+  return { shape: SHAPES[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+}
+function clearsLine(shape) { // can this piece finish a row or column somewhere?
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    if (!canPlace(shape, r, c)) continue;
+    const t = grid.map(row => row.slice());
+    shape.forEach((row, y) => row.forEach((v, x) => { if (v) t[r + y][c + x] = 1; }));
+    for (let k = 0; k < N; k++) if (t[k].every(v => v) || t.every(row => row[k])) return true;
+  }
+  return false;
 }
 function dealTray() {
-  let t, tries = 0;
-  do { t = [newPiece(), newPiece(), newPiece()]; tries++; }
-  while (tries < 30 && !t.some(p => canFitAnywhere(p.shape)));
-  tray = t;
+  let best = null;
+  for (let tries = 0; tries < 80; tries++) {
+    const t = [newPiece(), newPiece(), newPiece()];
+    const fit = t.filter(p => canFitAnywhere(p.shape)).length;
+    if (fit === 3 && t.some(p => clearsLine(p.shape))) { best = t; break; }
+    if (fit === 3 && !best) best = t;
+    if (fit >= 1 && !best) best = t;
+  }
+  tray = best || [newPiece(), newPiece(), newPiece()];
 }
 function canPlace(shape, r, c) {
   for (let y = 0; y < shape.length; y++) for (let x = 0; x < shape[0].length; x++) {
@@ -222,9 +240,18 @@ function dragOrigin() { // top-left of the dragged piece, lifted above the finge
   const p = tray[dragging.i], w = p.shape[0].length, h = p.shape.length;
   return { x: dragging.x - w * cell / 2, y: dragging.y - h * cell / 2 - cell * 1.6 };
 }
-function dragTarget() {
-  const o = dragOrigin();
-  return { r: Math.round((o.y - by) / cell), c: Math.round((o.x - bx) / cell) };
+function dragTarget() { // snaps to the closest spot that fits (up to 1 square away)
+  const o = dragOrigin(), p = tray[dragging.i];
+  const fr = (o.y - by) / cell, fc = (o.x - bx) / cell;
+  const r0 = Math.round(fr), c0 = Math.round(fc);
+  let bestT = { r: r0, c: c0 }, bd = 1e9;
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const r = r0 + dr, c = c0 + dc;
+    if (!canPlace(p.shape, r, c)) continue;
+    const d = (r - fr) * (r - fr) + (c - fc) * (c - fc);
+    if (d < bd) { bd = d; bestT = { r, c }; }
+  }
+  return bestT;
 }
 cv.addEventListener('pointerdown', e => {
   audio();
