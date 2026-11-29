@@ -77,8 +77,8 @@ let mode = 'classic';
 const isPhone = Math.min(screen.width, screen.height) < 700;
 const MODES = ['classic', 'sudoku', 'rush', 'messy'].concat(isPhone ? [] : ['giant']);
 const MODE_NAMES = { classic: 'Classic', sudoku: 'Sudoku', rush: 'Rush', messy: 'Messy', giant: 'Giant' };
-const sizeFor = m => m === 'sudoku' ? 9 : m === 'giant' ? 25 : 8;
-let timeLeft = 5400, timerOn = false;
+const sizeFor = m => m === 'sudoku' ? 9 : m === 'giant' ? 50 : 8;
+let trayH = 0, timeLeft = 5400, timerOn = false;
 try { const m = localStorage.getItem('blockblast-mode'); if (MODES.includes(m)) mode = m; } catch (e) {}
 function fullBoxes(g) {
   const out = [];
@@ -95,7 +95,7 @@ const MODE_INFO = {
   sudoku: ['🧩', '9×9 board. Fill a 3×3 square to blast it!'],
   rush: ['⏱', '90 seconds! Clears add more time.'],
   messy: ['🌪', 'Starts with junk blocks in the way.'],
-  giant: ['🦖', 'Huge 25×25 board. iPad & computer only.']
+  giant: ['🦖', 'Gigantic 50×50 board. iPad & computer only.']
 };
 let pickerOpen = false;
 function openPicker() {
@@ -156,6 +156,13 @@ function newPiece() {
   return { shape: list[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 }
 function clearsLine(shape) { // can this piece finish a row or column somewhere?
+  let minEmpty = N;
+  for (let k = 0; k < N; k++) {
+    let re = 0, ce = 0;
+    for (let j = 0; j < N; j++) { if (!grid[k][j]) re++; if (!grid[j][k]) ce++; }
+    minEmpty = Math.min(minEmpty, re, ce);
+  }
+  if (minEmpty > Math.max(shape.length, shape[0].length)) return false;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     if (!canPlace(shape, r, c)) continue;
     const t = grid.map(row => row.slice());
@@ -166,7 +173,7 @@ function clearsLine(shape) { // can this piece finish a row or column somewhere?
 }
 function dealTray() {
   let best = null;
-  for (let tries = 0; tries < 80; tries++) {
+  for (let tries = 0; tries < (N > 12 ? 10 : 80); tries++) {
     const t = [newPiece(), newPiece(), newPiece()];
     const fit = t.filter(p => canFitAnywhere(p.shape)).length;
     if (fit === 3 && t.some(p => clearsLine(p.shape))) { best = t; break; }
@@ -312,19 +319,21 @@ function resize() {
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const topPad = 110, bottomPad = 16;
-  cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + (N > 12 ? 5.9 : 3.4))));
+  if (N > 12) { trayH = 110; cell = Math.max(6, Math.min((W - 24) / N, (H - topPad - bottomPad - trayH - 12) / N)); }
+  else { trayH = 0; cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + 3.4))); }
   bx = (W - N * cell) / 2; by = topPad;
   slotW = N * cell / 3;
-  trayY = by + N * cell + cell * 0.55;
+  trayY = by + N * cell + (N > 12 ? 10 : cell * 0.55);
 }
 addEventListener('resize', resize);
 
 /* ---------- input ---------- */
-function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: cell * (N > 12 ? 5.5 : 3) }; }
+function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: N > 12 ? trayH : cell * 3 }; }
 function trayScale(p) { // shrink so the piece fits its slot
   const w = p.shape[0].length, h = p.shape.length;
   const big = N > 12;
-  return Math.min(cell * (big ? 1 : 0.62), (slotW * 0.85) / w, (cell * (big ? 5.3 : 2.8)) / h);
+  if (big) return Math.min(26, (slotW * 0.85) / w, (trayH * 0.9) / h);
+  return Math.min(cell * 0.62, (slotW * 0.85) / w, (cell * 2.8) / h);
 }
 function dragScale() { return cell; }
 function dragOrigin() { // top-left of the dragged piece, lifted above the finger
