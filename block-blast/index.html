@@ -144,12 +144,16 @@ const sfx = {
 };
 
 /* ---------- game ---------- */
-const WEIGHTS = SHAPES.map(sh => { const n = cellCount(sh); return n <= 4 ? 3 : n === 5 ? 2 : 1; });
-const WSUM = WEIGHTS.reduce((a, b) => a + b, 0);
+const rect = (w, h) => Array.from({ length: h }, () => Array(w).fill(1));
+const BIG = [rect(4, 4), rect(5, 5), rect(3, 6), rect(6, 3), rect(8, 1), rect(1, 8), rect(4, 3), rect(3, 4),
+  [[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,0,0,0,0],[1,1,1,1,1]],
+  [[1,1,1,1,1],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0],[0,0,1,0,0]]];
 function newPiece() {
-  let r = Math.random() * WSUM, k = 0;
-  while (k < SHAPES.length - 1 && (r -= WEIGHTS[k]) > 0) k++;
-  return { shape: SHAPES[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+  const list = mode === 'giant' ? SHAPES.concat(BIG) : SHAPES;
+  const w = list.map((sh, i) => i >= SHAPES.length ? 2 : (n => n <= 4 ? 3 : n === 5 ? 2 : 1)(cellCount(sh)));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0;
+  while (k < list.length - 1 && (r -= w[k]) > 0) k++;
+  return { shape: list[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 }
 function clearsLine(shape) { // can this piece finish a row or column somewhere?
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
@@ -308,7 +312,7 @@ function resize() {
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const topPad = 110, bottomPad = 16;
-  cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + 3.4)));
+  cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + (N > 12 ? 5.9 : 3.4))));
   bx = (W - N * cell) / 2; by = topPad;
   slotW = N * cell / 3;
   trayY = by + N * cell + cell * 0.55;
@@ -316,10 +320,11 @@ function resize() {
 addEventListener('resize', resize);
 
 /* ---------- input ---------- */
-function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: cell * 3 }; }
+function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: cell * (N > 12 ? 5.5 : 3) }; }
 function trayScale(p) { // shrink so the piece fits its slot
   const w = p.shape[0].length, h = p.shape.length;
-  return Math.min(cell * 0.62, (slotW * 0.85) / w, (cell * 2.8) / h);
+  const big = N > 12;
+  return Math.min(cell * (big ? 1 : 0.62), (slotW * 0.85) / w, (cell * (big ? 5.3 : 2.8)) / h);
 }
 function dragScale() { return cell; }
 function dragOrigin() { // top-left of the dragged piece, lifted above the finger
