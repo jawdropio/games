@@ -814,6 +814,7 @@
       player = makeFighter(corn.x, corn.y + 260, true, 'Peacekeeper', '#ffffff', 0);
       player.alive = false; player.angle = -Math.PI / 2;
     } else {
+      if (armorPick > 0 && (player.armorLv || 0) < armorPick) setArmor(player, armorPick);
       if (rating >= 5) player.ammo.bow += 8;
       if (rating >= 8) player.ammo.knives += 10;
       if (rating >= 10) { player.ammo.boom += 3; player.maxhp = 120; player.hp = 120; }
@@ -1015,6 +1016,40 @@
     text('Enter = play again   •   T = training' + (lost ? '   •   V = keep watching' : '') + '   •   X or Esc = menu', cx, y1 + 84, 15, '#dddddd');
   }
 
+  // the ARMORY: pick your armor before you go into the arena (better training rating = better armor unlocked)
+  let armorPick = 0; const ARM_NEED = [0, 1, 4, 7, 10];
+  function startArmory() { state = 'armory'; uiT = 0; paused = false; armorPick = Math.min(armorPick, ARM_NEED.filter(n => n <= rating).length - 1); if (armorPick < 1) armorPick = 1; unlockMouse(); }
+  function armoryCard(i) { const w = Math.min(150, (vw - 40) / 5 - 8), g = 8, x0 = vw / 2 - (5 * w + 4 * g) / 2; return { x: x0 + i * (w + g), y: vh / 2 - 90, w, h: 210 }; }
+  function armoryClick(px, py) {
+    for (let i = 0; i < 5; i++) { const c = armoryCard(i); if (px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) { if (rating >= ARM_NEED[i]) armorPick = i; else addFeed('🔒 Train better to unlock that armor!'); return; } }
+    if (py > vh - 80) advance();
+  }
+  function drawArmory(cx, cy) {
+    bgGradient('#161a2e', '#3a3a52');
+    text('🛡️ THE ARMORY', cx, 56, Math.min(40, vw / 14), '#ffd8a8');
+    text('Pick your armor for the arena!  Your training rating: ' + rating + ' / 12', cx, 92, 17, '#ddd');
+    for (let i = 0; i < 5; i++) {
+      const c = armoryCard(i), open = rating >= ARM_NEED[i], A = ARMORS[i], col = A ? A.col : '#868e96', on = armorPick === i;
+      ctx.fillStyle = on ? 'rgba(255,224,102,.25)' : 'rgba(0,0,0,.35)'; ctx.fillRect(c.x, c.y, c.w, c.h);
+      ctx.strokeStyle = on ? '#ffe066' : 'rgba(255,255,255,.2)'; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c.x, c.y, c.w, c.h);
+      const mx = c.x + c.w / 2;
+      ctx.globalAlpha = open ? 1 : 0.3;
+      if (A) {   // a little knight in this armor
+        ctx.fillStyle = '#3b3b4f'; ctx.fillRect(mx - 14, c.y + 118, 10, 26); ctx.fillRect(mx + 4, c.y + 118, 10, 26);
+        ctx.fillStyle = tributeColor(); ctx.fillRect(mx - 22, c.y + 72, 44, 50);
+        ctx.fillStyle = col; ctx.fillRect(mx - 16, c.y + 76, 32, 26); ctx.fillRect(mx - 28, c.y + 70, 14, 12); ctx.fillRect(mx + 14, c.y + 70, 14, 12);
+        ctx.fillStyle = '#ffd8b0'; ctx.beginPath(); ctx.arc(mx, c.y + 56, 15, 0, 7); ctx.fill();
+        if (i >= 2) { ctx.fillStyle = col; ctx.fillRect(mx - 16, c.y + 38, 32, 14); }
+        if (i >= 4) { ctx.fillStyle = '#fff'; ctx.fillRect(mx - 3, c.y + 78, 6, 22); }
+      } else text('🚫', mx, c.y + 90, 40);
+      ctx.globalAlpha = 1;
+      text(A ? A.name : 'No armor', mx, c.y + 20, 17, col);
+      text(A ? A.cap + ' protection' : 'Run fast', mx, c.y + 162, 13, '#ddd');
+      text(open ? (on ? '✔ PICKED' : 'Press ' + (i + 1)) : '🔒 rating ' + ARM_NEED[i], mx, c.y + 188, 14, open ? (on ? '#ffe066' : '#adb5bd') : '#ff8787');
+    }
+    text('◀ ▶ or 1-5 = choose   •   better training = better armor   •   Cornucopia & Armory have more!', cx, vh - 100, 14, '#ccc');
+    text('Click here or press Enter to enter the arena', cx, vh - 40, 24, '#ffe066');
+  }
   function startCalled() { state = 'called'; uiT = 0; paused = false; unlockMouse(); }
   function startTraining() { setupTraining(); }
   function startArena(opts) { setupArenaWithMap(opts); }
@@ -1030,7 +1065,8 @@
     if (state === 'title') startSelect();
     else if (state === 'select') { if (uiT > 10) { saveTribute(); startCalled(); } }
     else if (state === 'called') { if (uiT > 30) startTraining(); }
-    else if (state === 'rating') { if (uiT > 100) startArena(); }
+    else if (state === 'rating') { if (uiT > 100) startArmory(); }
+    else if (state === 'armory') { if (uiT > 10) startArena(); }
     else if (state === 'over') startArena();
   }
 
@@ -1058,9 +1094,13 @@
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     if (k === 'p') { if (state === 'play') { togglePause(); if (!paused) lockMouse(); } return; }
-    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating' || state === 'select') quitToTitle(); return; }
+    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating' || state === 'select' || state === 'armory') quitToTitle(); return; }
     if (k === 'x' && (state === 'over' || (state === 'play' && paused))) { quitToTitle(); return; }
     if (state !== 'play') {
+      if (state === 'armory') {
+        let n = armorPick; if (/^[1-5]$/.test(k)) n = +k - 1; if (k === 'arrowright' || k === 'd') n++; if (k === 'arrowleft' || k === 'a') n--;
+        n = Math.max(0, Math.min(4, n)); if (rating >= ARM_NEED[n]) armorPick = n;
+      }
       if (state === 'select') {
         const nD = tribute.district;
         if (k === 'arrowright' || k === 'd') tribute.district = nD % 13 + 1;
@@ -1138,6 +1178,7 @@
 
   canvas.addEventListener('pointerdown', e => {
     initAudio(); mousePx = e.clientX; mousePy = e.clientY;
+    if (state === 'armory') { armoryClick(e.clientX, e.clientY); return; }
     if (state !== 'play') { advance(); return; }
     if (paused) { togglePause(); lockMouse(); return; }
     if (e.pointerType === 'mouse') { usingTouch = false; lockMouse(); if (buildMode) { buildClick(e.button === 2); return; } mouse.down = true; return; }
@@ -3541,6 +3582,7 @@
       return;
     }
     if (state === 'select') { drawSelect(cx, cy); return; }
+    if (state === 'armory') { drawArmory(cx, cy); return; }
     if (state === 'called') {
       bgGradient('#12082e', '#5a1a3a');
       text('📣 ATTENTION, TRIBUTES!', cx, cy - 90, Math.min(44, vw / 14), '#ffd8a8');
