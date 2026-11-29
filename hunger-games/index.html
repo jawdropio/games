@@ -18,7 +18,7 @@
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
 <button id="exitBtn">🚪 Exit</button>
-<div id="titleBtns"><button id="watchBtn">🍿 Watch the Games</button><button id="pkBtn">🛡️ Peacekeeper mode</button><input type="text" id="codeIn" maxlength="20" placeholder="🔑 Secret code" autocomplete="off"><button id="codeBtn">Unlock</button></div>
+<div id="titleBtns"><button id="watchBtn">🍿 Watch the Games</button><button id="pkBtn">🛡️ Peacekeeper mode</button><button onclick="location.href='cornucopia-draw.html'">🏆 Draw the Cornucopia</button><input type="text" id="codeIn" maxlength="20" placeholder="🔑 Secret code" autocomplete="off"><button id="codeBtn">Unlock</button></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
@@ -455,7 +455,7 @@
     ring(14, 275, 105, 0.2); ring(10, 190, 90, 0.5); ring(6, 112, 75, 0);
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, x = corn.x + Math.cos(a) * 340, y = corn.y + Math.sin(a) * 340; scenery.push({ x, y, t: 'arch', v: 0, f: false, dry: false, S: 150, ww: 210 }); }
     for (let i = 0; i < 4; i++) for (const R of [118, 195]) { const a = i * Math.PI / 2 + (R > 150 ? 0.3 : 0.9), x = corn.x + Math.cos(a) * R, y = corn.y + Math.sin(a) * R; scenery.push({ x, y, t: 'waterfall', v: 0, f: false, dry: false, S: R > 150 ? 36 : 34, ww: 34 }); }
-    crates.push({ x: corn.x + 30, y: corn.y + 25, r: 16, kind: weaponKind() }, { x: corn.x - 30, y: corn.y - 25, r: 16, kind: weaponKind() });   // the best loot is at the top
+    ['treasure', 'legendary', 'treasure', 'armor', 'boost', 'backpack', 'boom', 'bow'].forEach((kind, i, arr) => { const a = i / arr.length * Math.PI * 2, d = 38; crates.push({ x: corn.x + Math.cos(a) * d, y: corn.y + Math.sin(a) * d, r: 16, kind }); });   // OP loot on the very top
   }
 
   // ---------- landmarks: castles, temples, hospitals, stadiums... and secret underground entrances ----------
@@ -882,7 +882,7 @@
     applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
     setTimeout(() => addFeed('V = camera 🎥  •  scroll or pinch = zoom 🔭  •  mouse up/down = aim'), 100);
-    addFeed(director ? '🍿 Watching the Hunger Games! Mouse = look around, Tab = next camera, J = jump in and play!' : sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
+    addFeed(director ? '🍿 Watching the Hunger Games! Mouse = look around, Tab = next camera!' : sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
 
@@ -1079,7 +1079,6 @@
     }
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; pendingResize = true; addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { setCamMode(ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3); addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
-    if (k === 'j' && (director || peacekeeper) && !sandbox) { joinAsTribute(); return; }
     if (k === 'b' && mode === 'arena' && !director && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
     if (buildMode) {
       if (k >= '0' && k <= '9') { buildSel = k === '0' ? 9 : +k - 1; return; }
@@ -1422,23 +1421,9 @@
       ctx.fillStyle = t.hp / t.maxhp > 0.4 ? '#69db7c' : '#ff6b6b'; ctx.fillRect(cx + 40, vh - 84, 210 * t.hp / t.maxhp, 14);
       text('❤ ' + Math.ceil(t.hp) + '    ⚔ ' + t.kills + ' kills', cx + 40, vh - 44, 16, '#ffffff', 'left');
     } else text('💀 A tribute has fallen...', cx - 250, vh - 56, 24, '#ff8787', 'left');
-    text('CAM: ' + (dir.deathT > 0 ? 'orbit' : dir.shot) + '   •   Tab = next camera   •   move the mouse to look around   •   V = top view   •   scroll = zoom   •   [ ] = speed   •   J = jump in and PLAY!', cx, vh - 8, 12, '#dddddd');
+    text('CAM: ' + (dir.deathT > 0 ? 'orbit' : dir.shot) + '   •   Tab = next camera   •   move the mouse to look around   •   V = top view   •   scroll = zoom   •   [ ] = speed', cx, vh - 8, 12, '#dddddd');
   }
 
-  // jump into the Games as a tribute while you are watching
-  function joinAsTribute() {
-    if (!(director || peacekeeper) || sandbox || mode !== 'arena' || endTimer > 0) return;
-    const ref = (dir.target && dir.target.alive) ? dir.target : fighters.find(f => f.alive);
-    let x = player.x, y = player.y;
-    for (let t = 0; t < 80; t++) { const a = rand(0, 6.28), d = rand(150, 450), cx = (ref ? ref.x : player.x) + Math.cos(a) * d, cy = (ref ? ref.y : player.y) + Math.sin(a) * d; if (passable(cx, cy) && cx > 60 && cy > 60 && cx < WORLD - 60 && cy < WORLD - 60) { x = cx; y = cy; break; } }
-    const f = makeFighter(x, y, true, 'You', tributeColor(), 0);
-    f.district = tributeDistrict(); applyPerk(f, f.district, tribute.legend);
-    f.angle = player.angle; f.godT = Math.max(f.godT, 300); f.ammo.bow = 6;      // a few seconds of protection and a bow to start
-    fighters.push(f); player = f;
-    director = false; peacekeeper = false; watching = false; camMode = 0; pitch = 0; sponsorPts = 0; zoomF = 0;
-    addFeed('🎮 You jumped into the Games as ' + tributeName() + ' of District ' + f.district + '! Good luck!');
-    lockMouse(); sfx.ding();
-  }
   function selTarget() { return pkSel >= 0 && fighters[pkSel] && fighters[pkSel].alive ? fighters[pkSel] : null; }
   function pkCycle() {
     if (director) { dir.t = 0; dir.deathT = 0; dir.target = null; return; }
@@ -2655,7 +2640,7 @@
     for (const fr of fires) circ(fr.x, fr.y, 14 + Math.sin(tm * 12 + fr.ph) * 3, '#ff9f1c');
     for (const bz of blazes) circ(bz.x, bz.y, 55 + Math.sin(tm * 10) * 6, 'rgba(255,100,0,.8)');
     ctx.font = '30px system-ui'; ctx.textAlign = 'center';
-    for (const a of animals) if (a.alive) { ctx.fillStyle = '#000'; ctx.fillText(a.kind === 'rabbit' ? '🐇' : a.kind === 'deer' ? '🦌' : '🐗', a.x, a.y + 10); }
+    for (const a of animals) if (a.alive) { ctx.fillStyle = '#000'; ctx.fillText(a.kind === 'rabbit' ? '🐇' : a.kind === 'deer' ? '🦌' : a.kind === 'mutt' ? '🐺' : '🐗', a.x, a.y + 10); }
     for (const bl of bullets) circ(bl.x, bl.y, 4, '#fff');
     for (const f of fighters) {
       if (!f.alive) continue;
@@ -3080,11 +3065,12 @@
         if (au > 0.05 && au < 0.15) P(0.22, 0.27, '#222222');
         break;
       case 'mutt':
-        if (au < 0.85) { const h = Math.sqrt(1 - (au / 0.85) * (au / 0.85)) * 0.3; P(0.62 - h, 0.62 + h, o.flash > 0 ? '#ffffff' : '#25252d'); }
-        if (au > 0.1 && au < 0.6) P(0.85, 1, '#17171c');
-        if (au < 0.22) P(0.2, 0.55, '#2d2d36');
-        if (au > 0.06 && au < 0.2) P(0.3, 0.36, '#ff2222');
-        if (au > 0.14 && au < 0.28) P(0.05, 0.22, '#25252d');
+        if (au < 0.85) { const h = Math.sqrt(1 - (au / 0.85) * (au / 0.85)) * 0.3; P(0.62 - h, 0.62 + h, o.flash > 0 ? '#ffffff' : '#8a8a9a'); }
+        if (au > 0.1 && au < 0.6) P(0.85, 1, '#55555f');
+        if (au < 0.22) P(0.2, 0.55, '#a0a0b0');
+        if (au > 0.06 && au < 0.2) P(0.28, 0.4, '#ff3b30');
+        if (au > 0.14 && au < 0.28) P(0.05, 0.22, '#8a8a9a');
+        if (au > 0.3 && au < 0.34) P(0.0, 0.1, '#ff3b30');
         break;
       case 'trap':
         if (au < 0.95) P(0.8, 1, '#5a4a3a');
@@ -3172,6 +3158,7 @@
     for (const d of drops) addSprite(d.x, d.y, 2, 16, 18, 'meat', d, false);
     for (const fr of fires) { const r = addSprite(fr.x, fr.y, 0, 40, 36, 'fire', null, false); if (r) r.ph = fr.ph; }
     for (const bz of blazes) { const r = addSprite(bz.x, bz.y, 0, 90, 80, 'fire', null, false); if (r) r.ph = bz.life * 0.01; }
+    for (const a of animals) if (a.alive && a.kind === 'mutt') { const r = addSprite(a.x, a.y, 0, 150, 7, 'beam', null, false); if (r) { r.col = '#ff3b30'; r.alpha = 0.3; } }   // red glow so mutts are easy to spot
     for (const a of animals) if (a.alive) addSprite(a.x, a.y, 0, a.kind === 'rabbit' ? 18 : a.kind === 'deer' ? 62 : a.kind === 'mutt' ? 36 : 30, a.kind === 'deer' ? 56 : a.kind === 'boar' ? 44 : a.kind === 'mutt' ? 58 : 22, a.kind, a, false);
     for (const t of traps) addSprite(t.x, t.y, 0, 14, 40, 'trap', t, false);
     for (const c of corpses) { const r = addSprite(c.x, c.y, 0, 14, 46, 'corpse', c, false); if (r) r.alpha = Math.min(1, c.life / 150); }
