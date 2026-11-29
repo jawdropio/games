@@ -66,7 +66,7 @@ function blizzard() {}
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
 let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
-let tDiff = 1, tDiffSel = 1;
+let tDiff = 1, tDiffSel = 1, tSwtbT = 0;
 const rnd = n => Math.floor(Math.random() * n);
 function tBagNext() {
   if (!tBag.length) { tBag = TNAMES.slice(); for (let i = tBag.length - 1; i > 0; i--) { const j = rnd(i + 1); [tBag[i], tBag[j]] = [tBag[j], tBag[i]]; } }
@@ -80,13 +80,13 @@ function tNew() {
   try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
-  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
   paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); jingle();
 }
 // Hard mode: every 7th level adds 1 or 2 random "coal" rows at the bottom
 function tLevelUp(old) {
   if (tLevel <= old) return;
-  for (let l = old + 1; l <= tLevel; l++) if (l % 5 === 0) { tMsg = "GREAT SWTB! 🎉"; tMsgT = 170; [0, 1, 2, 3, 4].forEach(i => tone(500 + i * 120, 0.15, "triangle", 0.08, 0, i * 0.08)); }
+  for (let l = old + 1; l <= tLevel; l++) if (l % 5 === 0) { tSwtbT = 130; [1046, 1318, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.35, "sine", 0.06, 0, i * 0.08)); }
   if (tDiff !== 2) return;
   let n = 0; for (let l = old + 1; l <= tLevel; l++) if (l % 7 === 0) n += 1 + rnd(2); // only every 7th level: 1 or 2 rows
   tGarbage = Math.min(2, tGarbage + n); // never more than 1 or 2 rows at a time
@@ -223,6 +223,7 @@ function tGravity() {
 function startDiff(i) { tDiff = i; tNew(); }
 function tUpdate() {
   tick++;
+  if (tSwtbT > 0) tSwtbT--;
   if (tBot && !paused) for (let i = 0; i < 8 && tState === "play"; i++) botStep();
   if (tMsgT > 0) tMsgT--;
   if (tState === "over" || tState === "diff") return;
@@ -282,6 +283,35 @@ function drawDiff() {
   });
   txt("Press 1, 2 or 3, or tap one", 228, 500, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
 }
+// Big icy "GREAT SWTB!" splash for a couple of seconds
+function drawSwtb() {
+  const age = 1 - tSwtbT / 130, a = Math.min(1, tSwtbT / 30);
+  const sc = age < 0.12 ? 0.1 + 1.05 * (age / 0.12) : Math.max(1, 1.15 - (age - 0.12) * 0.6);
+  g.save(); g.globalAlpha = a;
+  // frosty edges
+  const fr = g.createRadialGradient(228, 290, 120, 228, 290, 380); fr.addColorStop(0, "#9fe8ff00"); fr.addColorStop(1, "#bdf1ffcc");
+  g.fillStyle = fr; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#0a2a4a55"; g.fillRect(0, 150, cv.width, 280);
+  // icicles hanging from the top
+  g.fillStyle = "#e9fbff";
+  for (let i = 0; i < 12; i++) { const hh = (28 + (i % 3) * 22) * Math.min(1, age * 6); g.beginPath(); g.moveTo(i * 38 + 4, 0); g.lineTo(i * 38 + 34, 0); g.lineTo(i * 38 + 19, hh); g.closePath(); g.fill(); }
+  // snowflakes bursting out
+  for (let i = 0; i < 26; i++) {
+    const ang = i * 0.2417 + 0.3, r = age * (150 + (i % 6) * 55), x = 228 + Math.cos(ang) * r, y = 290 + Math.sin(ang) * r;
+    g.globalAlpha = a * (0.5 + 0.5 * Math.sin(tick * 0.3 + i)); txt("❄", x, y, 14 + (i % 4) * 7, "#e9fbff");
+  }
+  g.globalAlpha = a;
+  // the big word
+  g.translate(228, 285); g.scale(sc, sc); g.rotate(Math.sin(tick * 0.4) * 0.01);
+  g.shadowColor = "#7fe0ff"; g.shadowBlur = 35; g.lineJoin = "round"; g.lineWidth = 10; g.strokeStyle = "#0b4a8a";
+  const grad = g.createLinearGradient(0, -110, 0, 100); grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.5, "#a6ecff"); grad.addColorStop(1, "#3aa8ff");
+  g.font = "900 92px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.strokeText("GREAT", 0, -62); g.fillStyle = grad; g.fillText("GREAT", 0, -62);
+  g.font = "900 118px system-ui, sans-serif";
+  g.strokeText("SWTB!", 0, 38); g.fillStyle = grad; g.fillText("SWTB!", 0, 38);
+  g.shadowBlur = 0; g.restore();
+  g.save(); g.globalAlpha = a; txt("❄ ICE COLD! ❄", 228, 405, 24, "#e9fbff"); g.restore();
+}
 function tDraw() {
   if (tState === "diff") { drawDiff(); return; }
   xmasBg();
@@ -325,6 +355,7 @@ function tDraw() {
   if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
   if (isBlizzard()) drawSnow();
   if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 28, "#ffd84d");
+  if (tSwtbT > 0) drawSwtb();
   if (tState === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
     if (tState === "over") { txt("GAME OVER 🎅", 228, 250, 40, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = levels", 228, 355, 17, "#ffe03a"); }
