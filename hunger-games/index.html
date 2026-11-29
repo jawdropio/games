@@ -18,7 +18,7 @@
 <a id="arcade" href="../">← Arcade</a>
 <button id="pauseBtn">⏸ Pause</button>
 <button id="exitBtn">🚪 Exit</button>
-<div id="titleBtns"><select id="mapSel"></select><a id="mapLink" href="mapmaker.html">🗺️ Map Maker</a><button id="pkBtn">🛡️ Peacekeeper mode</button><button id="camBtn">🎥 Third-person test</button><button id="buildBtn">🏗️ Build Studio</button><a id="newsLink" href="../news/">📰 News (coin code)</a><input type="text" id="codeIn" maxlength="20" placeholder="🔑 Secret code" autocomplete="off"><button id="codeBtn">Unlock</button></div>
+<div id="titleBtns"><button id="watchBtn">🍿 Watch the Games</button><button id="pkBtn">🛡️ Peacekeeper mode</button><input type="text" id="codeIn" maxlength="20" placeholder="🔑 Secret code" autocomplete="off"><button id="codeBtn">Unlock</button></div>
 <canvas id="c"></canvas>
 <script src="assets/map1.js"></script>
 <script src="assets/maps2.js"></script>
@@ -71,8 +71,8 @@
   const BOT_COUNT = 7, TRAIN_TIME = 15 * 60;
   const TR = 560, TC = 1100;                            // training arena radius and center
   const COUNTDOWN = 5 * 60;                             // wait on your platform before the gong
-  const DAY = 240 * 60;                                 // one full day + night
-  const R0 = 3100, MINR = 250, ZONE_DELAY = 120 * 60, ZONE_TIME = 420 * 60;
+  const DAY = 180 * 60;                                 // one full day + night
+  const R0 = 3100, MINR = 250, ZONE_DELAY = 300 * 60, ZONE_TIME = 900 * 60;
   const NAMES = ['Zippy', 'Bonk', 'Waffle', 'Turbo', 'Pickle', 'Blaze', 'Nugget', 'Noodle'];
   const COLORS = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#da77f2', '#f783ac', '#63e6be'];
   const K = { GRASS: 0, FOREST: 1, SNOW: 2, SAND: 3, WATER: 4, LAVA: 5, ROCKY: 6, MOUNT: 7, TALL: 8, RUINS: 9, MINE: 10, BRIDGE: 11, FIELD: 12 };
@@ -103,6 +103,7 @@
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
   let wasNight = false, warned = {}, lastCount = -1, pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gEye = 80, sprintNow = false, woodMsg = 0;
   let dmgReason = '', dmgReasonT = 0, vigGrad = null, vigW = 0, vigH = 0;
+  let volcano = null, bombs = [], nextEruption = 0, director = false;
   const TOP = { S: 1, px: 0, py: 0 };
   let mousePx = 0, mousePy = 0, suppressPause = false;
   let buildMode = false, buildSel = 0, buildPos = null, sandbox = false, lastOpts = null, resetArm = 0, edits = { add: [], del: [], next: 1 };
@@ -280,11 +281,11 @@
       case K.FOREST: return 16 + n1 * 55 + n2 * 7;
       case K.SNOW: return 40 + n1 * 90 + n2 * 8;
       case K.SAND: return 4 + n1 * 20 + 14 * Math.abs(Math.sin(cx * 0.11 + n1 * 6));
-      case K.WATER: return -38 + n1 * 10;
+      case K.WATER: return -95 + n1 * 25;
       case K.LAVA: return -6;
       case K.ROCKY: return 24 + n1 * 60 + n2 * 14;
-      case K.MOUNT: return 300 + n1 * 140 + n2 * 40;
-      case K.TALL: return 560 + n1 * 180 + n2 * 50;
+      case K.MOUNT: return 380 + n1 * 200 + n2 * 50;
+      case K.TALL: return 800 + n1 * 260 + n2 * 70;
       case K.RUINS: return 12 + n1 * 18;
       case K.MINE: return 4 + n2 * 4;
       case K.BRIDGE: return 8;
@@ -304,11 +305,13 @@
       TCK[ci] = kd;
       H[ci] = baseHeight(kd, fbm(cx * 0.06, cy * 0.06, seed), fbm(cx * 0.22 + 50, cy * 0.22, seed + 3), cx);
     }
-    for (let pass = 0; pass < 4; pass++) {          // smooth everything into rolling hills
+    const H0 = H.slice();
+    for (let pass = 0; pass < 2; pass++) {          // smooth the land into hills, but mountains keep their steep sides
       for (let cy = 0; cy < GW; cy++) for (let cx = 0; cx < GW; cx++) {
         let sum = 0, cnt = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = cx + dx, y = cy + dy; if (x < 0 || y < 0 || x >= GW || y >= GW) continue; sum += H[y * GW + x]; cnt++; }
-        T2[cy * GW + cx] = sum / cnt;
+        const kc = TCK[cy * GW + cx];
+        T2[cy * GW + cx] = (kc === K.MOUNT || kc === K.TALL) ? H0[cy * GW + cx] : sum / cnt;
       }
       H.set(T2);
     }
@@ -318,17 +321,20 @@
     topDirty = true;
   }
   function colorTerrain(seed) {
+    let lavaCells = 0; for (let i = 0; i < GW * GW; i++) if (TCK[i] === K.LAVA) lavaCells++;
+    const volcanic = lavaCells >= 96;   // a volcano map: dark volcanic rock instead of snowy peaks
     for (let cy = 0; cy < GW; cy++) for (let cx = 0; cx < GW; cx++) {
       const ci = cy * GW + cx, kd = TCK[ci], ti = (cy >> 2) * NT + (cx >> 2), h = TH[ci];
       const hl = TH[cy * GW + Math.max(0, cx - 1)], hr = TH[cy * GW + Math.min(GW - 1, cx + 1)], hu = TH[Math.max(0, cy - 1) * GW + cx], hd = TH[Math.min(GW - 1, cy + 1) * GW + cx];
       const gx = (hr - hl) / (2 * CELL), gy = (hd - hu) / (2 * CELL), slope = Math.sqrt(gx * gx + gy * gy);
       const dot = (-gx * 0.5 - gy * 0.4 + 0.77) / Math.sqrt(gx * gx + gy * gy + 1);
-      const sh = Math.max(0.4, Math.min(1.25, 0.42 + 0.78 * dot)), v = 0.96 + 0.08 * hash2(cx, cy, seed + 9);
+      const sh = Math.max(0.58, Math.min(1.25, 0.52 + 0.7 * dot)), v = 0.96 + 0.08 * hash2(cx, cy, seed + 9);
       const c = [tcol[ti * 3] * v * sh, tcol[ti * 3 + 1] * v * sh, tcol[ti * 3 + 2] * v * sh];
       const soil = kd === K.GRASS || kd === K.FOREST || kd === K.FIELD;
       if (soil && h > 60) { const m = Math.min(0.35, (h - 60) / 200); mixTo(c, m, 150 * sh, 150 * sh, 95 * sh); }
       if (slope > 0.75 && kd !== K.WATER && kd !== K.LAVA && kd !== K.BRIDGE) mixTo(c, Math.min(0.75, (slope - 0.75) * 1.2), 128 * sh, 122 * sh, 116 * sh);
-      if (h > 330 && kd !== K.BRIDGE) mixTo(c, Math.min(1, (h - 330) / 90), 238 * (0.7 + 0.3 * sh), 243 * (0.7 + 0.3 * sh), 250 * (0.7 + 0.3 * sh));
+      if (volcanic && (kd === K.MOUNT || kd === K.TALL)) mixTo(c, 0.65, 70 * sh, 55 * sh, 50 * sh);
+      if (!volcanic && h > 330 && kd !== K.BRIDGE) mixTo(c, Math.min(1, (h - 330) / 90), 238 * (0.7 + 0.3 * sh), 243 * (0.7 + 0.3 * sh), 250 * (0.7 + 0.3 * sh));
       if ((soil || kd === K.SNOW) && h < 7 && h > -1) mixTo(c, (7 - h) / 7 * 0.55, 205, 190, 140);   // sandy beaches
       TCR[ci] = Math.max(0, Math.min(255, c[0])); TCG[ci] = Math.max(0, Math.min(255, c[1])); TCB[ci] = Math.max(0, Math.min(255, c[2]));
     }
@@ -354,6 +360,39 @@
         TH[ci] += (h0 - TH[ci]) * w;
       }
   }
+  // the volcano: smoke, glowing sparks and now and then an eruption with flying lava bombs
+  function updateVolcano() {
+    if (!volcano) return;
+    if (tick % 5 === 0 && parts.length < 380) {
+      const a = rand(0, 6.28), r = rand(0, 80);
+      parts.push({ x: volcano.x + Math.cos(a) * r, y: volcano.y + Math.sin(a) * r, z: 20, vx: 0.5 + rand(-0.2, 0.2), vy: 0.2 + rand(-0.2, 0.2), vz: rand(2.2, 3.4), life: 260, max: 260, col: Math.random() < 0.5 ? '#4a4a4f' : '#6a6a70', size: rand(50, 80), grow: true });
+    }
+    if (tick % 25 === 0 && parts.length < 380) parts.push({ x: volcano.x + rand(-60, 60), y: volcano.y + rand(-60, 60), z: 20, vx: rand(-0.3, 0.3), vy: rand(-0.3, 0.3), vz: rand(2.5, 4), life: 70, max: 70, col: '#ff9f1c', size: 9, float: true });
+    if (tick >= nextEruption) {
+      nextEruption = tick + Math.round(rand(8, 14) * 60);
+      addFeed('🌋 The volcano erupts!');
+      shake = Math.max(shake, Math.max(0, 8 - Math.hypot(player.x - volcano.x, player.y - volcano.y) / 400));
+      noiseBurst(1.6, 90, 0.3, 'lowpass');
+      for (let i = 0; i < 7; i++) { const a = rand(0, 6.28), sp = rand(5, 11); bombs.push({ x: volcano.x, y: volcano.y, z: 60, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(7, 12) }); }
+    }
+    for (let i = bombs.length - 1; i >= 0; i--) {
+      const bm = bombs[i];
+      bm.x += bm.vx; bm.y += bm.vy; bm.z += bm.vz; bm.vz -= 0.3;
+      if (tick % 3 === 0) spark(bm.x, bm.y, '#ff9f1c', 1, 0.3, 14, 6);
+      if (bm.z <= surfH(bm.x, bm.y)) {
+        spark(bm.x, bm.y, '#ff7a1a', 8, 2.5, 25, 9);
+        for (const f of fighters) if (f.alive && Math.hypot(f.x - bm.x, f.y - bm.y) < 55) hurt(f, 22, null, 'blast');
+        bombs.splice(i, 1);
+      }
+    }
+  }
+  // fireflies drifting through the trees at night
+  function updateFireflies() {
+    if (DI.light > 0.35 || tick % 8 !== 0 || parts.length > 300) return;
+    const x = player.x + rand(-350, 350), y = player.y + rand(-350, 350), kd = kindAt(x, y);
+    if (kd === K.FOREST || kd === K.GRASS) parts.push({ x, y, z: rand(15, 70), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-0.1, 0.2), life: 160, max: 160, col: '#e9f55a', size: 4, float: true });
+  }
+
   function tileCells(tx, ty, fn) { for (let cy = ty * 4; cy < ty * 4 + 4; cy++) for (let cx = tx * 4; cx < tx * 4 + 4; cx++) fn(cy * GW + cx); }
 
   function burnBridges(x, y, rad) {
@@ -374,12 +413,12 @@
 
   // ---------- setup ----------
   function makeFighter(x, y, isPlayer, name, color, rate) {
-    const hp = isPlayer ? 100 : 80 + rate * 4;
+    const hp = isPlayer ? 100 : 100 + rate * 6;
     return { x, y, lx: x, ly: y, gz: 0, r: 16, hp, maxhp: hp, angle: 0, isPlayer, name, color, alive: true, rating: rate || 0,
       cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0, rpg: 0 }, cd: 0, flash: 0, kills: 0,
-      hidden: false, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
+      hidden: false, swim: false, hot: 0, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
       tx: x, ty: y, wander: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, px: x, py: y, stuckT: 0, noChase: 0,
-      aimJit: Math.max(0.12, 0.5 - (rate || 0) * 0.035) };
+      aimJit: Math.max(0.2, 0.65 - (rate || 0) * 0.04) };
   }
   function makeTributes() {
     tributes = [];
@@ -411,6 +450,7 @@
       else if (tt === 'birch') { o.S = 120 + v * 50; o.ww = o.S * 0.55; }
       else { o.S = 140 + v * 80; o.ww = o.S * 0.9; }
     } else if (o.kind === 'rock') { o.r = o.r || 24; o.S = o.r * 1.5; o.ww = o.r * 2.4; o.cr = o.r; }
+    else if (o.kind === 'house') { o.r = 40; o.S = 78 + (o.v || 0) * 22; o.ww = 118 + (o.v || 0) * 30; o.cr = 38; }
     else { o.r = 14; o.S = 70; o.ww = 34; o.cr = 14; }
     o.gz = surfH(o.x, o.y);
   }
@@ -454,7 +494,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0; volcano = null; bombs = []; nextEruption = 0; director = false;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -492,12 +532,13 @@
     opts = opts || {};
     resetCommon('arena');
     checkUnlock();
-    sandbox = !!opts.sandbox; peacekeeper = !!opts.peacekeeper || sandbox; watching = false; buildMode = sandbox; lastOpts = opts;
+    director = !!opts.director; sandbox = !!opts.sandbox; peacekeeper = !!opts.peacekeeper || sandbox || director; watching = false; buildMode = sandbox; lastOpts = opts;
     camMode = opts.cam || 0; nextEvent = COUNTDOWN + 100 * 60;
     const maps = window.HG_MAPS || [];
     const map = maps.length ? (maps[mapChoice] || maps[Math.floor(Math.random() * maps.length)]) : fallbackMap();
     loadMapData(map);
     buildTerrain(map);
+    { let n = 0, sx = 0, sy = 0; for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) if (tkind[ty * NT + tx] === K.LAVA) { n++; sx += tx; sy += ty; } volcano = n >= 6 ? { x: (sx / n + 0.5) * TS, y: (sy / n + 0.5) * TS } : null; nextEruption = COUNTDOWN + 20 * 60; }
     curMapName = map.name || 'Arena'; addFeed('🗺️ Map: ' + curMapName);
     const objIn = map.objects || [];
     const tc = o => ({ x: (o.x + 0.5) * TS, y: (o.y + 0.5) * TS });
@@ -579,24 +620,25 @@
     });
     // trees, rocks and ruins grow by themselves on the ground types
     let made = 0;
-    for (let ty = 0; ty < NT && made < 2200; ty++) for (let tx = 0; tx < NT && made < 2200; tx++) {
+    for (let ty = 0; ty < NT && made < 3000; ty++) for (let tx = 0; tx < NT && made < 3000; tx++) {
       const k = tkind[ty * NT + tx];
       let chance = 0, kind = 'tree';
-      if (k === K.FOREST) chance = 1.8; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
-      else if (k === K.RUINS) { chance = 0.4; kind = 'pillar'; } else if (k === K.ROCKY) { chance = 0.08; kind = 'rock'; }
+      if (k === K.FOREST) chance = 2.4; else if (k === K.GRASS) chance = 0.05; else if (k === K.SNOW) chance = 0.07; else if (k === K.SAND) chance = 0.04;
+      else if (k === K.RUINS) { chance = 0.5; kind = Math.random() < 0.55 ? 'house' : 'pillar'; } else if (k === K.ROCKY) { chance = 0.08; kind = 'rock'; }
       for (let rep = 0; rep < Math.ceil(chance); rep++) {      // a thick forest can have 2 trees in one square
         if (Math.random() >= Math.min(1, chance - rep)) continue;
         const x = (tx + rand(0.15, 0.85)) * TS, y = (ty + rand(0.15, 0.85)) * TS;
-        if (nearStuff(x, y, 110) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < 30)) continue;
+        if (nearStuff(x, y, 110) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < (kind === 'house' ? 115 : 30))) continue;
         const o = kind === 'tree' ? makeTree(x, y) : { x, y, r: rand(18, 26), kind, snow: k === K.SNOW, v: Math.random(), moss: k === K.FOREST || k === K.GRASS };
         if (kind !== 'tree') sizeObstacle(o);
         obstacles.push(o); made++;
+        if (kind === 'house' && Math.random() < 0.4) crates.push({ x: x + 62, y: y + 10, r: 16, kind: crateKindFor(x, y) });   // supplies by the door
       }
     }
     // little plants and stones everywhere (just decoration)
     for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) {
       const k = tkind[ty * NT + tx];
-      const opts = k === K.GRASS ? [['shrub', 0.12], ['flower', 0.3], ['stone', 0.04]] : k === K.FOREST ? [['fern', 0.7], ['fern', 0.5], ['shrub', 0.3], ['shrub', 0.2], ['stone', 0.05]] : k === K.SAND ? [['shrub', 0.05], ['stone', 0.05]] : k === K.SNOW ? [['stone', 0.05]] : (k === K.RUINS || k === K.ROCKY) ? [['stone', 0.2]] : k === K.FIELD ? [['flower', 0.12]] : [];
+      const opts = k === K.GRASS ? [['shrub', 0.25], ['shrub', 0.1], ['flower', 0.45], ['stone', 0.04]] : k === K.FOREST ? [['fern', 0.9], ['fern', 0.7], ['fern', 0.5], ['shrub', 0.7], ['shrub', 0.5], ['shrub', 0.3], ['flower', 0.1], ['stone', 0.05]] : k === K.SAND ? [['shrub', 0.05], ['stone', 0.05]] : k === K.SNOW ? [['stone', 0.05]] : (k === K.RUINS || k === K.ROCKY) ? [['stone', 0.2]] : k === K.FIELD ? [['flower', 0.12]] : [];
       for (const op of opts) {
         if (Math.random() >= op[1]) continue;
         const x = (tx + rand(0.1, 0.9)) * TS, y = (ty + rand(0.1, 0.9)) * TS;
@@ -624,7 +666,7 @@
     applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
     setTimeout(() => addFeed('V = camera 🎥  •  scroll or pinch = zoom 🔭  •  mouse up/down = aim'), 100);
-    addFeed(sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
+    addFeed(director ? '🍿 You are watching the Hunger Games! Tab = next camera, V = top view.' : sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
 
@@ -635,7 +677,7 @@
   }
   function addAnimal(x, y, kind) {
     const hp = kind === 'rabbit' ? 10 : kind === 'deer' ? 30 : 50;
-    animals.push({ x, y, gz: surfH(x, y), kind, hp, maxhp: hp, r: kind === 'rabbit' ? 9 : kind === 'deer' ? 16 : 14, alive: true, dir: rand(0, 6.28), wt: rand(20, 150), moving: false, angry: false, cd: 0, flash: 0 });
+    animals.push({ x, y, gz: surfH(x, y), calm: 0, kind, hp, maxhp: hp, r: kind === 'rabbit' ? 9 : kind === 'deer' ? 16 : 14, alive: true, dir: rand(0, 6.28), wt: rand(20, 150), moving: false, angry: false, cd: 0, flash: 0 });
   }
 
   function beginPlay() {
@@ -700,14 +742,14 @@
     }
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { setCamMode(ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3); addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
-    if (k === 'b' && mode === 'arena' && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
+    if (k === 'b' && mode === 'arena' && !director && (peacekeeper || player.alive || watching)) { toggleBuild(); return; }
     if (buildMode) {
       if (k >= '0' && k <= '9') { buildSel = k === '0' ? 9 : +k - 1; return; }
       if (k === '[' || k === ']') { buildSel = (buildSel + (k === ']' ? 1 : -1) + BUILD.length) % BUILD.length; return; }
       if (k === 'backspace') { if (tick < resetArm) eraseEdits(); else { resetArm = tick + 180; addFeed('Press Backspace again to erase ALL your edits on this map.'); } return; }
     }
     if (peacekeeper) {
-      if (k >= '1' && k <= '9') pkPower(+k);
+      if (k >= '1' && k <= '9' && !director) pkPower(+k);
       if (k === 'tab') pkCycle();
       if (k === '[') speedIdx = Math.max(0, speedIdx - 1);
       if (k === ']') speedIdx = Math.min(SPEEDS.length - 1, speedIdx + 1);
@@ -741,7 +783,7 @@
   document.addEventListener('mousemove', e => {
     mousePx = e.clientX; mousePy = e.clientY;
     if (state !== 'play' || paused || !(player.alive || ghostMode())) return;
-    if (document.pointerLockElement === canvas || mouse.down) {
+    if (!director && (document.pointerLockElement === canvas || mouse.down)) {
       player.angle += (e.movementX || 0) * 0.0025;
       pitch = Math.max(-0.45, Math.min(0.45, pitch - (e.movementY || 0) * 0.0016));
     }
@@ -791,7 +833,7 @@
   document.getElementById('pauseBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePause(); if (!paused) lockMouse(); });
   // leave the game and go back to the title screen
   function quitToTitle() {
-    state = 'title'; paused = false; peacekeeper = false; watching = false; sandbox = false; buildMode = false;
+    state = 'title'; paused = false; peacekeeper = false; watching = false; sandbox = false; buildMode = false; director = false;
     for (const k in keys) keys[k] = false;
     mouse.down = false; touch.moveId = null; touch.lookId = null; touch.fireId = null;
     document.getElementById('pauseBtn').textContent = '⏸ Pause';
@@ -799,17 +841,10 @@
   }
   exitBtn.addEventListener('click', e => { e.currentTarget.blur(); quitToTitle(); });
   document.getElementById('pkBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ peacekeeper: true }); });
-  document.getElementById('camBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ cam: 1 }); });
-  document.getElementById('buildBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ sandbox: true }); });
-  {
-    const sel = document.getElementById('mapSel');
-    const names = (window.HG_MAPS || []).map((m, i) => '<option value="' + i + '">' + String(m.name || 'Map ' + (i + 1)).replace(/</g, '') + '</option>');
-    sel.innerHTML = '<option value="-1">🎲 Random map</option>' + names.join('');
-    sel.addEventListener('change', () => { mapChoice = parseInt(sel.value, 10); sel.blur(); });
-  }
+  document.getElementById('watchBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ director: true }); });
 
   function selectWeapon(k) {
-    if (k === 'rpg' && !rpgUnlocked) { addFeed('🔒 The RPG is locked. Use the coin code on the 📰 News page (button on the title screen).'); return; }
+    if (k === 'rpg' && !rpgUnlocked) { addFeed('🔒 The RPG is locked. Type the secret code in the box on the title screen.'); return; }
     if (player.ammo[k] > 0) player.cur = k;
   }
   function cycleWeapon(d) {
@@ -962,15 +997,78 @@
     sfx.ding(); addFeed('🔥 Campfire! Stand close to stay warm.');
   }
   // ----- Peacekeeper powers -----
+  // ---------- Watch mode: a TV director that cuts between the tributes ----------
+  const dir = { shot: 'follow', target: null, t: 0, ang: 0, last: [], deathT: 0, deathPos: null };
+  function pickShot() {
+    const alive = fighters.filter(f => f.alive);
+    if (!alive.length) return;
+    let best = null, bs = -1e9;
+    for (const f of alive) {
+      let sc = 5 + Math.random() * 12 + f.hot / 8;
+      if (f.tgt && f.tgt.alive && f.tgt.cur !== undefined) sc += 35;                 // somebody is fighting
+      if (f.hp < 35) sc += 8;
+      if (tick < COUNTDOWN + 1800 && Math.hypot(f.x - corn.x, f.y - corn.y) < 500) sc += 25;   // the bloodbath at the Cornucopia
+      if (dir.last.includes(f)) sc -= 30;                                             // do not show the same tribute again and again
+      if (sc > bs) { bs = sc; best = f; }
+    }
+    dir.target = best; dir.last.push(best); if (dir.last.length > 3) dir.last.shift();
+    const r = Math.random(), action = best.hot > 100 || (best.tgt && best.tgt.cur !== undefined);
+    dir.shot = action ? (r < 0.5 ? 'orbit' : r < 0.8 ? 'follow' : 'high') : (r < 0.55 ? 'follow' : r < 0.8 ? 'high' : 'orbit');
+    dir.t = Math.round(rand(360, 600));
+  }
+  function directorUpdate() {
+    const f = player;
+    if (dir.deathT > 0) dir.deathT--;
+    if (!dir.target || !dir.target.alive || --dir.t <= 0) pickShot();
+    const tg = dir.deathT > 0 && dir.deathPos ? dir.deathPos : dir.target;
+    if (!tg) return;
+    const shot = dir.deathT > 0 ? 'orbit' : dir.shot, tz = surfH(tg.x, tg.y) + 30;
+    let cx, cy, cz;
+    if (shot === 'follow') { const a = tg.angle || 0; cx = tg.x - Math.cos(a) * 150 + Math.cos(a + 1.57) * 40; cy = tg.y - Math.sin(a) * 150 + Math.sin(a + 1.57) * 40; cz = 55; }
+    else if (shot === 'orbit') { dir.ang += 0.012; cx = tg.x + Math.cos(dir.ang) * 280; cy = tg.y + Math.sin(dir.ang) * 280; cz = 110; }
+    else { cx = tg.x - 420; cy = tg.y - 250; cz = 330; }                              // a high shot looking down on the action
+    cx = Math.max(40, Math.min(WORLD - 40, cx)); cy = Math.max(40, Math.min(WORLD - 40, cy));
+    f.x += (cx - f.x) * 0.045; f.y += (cy - f.y) * 0.045;
+    gEye += (Math.max(30, cz + surfH(cx, cy) - surfH(f.x, f.y)) - gEye) * 0.05;
+    const camZ = surfH(f.x, f.y) + gEye, dx = tg.x - f.x, dy = tg.y - f.y, h = Math.hypot(dx, dy) || 1, wantYaw = Math.atan2(dy, dx);
+    f.angle += Math.atan2(Math.sin(wantYaw - f.angle), Math.cos(wantYaw - f.angle)) * 0.07;
+    pitch += (Math.max(-0.5, Math.min(0.5, Math.tan(Math.atan2(tz - camZ, h)) * focal / RH)) - pitch) * 0.07;
+  }
+  function statusOf(f) {
+    if (f.hp < 35) return '🩹 badly hurt';
+    if (f.tgt && f.tgt.alive && f.tgt.cur !== undefined) return '⚔️ fighting ' + f.tgt.name;
+    if (f.tgt && f.tgt.alive) return '🏹 hunting';
+    if (f.need === 'water') return '💧 looking for water';
+    if (f.need === 'food') return '🍖 looking for food';
+    if (allianceOn && f.ally && f.ally.alive) return '🤝 with ' + f.ally.name;
+    return '🚶 exploring';
+  }
+  function drawBroadcast() {
+    const cx = vw / 2, t = dir.deathT > 0 ? null : dir.target;
+    ctx.fillStyle = '#e03131'; ctx.fillRect(14, 48, 78, 24); text('LIVE', 58, 66, 16, '#ffffff');
+    if (Math.floor(performance.now() / 500) % 2) { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(26, 60, 4, 0, 7); ctx.fill(); }
+    ctx.fillStyle = 'rgba(10,5,30,.82)'; ctx.fillRect(cx - 270, vh - 100, 540, 78);
+    ctx.fillStyle = '#e03131'; ctx.fillRect(cx - 270, vh - 100, 8, 78);
+    if (t) {
+      text(t.name, cx - 250, vh - 70, 26, t.color, 'left');
+      text(statusOf(t), cx - 250, vh - 44, 16, '#ffffff', 'left');
+      ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(cx + 40, vh - 84, 210, 14);
+      ctx.fillStyle = t.hp / t.maxhp > 0.4 ? '#69db7c' : '#ff6b6b'; ctx.fillRect(cx + 40, vh - 84, 210 * t.hp / t.maxhp, 14);
+      text('❤ ' + Math.ceil(t.hp) + '    ⚔ ' + t.kills + ' kills', cx + 40, vh - 44, 16, '#ffffff', 'left');
+    } else text('💀 A tribute has fallen...', cx - 250, vh - 56, 24, '#ff8787', 'left');
+    text('CAM: ' + (dir.deathT > 0 ? 'orbit' : dir.shot) + '   •   Tab = next camera   •   V = top view   •   scroll = zoom   •   [ ] = speed', cx, vh - 8, 12, '#dddddd');
+  }
+
   function selTarget() { return pkSel >= 0 && fighters[pkSel] && fighters[pkSel].alive ? fighters[pkSel] : null; }
   function pkCycle() {
+    if (director) { dir.t = 0; dir.deathT = 0; dir.target = null; return; }
     const alive = fighters.map((f, i) => (f.alive && !f.isPlayer) ? i : -1).filter(i => i >= 0);
     if (!alive.length) { pkSel = -1; pkFollow = false; return; }
     pkSel = alive[(alive.indexOf(pkSel) + 1) % alive.length]; pkFollow = true;
     addFeed('👁 Watching ' + fighters[pkSel].name);
   }
   function gamemakerEvent() {
-    nextEvent = tick + Math.round(rand(90, 150) * 60);
+    nextEvent = tick + Math.round(rand(director ? 50 : 90, director ? 90 : 150) * 60);
     const alive = fighters.filter(f => f.alive && !f.isPlayer);
     const t = alive.length ? alive[Math.floor(Math.random() * alive.length)] : player;
     const r = Math.random();
@@ -1146,7 +1244,7 @@
       bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), z: z0, vz: slope * w.speed, ang: a, tgt: null,
         vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, dmg: w.dmg * mul, owner: f, life: w.life, key: f.cur });
     }
-    f.cd = w.cd * (f.isPlayer ? 1 : 1.8);
+    f.cd = w.cd * (f.isPlayer ? 1 : 2.4);
     if (f.ammo[f.cur] !== Infinity) {
       f.ammo[f.cur]--;
       if (f.ammo[f.cur] <= 0) f.cur = 'sling';
@@ -1198,13 +1296,14 @@
     if (alive.length <= 1) {
       const w = alive[0];
       winnerName = w ? (w.isPlayer ? 'You' : w.name) : 'Nobody';
-      result = w && w.isPlayer ? 'won' : 'ended'; place = 1; endTimer = 120;
+      result = w && w.isPlayer ? 'won' : 'ended'; place = 1; endTimer = peacekeeper ? 420 : 120;
     }
   }
 
   function hurt(f, dmg, by, cause) {
     if (!f.alive || mode === 'training') return;
     f.hp -= dmg;
+    if (by || cause === 'blast') { f.hot = 360; if (by && by.hot !== undefined) by.hot = 360; }   // (the director likes action)
     if (f.isPlayer) { dmgReason = REASON[cause] || (by && by.name ? '⚔ Hit by ' + by.name + '!' : 'Ouch!'); dmgReasonT = 90; }
     const quiet = cause && cause !== 'boar' && cause !== 'blast';
     if (quiet) { if (f.isPlayer) dmgFlash = Math.max(dmgFlash, 4); }
@@ -1217,6 +1316,7 @@
     if (f.hp <= 0) {
       f.alive = false; f.hp = 0;
       sfx.die(); setTimeout(() => sfx.cannon(), 500);
+      dir.deathPos = { x: f.x, y: f.y, angle: 0 }; dir.deathT = director ? 220 : 0;
       spark(f.x, f.y, f.color, 20, 4, 35, 8);
       fallen.push({ name: f.isPlayer ? 'You' : f.name, color: f.color });
       ORDER.slice(1, 4).forEach(k => { if (f.ammo[k] > 0) crates.push({ x: f.x + rand(-30, 30), y: f.y + rand(-30, 30), r: 16, kind: k }); });
@@ -1296,6 +1396,7 @@
       f.x = nx; f.y = ny;
     }
     for (const o of obstacles) {
+      if (Math.abs(f.x - o.x) > 100 || Math.abs(f.y - o.y) > 100) continue;
       const d = Math.hypot(f.x - o.x, f.y - o.y), m = o.cr + f.r;
       if (d < m && d > 0.001) { f.x = o.x + (f.x - o.x) / d * m; f.y = o.y + (f.y - o.y) / d * m; }
     }
@@ -1338,7 +1439,9 @@
       if (tired && stamina > 25) tired = false;
     }
     const kd = kindAt(f.x, f.y);
-    if (kd === K.WATER) speed *= 0.6; else if (kd === K.SNOW) speed *= 0.9;
+    f.swim = kd === K.WATER && groundH(f.x, f.y) < -10;       // deep water: you swim (slow and tiring)
+    if (f.swim) { speed *= 0.55; stamina = Math.max(0, stamina - 0.9); if (stamina <= 0) tired = true; }
+    else if (kd === K.WATER) speed *= 0.7; else if (kd === K.SNOW) speed *= 0.9;
     if (f.hp < 30) speed *= 0.8;      // limping when hurt
     if (tired) speed *= 0.75;
     const ox = f.x, oy = f.y;
@@ -1370,6 +1473,7 @@
     if (touch.moveId !== null) { fwd = -touch.my; str = touch.mx; }
     if (keys['arrowleft']) f.angle -= 0.045;
     if (keys['arrowright']) f.angle += 0.045;
+    if (director) { directorUpdate(); for (let i = 1; i <= 9; i++) if (pkCd[i] > 0) pkCd[i]--; return; }
     const sel = selTarget(), cpa = Math.cos(f.angle), spa = Math.sin(f.angle);
     if (pkFollow && sel) {
       const tx = sel.x - Math.cos(sel.angle) * 140, ty = sel.y - Math.sin(sel.angle) * 140;
@@ -1399,6 +1503,11 @@
     return [dx, dy];
   }
   function randomWalkSpot(f, zr) {
+    if (!f.isPlayer && Math.random() < 0.3 && f.hp > 60 && !f.need) {   // go hunting for another tribute
+      let best = null, bd = 1800;
+      for (const g of fighters) { if (g === f || !g.alive || isAlly(f, g)) continue; const d = dist(f, g); if (d < bd && d > 250) { bd = d; best = g; } }
+      if (best) { const x = best.x + rand(-200, 200), y = best.y + rand(-200, 200); if (passable(x, y)) { f.tx = x; f.ty = y; return; } }
+    }
     for (let t = 0; t < 30; t++) {
       const a = rand(0, Math.PI * 2), d = rand(0, Math.max(100, zr - 200));
       const x = ZX + Math.cos(a) * d, y = ZY + Math.sin(a) * d;
@@ -1440,6 +1549,7 @@
 
   function updateBot(f) {
     if (mode === 'arena' && tick < COUNTDOWN) return;
+    const aggr = Math.min(1, 0.25 + Math.max(0, tick - COUNTDOWN) / (480 * 60));   // fighting heats up over the first 8 minutes
     if (f.noiseT > 0) f.noiseT--;
     // what do I need?
     if (f.need === 'water' && f.thirst > 85) f.need = '';
@@ -1463,6 +1573,7 @@
         }
       }
     }
+    if (!f.tgt) for (const a of animals) { if (a.alive && a.kind === 'boar' && a.angry && dist(f, a) < 320) { f.tgt = a; break; } }   // fight back against an angry boar
     if (f.tgt && !f.tgt.alive) f.tgt = null;
     const target = f.tgt, td = target ? dist(f, target) : 9999, isFighter = !!(target && target.cur !== undefined);
     let dx = 0, dy = 0, moving = true;
@@ -1479,7 +1590,7 @@
     } else if (target && isFighter && f.hp < 35) {
       dx = f.x - target.x; dy = f.y - target.y;                          // hurt: run away, shoot back sometimes
       f.angle = Math.atan2(target.y - f.y, target.x - f.x);
-      if (td < 420 && Math.random() < 0.25) fire(f, 0.6, f.aimJit, target);
+      if (td < 420 && Math.random() < 0.25) fire(f, 0.28, f.aimJit, target);
     } else {
       let crate = null, cd = 1100;
       if ((f.cur === 'sling' || f.hp < 40) && !f.need) {
@@ -1495,7 +1606,7 @@
         const approach = td > want + 40 ? 1 : td < want - 60 ? -1 : 0;
         dx = Math.cos(a) * approach + Math.cos(a + Math.PI / 2) * f.strafe * 0.7;
         dy = Math.sin(a) * approach + Math.sin(a + Math.PI / 2) * f.strafe * 0.7;
-        if (td < 520 && Math.random() < 0.9) fire(f, 0.6, f.aimJit, target);
+        if (td < 520 && Math.random() < 0.9 * aggr) fire(f, 0.28, f.aimJit, target);
       } else if (f.need === 'water' && waterSpots.length) {
         f.wade = true;
         if (kd === K.WATER) moving = false;                              // drinking!
@@ -1534,20 +1645,21 @@
       let near = null, nd = 1e9;
       for (const f of fighters) if (f.alive) { const d = dist(a, f); if (d < nd) { nd = d; near = f; } }
       let dx = 0, dy = 0, sp = 0;
-      if (a.kind === 'boar' && a.angry && near && nd < 500) {
+      if (a.kind === 'boar' && a.angry && near && nd < 320) {
         dx = near.x - a.x; dy = near.y - a.y; sp = 2.3;
-        if (nd < a.r + near.r + 8 && a.cd <= 0) { hurt(near, 12, null, 'boar'); a.cd = 50; if (near.isPlayer) { dmgFlash = 14; sfx.hurt(); shake = 4; } }
+        if (nd < a.r + near.r + 8 && a.cd <= 0) { hurt(near, 6, null, 'boar'); a.cd = 70; if (near.isPlayer) { dmgFlash = 14; sfx.hurt(); shake = 4; } }
       } else if (a.kind !== 'boar' && near && nd < (a.kind === 'rabbit' ? 230 : 290)) {
         dx = a.x - near.x; dy = a.y - near.y; sp = a.kind === 'rabbit' ? 3.4 : 3.0;
       } else {
-        if (a.kind === 'boar' && near && nd < 130) a.angry = true;
+        if (a.kind === 'boar' && near && nd < 80) a.angry = true;
+        if (a.angry && !(near && nd < 420) && ++a.calm > 300) { a.angry = false; a.calm = 0; }   // boars calm down again
         if (--a.wt <= 0) { a.dir = rand(0, 6.28); a.wt = rand(60, 200); a.moving = Math.random() < 0.6; }
         if (a.moving) { dx = Math.cos(a.dir); dy = Math.sin(a.dir); sp = 0.7; }
       }
       if (sp > 0) {
         const l = Math.hypot(dx, dy) || 1, nx = a.x + dx / l * sp, ny = a.y + dy / l * sp;
         let ok = passable(nx, ny);
-        if (ok) for (const o of obstacles) if (Math.hypot(nx - o.x, ny - o.y) < o.cr + a.r) { ok = false; break; }
+        if (ok) for (const o of obstacles) if (Math.abs(nx - o.x) < 80 && Math.abs(ny - o.y) < 80 && Math.hypot(nx - o.x, ny - o.y) < o.cr + a.r) { ok = false; break; }
         if (ok) { a.x = nx; a.y = ny; a.gz = surfH(nx, ny); } else { a.dir += 1.6; a.wt = 25; a.moving = true; }
       }
       a.face = Math.atan2(dy, dx);
@@ -1666,6 +1778,7 @@
       if (!f.isPlayer) updateBot(f);
       if (f.cd > 0) f.cd--;
       if (f.flash > 0) f.flash--;
+      if (f.hot > 0) f.hot--;
       pickups(f);
       if (mode === 'arena' && started) {
         const kd = kindAt(f.x, f.y);
@@ -1676,6 +1789,7 @@
     }
     if (mode === 'arena') {
       updateAnimals();
+      updateVolcano(); updateFireflies();
       const rainy = (weather.shown === 'rain' || weather.shown === 'storm') && weather.i > 0.3 ? 2 : 0;
       for (let i = fires.length - 1; i >= 0; i--) { fires[i].life -= 1 + rainy; if (fires[i].life <= 0) fires.splice(i, 1); else if (tick % 12 === 0) spark(fires[i].x, fires[i].y, '#ffa94d', 1, 0.6, 25, 3); }
       for (let i = blazes.length - 1; i >= 0; i--) {
@@ -1703,7 +1817,7 @@
       if (w.homing) steerMissile(bl, w);
       bl.x += bl.vx; bl.y += bl.vy; bl.z += bl.vz; bl.life--;
       let dead = bl.life <= 0 || bl.z <= surfH(bl.x, bl.y) || bl.x < 0 || bl.y < 0 || bl.x > WORLD || bl.y > WORLD;   // ground, hills and the map edge stop shots
-      if (!dead) for (const o of obstacles) { if (w.homing && o.kind !== 'corn') continue; if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
+      if (!dead) for (const o of obstacles) { if (Math.abs(bl.x - o.x) > 70 || Math.abs(bl.y - o.y) > 70) continue; if (w.homing && o.kind !== 'corn') continue; if (bl.z - o.gz < o.S * 0.95 && Math.hypot(bl.x - o.x, bl.y - o.y) < o.cr) { dead = true; break; } }
       if (!dead) for (const f of fighters) {
         if (!f.alive || f === bl.owner || isAlly(bl.owner, f)) continue;
         const rz = bl.z - (f.gz || 0);
@@ -1736,7 +1850,7 @@
     }
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
-      p.x += p.vx; p.y += p.vy; p.z += p.vz; p.vz -= 0.12; if (p.z < 2) { p.z = 2; p.vz = 0; }
+      p.x += p.vx; p.y += p.vy; p.z += p.vz; p.vz -= (p.grow || p.float) ? 0 : 0.12; if (p.z < 2) { p.z = 2; p.vz = 0; }
       p.vx *= 0.93; p.vy *= 0.93;
       if (--p.life <= 0) parts.splice(i, 1);
     }
@@ -1765,7 +1879,7 @@
   const stars = [];
   for (let i = 0; i < 120; i++) stars.push({ az: Math.random() * 6.283, el: 0.04 + Math.random() * 0.96, s: Math.random() });
   const clouds = [];
-  for (let i = 0; i < 8; i++) clouds.push({ az: i * 0.8 + Math.random() * 0.4, el: 0.45 + Math.random() * 0.35, w: 22 + Math.random() * 22 });
+  for (let i = 0; i < 16; i++) clouds.push({ az: i * 0.4 + Math.random() * 0.3, el: 0.4 + Math.random() * 0.45, w: 26 + Math.random() * 34 });
 
   function skyX(az) {
     let d = az - player.angle;
@@ -1854,7 +1968,15 @@
       for (const c of clouds) {
         const x = skyX(c.az + tick * 0.00006); if (x === null) continue;
         const y = hor - c.el * hor * 0.9;
-        b.beginPath(); b.ellipse(x, y, c.w * k, 5 * k, 0, 0, 7); b.ellipse(x + c.w * 0.4 * k, y - 3 * k, c.w * 0.6 * k, 5 * k, 0, 0, 7); b.fill();
+        b.beginPath(); b.ellipse(x, y, c.w * k, 5 * k, 0, 0, 7); b.ellipse(x + c.w * 0.4 * k, y - 3 * k, c.w * 0.6 * k, 5 * k, 0, 0, 7); b.ellipse(x - c.w * 0.45 * k, y - 2 * k, c.w * 0.5 * k, 4 * k, 0, 0, 7); b.fill();
+      }
+    }
+    if (!training && l01 > 0.45 && weather.shown === 'clear') {   // a flock of birds
+      b.strokeStyle = 'rgba(30,30,40,.75)'; b.lineWidth = Math.max(1, k * 0.8);
+      for (let i = 0; i < 7; i++) {
+        const x = skyX(tm * 0.05 + i * 0.12 + 1.0); if (x === null) continue;
+        const y = hor - (0.5 + 0.06 * Math.sin(tm * 0.7 + i)) * hor * 0.9 + i * 2 * k, fl = Math.sin(tm * 9 + i * 1.7) * 2.2 * k;
+        b.beginPath(); b.moveTo(x - 4 * k, y - fl); b.lineTo(x, y + 1.2 * k); b.lineTo(x + 4 * k, y - fl); b.stroke();
       }
     }
     if (night > 0.45 && fallen.length) {
@@ -1903,10 +2025,11 @@
         const h = groundH(wx, wy), ci = ((wy / CELL) | 0) * GW + ((wx / CELL) | 0), kd = TCK[ci];
         if (h < 0 && kd !== K.LAVA) {
           surf = 0;                                                      // lake: flat shiny water
-          const depth = Math.min(1, -h / 38), wv = Math.sin(wx * 0.05 + tm * 1.8) * Math.sin(wy * 0.045 + tm * 1.4), k1 = 0.55 + 0.45 * (1 - depth), rf = 0.18 + 0.4 * Math.min(1, t / 900);
+          const depth = Math.min(1, -h / 95), wv = Math.sin(wx * 0.05 + tm * 1.8) * Math.sin(wy * 0.045 + tm * 1.4), k1 = 0.55 + 0.45 * (1 - depth), rf = 0.18 + 0.4 * Math.min(1, t / 900);
           r = 47 * k1 + 12 * wv; g = 127 * k1 + 14 * wv; bl = 216 * k1 + 16 * wv;
           r = r * (1 - rf) + HZr * rf; g = g * (1 - rf) + HZg * rf; bl = bl * (1 - rf) + HZb * rf;
           if (light > 0.6 && wv > 0.88) { r += 50; g += 50; bl += 40; }
+          if (h > -6) { const fo = (h + 6) / 6 * (0.55 + 0.45 * Math.sin(wx * 0.09 + tm * 2.2) * Math.sin(wy * 0.08 - tm * 1.7)); r += (240 - r) * fo; g += (248 - g) * fo; bl += (255 - bl) * fo; }   // foam at the shore
         } else {
           surf = h;
           if (kd === K.LAVA) {
@@ -1917,6 +2040,7 @@
           } else {
             const nsc = t < 300 ? 0.8 : 0.2, nzr = NZ[(Math.imul((wx * nsc) | 0, 73856093) ^ Math.imul((wy * nsc) | 0, 19349663)) >>> 24], nzv = (t < 300 ? 1 + (nzr - 1) * 1.25 : nzr) * wetMul;
             r = TCR[ci] * nzv; g = TCG[ci] * nzv; bl = TCB[ci] * nzv;
+            if (h > 80) { const band = 0.93 + 0.07 * Math.sin(h * 0.22 + (wx + wy) * 0.01); r *= band; g *= band; bl *= band; }   // rock layers on the mountains
             if (platFlag) {
               const ti = ((wy / TS) | 0) * NT + ((wx / TS) | 0);
               if (platFlag[ti]) for (const p of platforms) {
@@ -1959,7 +2083,7 @@
       CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75 + Math.min(3, zoomCur) * 35;
     } else {
       camDist += (0 - camDist) * 0.3;
-      CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.hidden ? 12 : player.crouch ? 18 : EYE);
+      CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.swim ? 10 + Math.sin(performance.now() / 400) * 2 : player.hidden ? 12 : player.crouch ? 18 : EYE);
     }
     CAMGH = surfH(CAMX, CAMY);
   }
@@ -1971,7 +2095,7 @@
     const im = topCtx.createImageData(GW, GW), d = im.data;
     for (let i = 0; i < GW * GW; i++) {
       let r, g, b2;
-      if (TH[i] < 0 && TCK[i] !== K.LAVA) { const k = 0.6 + 0.4 * (1 + Math.max(-1, TH[i] / 38)); r = 47 * k; g = 127 * k; b2 = 216 * k; }
+      if (TH[i] < 0 && TCK[i] !== K.LAVA) { const k = 0.6 + 0.4 * (1 + Math.max(-1, TH[i] / 95)); r = 47 * k; g = 127 * k; b2 = 216 * k; }
       else if (TCK[i] === K.LAVA) { r = 232; g = 89; b2 = 12; }
       else { r = TCR[i]; g = TCG[i]; b2 = TCB[i]; }
       d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b2; d[i * 4 + 3] = 255;
@@ -2024,6 +2148,7 @@
       if (o.kind === 'tree') topTree(o, S);
       else if (o.kind === 'rock') { circ(o.x, o.y, o.cr, '#868e96'); circ(o.x - 4, o.y - 4, o.cr * 0.6, '#b0b7bd'); }
       else if (o.kind === 'corn') { circ(o.x, o.y, 58, '#d9a31c'); circ(o.x, o.y, 36, '#f2c230'); circ(o.x, o.y, 14, '#7a4b00'); }
+      else if (o.kind === 'house') { const v = o.v || 0; ctx.fillStyle = v < 0.5 ? '#9b3d2e' : '#4f5f78'; ctx.fillRect(o.x - 46, o.y - 36, 92, 72); ctx.fillStyle = v < 0.5 ? '#7a2e22' : '#3b485c'; ctx.fillRect(o.x - 46, o.y - 3, 92, 6); }
       else { ctx.fillStyle = '#cdbba8'; ctx.fillRect(o.x - 12, o.y - 12, 24, 24); }
     }
     if (S > 0.22) for (const sc of scenery) {   // bushes, flowers and stones when you are close enough
@@ -2241,6 +2366,19 @@
         }
         break;
       }
+      case 'house': {
+        const v = o.v || 0, wall = v < 0.3 ? '#d8c9a8' : v < 0.55 ? '#b9b2a6' : v < 0.8 ? '#b86a55' : '#a58660', wallD = v < 0.3 ? '#bfae88' : v < 0.55 ? '#9a9387' : v < 0.8 ? '#965444' : '#876b49';
+        const roof = v < 0.5 ? '#9b3d2e' : '#4f5f78', roofD = v < 0.5 ? '#7a2e22' : '#3b485c';
+        if (au < 0.97) { const top = 0.04 + au * 0.5; P(top, 0.5, u < 0 ? roof : roofD); if (au > 0.9) P(top, 0.55, '#3a2a22'); }
+        if (au < 0.8) {
+          P(0.5, 1, u < 0 ? wall : wallD);
+          if (au > 0.74) P(0.5, 1, '#6a5a4a');
+          if (Math.abs(u - 0.1) < 0.13) P(0.62, 1, '#5a3a1e');                       // the door
+          if (Math.abs(Math.abs(u) - 0.5) < 0.1) P(0.6, 0.78, DI.light < 0.4 ? '#ffe08a' : '#8ec5e8');   // windows (lit at night)
+        }
+        if (u > 0.4 && u < 0.55) P(0.0, 0.3, '#7a4b3a');                              // chimney
+        break;
+      }
       case 'pillar':
         if (au < 0.8) { const top = 0.05 + (((Math.floor((u + 1) * 3)) & 1) ? 0.12 : 0); P(top, 1, au > 0.6 ? '#9d8b7a' : '#cdbba8'); }
         break;
@@ -2330,12 +2468,12 @@
     }
   }
 
-  const SHADOW = { bot: 1, tree: 1, rock: 1, pillar: 1, corn: 1, bush: 1, shrub: 1, rabbit: 1, deer: 1, boar: 1, fire: 1, target: 1 };
+  const SHADOW = { bot: 1, tree: 1, rock: 1, pillar: 1, house: 1, corn: 1, bush: 1, shrub: 1, rabbit: 1, deer: 1, boar: 1, fire: 1, target: 1 };
   // sprite records are re-used every frame so the game does not create garbage (that causes stutter)
   const SPR = [], ORD = [], bySpriteDepth = (a, c) => c.fz - a.fz;
   let sprN = 0, sprCpa = 1, sprSpa = 0, sprFog = 1000;
   function addSprite(x, y, z0, S, ww, type, o, abs) {
-    const lim = (type === 'tree' || type === 'rock' || type === 'pillar') ? Math.min(sprFog, 1500) : (type === 'shrub' || type === 'fern' || type === 'flower' || type === 'reed' || type === 'stone') ? Math.min(sprFog, 800) : sprFog;
+    const lim = (type === 'tree' || type === 'rock' || type === 'pillar' || type === 'house') ? Math.min(sprFog, 1500) : (type === 'shrub' || type === 'fern' || type === 'flower' || type === 'reed' || type === 'stone') ? Math.min(sprFog, 800) : sprFog;
     const dx = x - CAMX, dy = y - CAMY;
     if (dx > lim || dx < -lim || dy > lim || dy < -lim) return null;
     const fz = dx * sprCpa + dy * sprSpa;
@@ -2373,6 +2511,10 @@
       if (r) { r.col = c.gift ? '#f783ac' : '#ffe066'; r.alpha = c.gift ? 0.4 : 0.25; }
     }
     if (mode === 'arena') { const r = addSprite(corn.x, corn.y, 0, 600, 12, 'beam', null, false); if (r) { r.col = '#ffe066'; r.alpha = 0.22; } }
+    if (volcano) {   // the glow of the crater
+      const r = addSprite(volcano.x, volcano.y, 0, 1500, 160, 'beam', null, false); if (r) { r.col = '#ff7a1a'; r.alpha = 0.12 + 0.05 * Math.sin(tm * 3); }
+      const r2 = addSprite(volcano.x, volcano.y, 0, 900, 60, 'beam', null, false); if (r2) { r2.col = '#ffb347'; r2.alpha = 0.18; }
+    }
     for (const a of apples) addSprite(a.x, a.y, 3 + Math.sin(tm * 3 + a.y) * 2, 22, 22, 'apple', a, false);
     for (const bu of bushes) addSprite(bu.x, bu.y, 0, 26, 32, 'bush', bu, false);
     for (const d of drops) addSprite(d.x, d.y, 2, 16, 18, 'meat', d, false);
@@ -2384,9 +2526,10 @@
       const w = WEAPONS[bl.key], r = addSprite(bl.x, bl.y, bl.z - w.size / 2, w.size, w.size, 'dot', null, true);
       if (r) { r.col = w.col; r.core = bl.key === 'boom' ? '#ffe066' : bl.key === 'rpg' ? '#ff6b00' : ''; }
     }
+    for (const bm of bombs) { const r = addSprite(bm.x, bm.y, bm.z - 7, 14, 14, 'dot', null, true); if (r) { r.col = '#ff7a1a'; r.core = '#ffe066'; } }
     for (const p of parts) {
-      const S = Math.max(1.5, p.size * (p.life / p.max)), r = addSprite(p.x, p.y, p.z, S, S, 'part', null, false);
-      if (r) { r.col = p.col; r.alpha = Math.min(1, p.life / 12); }
+      const S = p.grow ? p.size * (1.6 - 0.6 * p.life / p.max) : Math.max(1.5, p.size * (p.life / p.max)), r = addSprite(p.x, p.y, p.z, S, S, 'part', null, false);
+      if (r) { r.col = p.col; r.alpha = p.grow ? Math.min(0.5, p.life / 40) : Math.min(1, p.life / 12); }
     }
     if (buildMode && buildPos) {
       const it = BUILD[buildSel];
@@ -2560,7 +2703,7 @@
     const cx = vw / 2, cy = vh / 2;
     const ghost = ghostMode() && !player.alive;
     // crosshair and hit marker
-    if ((!ghost || peacekeeper) && camMode !== 2) {
+    if ((!ghost || peacekeeper) && camMode !== 2 && !director) {
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2; ctx.beginPath();
       ctx.moveTo(cx - 12, cy); ctx.lineTo(cx - 4, cy); ctx.moveTo(cx + 4, cy); ctx.lineTo(cx + 12, cy);
       ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy - 4); ctx.moveTo(cx, cy + 4); ctx.lineTo(cx, cy + 12); ctx.stroke();
@@ -2607,7 +2750,8 @@
     } else {
       drawTributeList();
     }
-    if (peacekeeper) {
+    if (director) drawBroadcast();
+    else if (peacekeeper) {
       const names = ['🎁 Gift', '💥 Blast', '⚡ Bolt', '🌦 Weather', '🌗 Time', '🔥 Fire', '🌊 Flood', '🐗 Animal', '🔴 Wall+'];
       const bw = Math.min(104, (vw - 20) / 9), x0 = vw / 2 - bw * 4.5;
       names.forEach((nm, i) => {
@@ -2632,7 +2776,7 @@
       const zr = zoneR();
       const zt = tick - COUNTDOWN + lavaBoost;
       const msg = zt < ZONE_DELAY ? 'The red wall starts closing in ' + Math.max(0, Math.ceil((ZONE_DELAY - zt) / 60)) + 's' : zr > MINR + 1 ? '🔴 The red wall is closing in!' : '🔴 Final circle!';
-      text(sandbox ? '🏗️ BUILD STUDIO' : (peacekeeper ? '🛡️ ' : '') + 'Tributes left: ' + aliveCount(), cx, 30, 22);
+      text(sandbox ? '🏗️ BUILD STUDIO' : (director ? '🍿 ' : peacekeeper ? '🛡️ ' : '') + 'Tributes left: ' + aliveCount(), cx, 30, 22);
       text(sandbox ? 'Fly around and build whatever you like! Your edits are saved for this map.' : (DI.light > 0.45 ? '☀️ Day ' : '🌙 Night ') + DI.day + '   •   ' + msg + weatherLabel(), cx, 54, 15, zt >= ZONE_DELAY ? '#ffa94d' : '#ddd');
       if (!ghost) text('Eliminations: ' + player.kills, vw - 14, vh - 20, 16, '#fff', 'right');
     }
@@ -2698,7 +2842,7 @@
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
       if (++unlockPoll % 60 === 0) checkUnlock();
-      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: type a secret code in the box below (or use the coin code on the 📰 News page)', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
+      text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: type the secret code in the box below', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
       if (codeMsgT > 0) { codeMsgT--; text(codeMsg, cx, cy + 204, 18, '#ffe066'); }
       text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins, cx, cy + 122, 15, '#ddd');
       return;
@@ -2744,6 +2888,7 @@
     const nightA = 0.5 * (1 - (DI.light - 0.12) / 0.88);
     if (nightA > 0.01) { ctx.fillStyle = 'rgba(8,12,50,' + nightA + ')'; ctx.fillRect(0, 0, vw, vh); }
     drawAtmosphere();
+    if (player.swim && player.alive) { ctx.fillStyle = 'rgba(40,120,210,.3)'; ctx.fillRect(0, vh * 0.58, vw, vh * 0.42); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(0, vh * 0.58, vw, 3); }   // swimming!
     if (player.alive && camMode === 0) drawViewmodel(sx, sy);
     drawHUD();
     if (paused) {
@@ -2798,7 +2943,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { TOP, camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { start: o => startArena(o), set map(i) { mapChoice = i; }, get dirState() { return { shot: dir.shot, target: dir.target && dir.target.name, deathT: dir.deathT }; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { volcano, bombs, TOP, camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
