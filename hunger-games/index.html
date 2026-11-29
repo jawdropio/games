@@ -455,7 +455,7 @@
     ring(14, 275, 105, 0.2); ring(10, 190, 90, 0.5); ring(6, 112, 75, 0);
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, x = corn.x + Math.cos(a) * 340, y = corn.y + Math.sin(a) * 340; scenery.push({ x, y, t: 'arch', v: 0, f: false, dry: false, S: 150, ww: 210 }); }
     for (let i = 0; i < 4; i++) for (const R of [118, 195]) { const a = i * Math.PI / 2 + (R > 150 ? 0.3 : 0.9), x = corn.x + Math.cos(a) * R, y = corn.y + Math.sin(a) * R; scenery.push({ x, y, t: 'waterfall', v: 0, f: false, dry: false, S: R > 150 ? 36 : 34, ww: 34 }); }
-    ['treasure', 'legendary', 'treasure', 'armor', 'boost', 'backpack', 'boom', 'bow'].forEach((kind, i, arr) => { const a = i / arr.length * Math.PI * 2, d = 38; crates.push({ x: corn.x + Math.cos(a) * d, y: corn.y + Math.sin(a) * d, r: 16, kind }); });   // OP loot on the very top
+    ['treasure', 'legendary', 'treasure', 'armor', 'boost', 'backpack', 'boom', 'bow'].forEach((kind, i, arr) => { const a = i / arr.length * Math.PI * 2, d = 38; crates.push({ x: corn.x + Math.cos(a) * d, y: corn.y + Math.sin(a) * d, r: 16, kind, lv: kind === 'armor' ? 4 : 0 }); });   // OP loot on the very top
   }
 
   // ---------- landmarks: castles, temples, hospitals, stadiums... and secret underground entrances ----------
@@ -927,7 +927,7 @@
   }
   function applyPerk(f, d, legend) {
     switch (d) {
-      case 1: f.armor = 50; break;
+      case 1: setArmor(f, 2); break;
       case 2: f.maxhp += 15; f.hp += 15; break;
       case 3: f.nvgT = 5400; break;
       case 4: f.swimmer = true; break;
@@ -942,7 +942,7 @@
       case 13: f.godT = 600; break;
     }
     if (legend === 1) { f.dmgMul = (f.dmgMul || 1) * 1.25; f.speedMul = (f.speedMul || 1) * 1.25; }
-    if (legend === 2) { f.maxhp += 30; f.hp += 30; f.armor = Math.max(f.armor || 0, 60); }
+    if (legend === 2) { f.maxhp += 30; f.hp += 30; if ((f.armorLv || 0) < 3) setArmor(f, 3); }
     if (legend === 3) f.swimmer = true;
   }
   function startSelect() { state = 'select'; uiT = 0; paused = false; unlockMouse(); }
@@ -1713,7 +1713,7 @@
   function hurt(f, dmg, by, cause) {
     if (!f.alive || mode === 'training') return;
     if (f.godT > 0 || (f.isPlayer && underT > 0)) return;           // legendary power or travelling underground: nothing can hurt you
-    if (f.armor > 0 && (by || cause === 'blast' || cause === 'mutt')) { const ab = Math.min(f.armor, dmg * 0.6); f.armor -= ab; dmg -= ab; }   // armor soaks up fights
+    if (f.armor > 0 && (by || cause === 'blast' || cause === 'mutt')) { const ab = Math.min(f.armor, dmg * (ARMORS[f.armorLv || 1] || ARMORS[1]).ab); f.armor -= ab; dmg -= ab; if (f.armor <= 0.5) { f.armor = 0; f.armorLv = 0; if (f.isPlayer) addFeed('💔 Your armor broke!'); } }   // armor soaks up fights
     f.hp -= dmg;
     if (by || cause === 'blast') { f.hot = 360; if (by && by.hot !== undefined) by.hot = 360; }   // (the director likes action)
     if (f.isPlayer) { dmgReason = REASON[cause] || (by && by.name ? '⚔ Hit by ' + by.name + '!' : 'Ouch!'); dmgReasonT = 90; }
@@ -2140,8 +2140,11 @@
   }
 
   // ---------- items ----------
+  const ARMORS = [null, { name: 'Leather', col: '#a0673a', cap: 40, ab: 0.45 }, { name: 'Iron', col: '#ced4da', cap: 60, ab: 0.55 }, { name: 'Gold', col: '#ffd43b', cap: 80, ab: 0.65 }, { name: 'Diamond', col: '#3bc9db', cap: 100, ab: 0.8 }];
+  function setArmor(f, lv) { f.armorLv = lv; f.armor = lv ? ARMORS[lv].cap : 0; }
+  function crateLv(c) { if (!c.lv) { const r = Math.random(); c.lv = r < 0.45 ? 1 : r < 0.75 ? 2 : r < 0.93 ? 3 : 4; } return c.lv; }
   const CRATE_COL = { supplies: ['#37b24d', '#8ce99a'], cloak: ['#4dabf7', '#a5d8ff'], armor: ['#4c6ef5', '#bac8ff'], potion: ['#e03131', '#ffa8a8'], boost: ['#fab005', '#fff3bf'], nvg: ['#2f9e44', '#b2f2bb'], backpack: ['#8d5524', '#d9a066'], treasure: ['#e8b92f', '#fff1a8'], legendary: ['#9c36b5', '#eebefa'] };
-  function giveItem(f, kind, gift) {
+  function giveItem(f, kind, gift, lv) {
     if (AMMO_PACK[kind]) {
       f.ammo[kind] += Math.round(AMMO_PACK[kind] * (gift ? 1.5 : 1) * (1 + 0.4 * ((f.pack || 1) - 1)));
       if (f.isPlayer) f.cur = kind; else if (f.cur === 'sling') f.cur = kind;
@@ -2150,12 +2153,12 @@
     switch (kind) {
       case 'supplies': f.hunger = Math.min(100, f.hunger + 35); f.thirst = Math.min(100, f.thirst + 35); f.hp = Math.min(f.maxhp, f.hp + 20); return '🎒 Supplies (food and water)';
       case 'cloak': f.cloak = 3600; f.warmth = 100; return '🧥 Warm cloak';
-      case 'armor': f.armor = Math.min(100, (f.armor || 0) + 60); return '🛡 Armor';
+      case 'armor': { lv = lv || crateLv({}); const have = f.armor > 0 ? (f.armorLv || 1) : 0; if (lv > have) { setArmor(f, lv); return '🛡 ' + ARMORS[lv].name + ' armor (new level!)'; } f.armor = ARMORS[have].cap; return '🛡 ' + ARMORS[have].name + ' armor repaired (you already have it or better)'; }
       case 'potion': f.hp = Math.min(f.maxhp, f.hp + 60); return '🧪 Healing potion';
       case 'boost': f.boostT = 1500; return '⚡ Speed boost';
       case 'nvg': f.nvgT = 5400; return '🌙 Night vision';
       case 'backpack': f.pack = Math.min(3, (f.pack || 1) + 1); return '🎒 ' + ['', 'Small', 'Medium', 'Giant'][f.pack] + ' backpack';
-      case 'treasure': f.hp = f.maxhp; f.armor = 100; f.pack = Math.min(3, (f.pack || 1) + 1); f.ammo.bow += 20; f.ammo.knives += 20; f.ammo.boom += 8; return '💎 RARE TREASURE';
+      case 'treasure': f.hp = f.maxhp; setArmor(f, 4); f.pack = Math.min(3, (f.pack || 1) + 1); f.ammo.bow += 20; f.ammo.knives += 20; f.ammo.boom += 8; return '💎 RARE TREASURE';
       case 'legendary': f.godT = 900; f.dmgBoostT = 2400; return '👑 LEGENDARY power';
     }
     return kind;
@@ -2165,7 +2168,7 @@
     for (let i = crates.length - 1; i >= 0; i--) {
       const c = crates[i];
       if (dist(f, c) >= f.r + c.r) continue;
-      const nm = giveItem(f, c.kind, c.gift);
+      const nm = giveItem(f, c.kind, c.gift, c.kind === 'armor' ? crateLv(c) : 0);
       if (f.isPlayer) addFeed((c.gift ? '🎁 Gift: ' : c.kind === 'treasure' ? '💎 ' : 'Picked up ') + nm + '!');
       if (c.gift) f.hp = Math.min(f.maxhp, f.hp + 40);
       if (f.isPlayer) sfx.pick();
@@ -2632,7 +2635,7 @@
       else if (sc.t === 'fern') circ(sc.x, sc.y, 12, '#3a8f3f');
       else if (sc.t === 'stone') circ(sc.x, sc.y, 7, '#9aa1a8');
     }
-    for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : (CRATE_COL[c.kind] ? CRATE_COL[c.kind][0] : '#f59f00'));
+    for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : c.kind === 'armor' ? ARMORS[crateLv(c)].col : (CRATE_COL[c.kind] ? CRATE_COL[c.kind][0] : '#f59f00'));
     for (const t of traps) circ(t.x, t.y, 10, '#8a8f98');
     for (const a of apples) circ(a.x, a.y, 11, '#fa5252');
     for (const bu of bushes) { circ(bu.x, bu.y, 14, '#2f9e44'); if (bu.ready) { circ(bu.x - 4, bu.y, 3, '#e03131'); circ(bu.x + 4, bu.y + 3, 3, '#e03131'); } }
@@ -2898,6 +2901,14 @@
           P(0.17 - h, 0.17 + h, fl ? '#ffffff' : '#ffd8b0');
           if (au > 0.07 && au < 0.17) P(0.14, 0.19, '#222222');
         }
+        if (o.armor > 0 && o.armorLv > 0) {   // you can SEE armor: chest plate, shoulders and a helmet in the armor color
+          const ac = fl ? '#ffffff' : ARMORS[o.armorLv].col;
+          if (au < 0.4) P(0.34, 0.58, ac);
+          if (au > 0.38 && au < 0.62) P(0.3, 0.4, ac);
+          if (o.armorLv >= 2 && au < 0.28) P(0.02, 0.12, ac);
+          if (o.armorLv >= 3 && au < 0.06) P(0.34, 0.58, '#ffffff');
+          if (o.armorLv >= 4 && au < 0.34) P(0.58, 0.62, '#ffffff');
+        }
         break;
       }
       case 'tree':
@@ -3026,8 +3037,9 @@
           if (au > 0.85) P(0.15, 1, '#a61e4d');
           P(0.15, 0.3, '#faa2c1');
         } else {
-          const cc = CRATE_COL[o.kind] || ['#f59f00', '#ffd43b'];
+          const cc = o.kind === 'armor' ? [ARMORS[crateLv(o)].col, '#ffffff'] : (CRATE_COL[o.kind] || ['#f59f00', '#ffd43b']);
           P(0.15, 1, cc[0]);
+          if (o.kind === 'armor') { if (au < 0.5) P(0.0, 0.14, cc[0]); if (au < 0.28) P(0.0, 0.1, '#ffffff'); if (au < 0.1) P(0.3, 0.9, '#2b2b3a'); if (au < 0.5 && au > 0.4) P(0.2, 0.85, '#2b2b3a'); }
           if (au > 0.85) P(0.15, 1, '#5c3b1e');
           P(0.15, 0.3, cc[1]);
           if (au < 0.4) P(0.45, 0.85, WEAPONS[o.kind] ? WEAPONS[o.kind].col : '#ffffff');
@@ -3396,7 +3408,7 @@
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by - 22, 190, 10);
       ctx.fillStyle = tired ? '#ff922b' : '#ffe066'; ctx.fillRect(bx + 2, by - 20, 186 * stamina / 100, 6);
       if (mode === 'arena') {
-        text('🎒' + (player.pack || 1) + '  🪵 ' + player.wood + (player.cloak > 0 ? '  🧥' : '') + (player.armor > 0 ? '  🛡' + Math.ceil(player.armor) : '') + (player.boostT > 0 ? '  ⚡' : '') + (player.nvgT > 0 ? '  🌙' : '') + (player.godT > 0 ? '  👑' : '') + '  ⭐' + Math.floor(sponsorPts) + ' ' + REP[repLevel()][1], bx + 100, by + 4, 14, '#fff', 'center');
+        text('🎒' + (player.pack || 1) + '  🪵 ' + player.wood + (player.cloak > 0 ? '  🧥' : '') + (player.armor > 0 ? '  🛡' + ARMORS[player.armorLv || 1].name + ' ' + Math.ceil(player.armor) : '') + (player.boostT > 0 ? '  ⚡' : '') + (player.nvgT > 0 ? '  🌙' : '') + (player.godT > 0 ? '  👑' : '') + '  ⭐' + Math.floor(sponsorPts) + ' ' + REP[repLevel()][1], bx + 100, by + 4, 14, '#fff', 'center');
       }
       // weapons bar
       const slots = ORDER.filter(k => k !== 'rpg' || rpgUnlocked), x = vw / 2 - slots.length * 38;
