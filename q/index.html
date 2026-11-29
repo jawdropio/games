@@ -2,20 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Pac-Man + Tetris</title>
 <style>
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; overscroll-behavior:none; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; position:fixed; width:100%; }
   body { display:flex; align-items:center; justify-content:center; }
   .top { position:fixed; top:8px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; z-index:2; }
   a { color:#a99ee0; text-decoration:none; font-weight:700; }
   button { font:inherit; font-weight:800; border:0; border-radius:12px; padding:6px 12px; margin-left:6px; cursor:pointer; background:#2b2060; color:#f4f1ff; }
-  canvas { margin-top:34px; height:min(calc(100vh - 44px), calc((100vw - 16px) * 580 / 456)); aspect-ratio:456/580; touch-action:none; background:#000; }
+  canvas { margin-top:34px; height:min(calc(100vh - 40px), calc(100vw * 580 / 456)); height:min(calc(100dvh - 40px), calc(100vw * 580 / 456)); aspect-ratio:456/580; touch-action:none; background:#000; }
+  @media (max-width:600px) { button { padding:5px 8px; font-size:13px; margin-left:4px; } .top { top:4px; left:8px; right:8px; } canvas { margin-top:30px; } }
 </style>
 </head>
 <body>
-<div class="top"><a href="../">← Arcade</a><div><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Menu</button><button id="fsbtn">⛶</button><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
 <script>
 // ===== PAC-MAN =====
@@ -332,6 +335,7 @@ const TSH = {
   S: [3, [[1,0],[2,0],[0,1],[1,1]]], Z: [3, [[0,0],[1,0],[1,1],[2,1]]], J: [3, [[0,0],[0,1],[1,1],[2,1]]], L: [3, [[2,0],[0,1],[1,1],[2,1]]]
 };
 const TNAMES = Object.keys(TSH);
+const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 const TCOL = {I: "#7fd8ff", O: "#ffd84d", T: "#d6222f", S: "#2ecc71", Z: "#ff7a3d", J: "#f4f1ff", L: "#ff8fb1"};
 const SNOW = Array.from({length: 70}, () => ({x: Math.random() * 456, y: Math.random() * 580, r: 1 + Math.random() * 2.5, v: 0.3 + Math.random() * 0.8, p: Math.random() * 6}));
 const isBlizzard = () => mode === "tetris" && tDiff === 2 && tLines >= 20 && tState !== "diff";
@@ -549,7 +553,7 @@ function tDraw() {
   tNext.forEach((t, i) => tMini(t, px + 60, TY + 160 + i * 58, 20));
   txt("LEVEL", px + 60, TY + 340, 14, "#a99ee0"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
   txt("LINES", px + 60, TY + 400, 14, "#a99ee0"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
-  ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
+  (TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"]).forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
   if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
   if (isBlizzard()) drawSnow();
   if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 28, "#ffd84d");
@@ -633,22 +637,35 @@ addEventListener("keyup", e => {
   if (k === "ArrowDown") tSoft = false;
 });
 addEventListener("blur", () => { firing = false; tSoft = false; tDas.dir = 0; });
-let sx = 0, sy = 0, moved = false;
-cv.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+let sx = 0, sy = 0, moved = false, startY = 0, startT = 0, lpTimer = 0, longDone = false;
+const clearLP = () => { clearTimeout(lpTimer); lpTimer = 0; };
+cv.addEventListener("pointerdown", e => {
+  sx = e.clientX; sy = e.clientY; startY = e.clientY; startT = performance.now(); moved = false; longDone = false;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  clearLP();
+  // holding a finger still = swap (hold) the piece
+  if (mode === "tetris" && tState === "play") lpTimer = setTimeout(() => { if (!moved && mode === "tetris" && !paused) { longDone = true; tHoldPiece(); } }, 450);
+});
 cv.addEventListener("pointermove", e => {
   if (!(e.buttons || e.pointerType === "touch") || paused || mode === "menu") return;
   const dx = e.clientX - sx, dy = e.clientY - sy;
   if (mode === "tetris") {
-    const r = cv.getBoundingClientRect(), step = 26 * r.width / cv.width;
-    if (Math.abs(dx) > step && Math.abs(dx) > Math.abs(dy)) { moved = true; tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
-    else if (dy > step && dy > Math.abs(dx)) { moved = true; if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
-    else if (dy < -step * 2 && -dy > Math.abs(dx)) { moved = true; tDrop(); sx = e.clientX; sy = e.clientY; }
+    const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.9;
+    if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) { moved = true; clearLP(); tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
+    else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
     return;
   }
   if (Math.hypot(dx, dy) > 22) { moved = true; steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP)); sx = e.clientX; sy = e.clientY; }
 });
 cv.addEventListener("pointerup", e => {
-  if (moved) return;
+  clearLP();
+  if (mode === "tetris" && moved && tState === "play" && !paused) {
+    // a quick flick down = drop the piece all the way
+    const dt = Math.max(1, performance.now() - startT), tot = e.clientY - startY;
+    if (tot > 40 && tot / dt > 0.6) tDrop();
+    return;
+  }
+  if (moved || longDone) return;
   if (mode === "menu") { const r = cv.getBoundingClientRect(); pick((e.clientY - r.top) * cv.height / r.height < 300 ? 0 : 1); return; }
   if (mode === "tetris") {
     if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height; startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
@@ -658,6 +675,10 @@ cv.addEventListener("pointerup", e => {
   if (state === "title" || state === "over") newGame();
   else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70);
 });
+cv.addEventListener("pointercancel", clearLP);
+$("menubtn").onclick = () => { if (mode !== "menu") toMenu(); };
+$("fsbtn").onclick = () => { try { const d = document, el = d.documentElement; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) {} };
+if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("fsbtn").style.display = "none";
 $("botbtn").onclick = () => { if (mode === "tetris") toggleBot(); };
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
