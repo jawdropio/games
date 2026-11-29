@@ -2,20 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Pac-Man + Tetris</title>
 <style>
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; overscroll-behavior:none; touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; position:fixed; width:100%; }
   body { display:flex; align-items:center; justify-content:center; }
   .top { position:fixed; top:8px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; z-index:2; }
   a { color:#a99ee0; text-decoration:none; font-weight:700; }
   button { font:inherit; font-weight:800; border:0; border-radius:12px; padding:6px 12px; margin-left:6px; cursor:pointer; background:#2b2060; color:#f4f1ff; }
-  canvas { margin-top:34px; height:min(calc(100vh - 44px), calc((100vw - 16px) * 580 / 456)); aspect-ratio:456/580; touch-action:none; background:#000; }
+  canvas { margin-top:34px; height:min(calc(100vh - 40px), calc(100vw * 580 / 456)); height:min(calc(100dvh - 40px), calc(100vw * 580 / 456)); aspect-ratio:456/580; touch-action:none; background:#000; }
+  @media (max-width:600px) { button { padding:5px 8px; font-size:13px; margin-left:4px; } .top { top:4px; left:8px; right:8px; } canvas { margin-top:30px; } }
 </style>
 </head>
 <body>
-<div class="top"><a href="../">← Arcade</a><div><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Menu</button><button id="fsbtn">⛶</button><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
 <script>
 // ===== PAC-MAN =====
@@ -56,7 +59,7 @@ function tone(f, d, type, v, slide, delay) {
 // ---------- State ----------
 const UP = {x:0,y:-1}, LEFT = {x:-1,y:0}, DOWN = {x:0,y:1}, RIGHT = {x:1,y:0}, NONE = {x:0,y:0};
 const DIRS = [UP, LEFT, DOWN, RIGHT];
-const COLORS = ["#ff3b3b", "#ffb8ff", "#3be8ff", "#ffb84d"];
+const COLORS = ["#ff3b3b", "#2ecc71", "#ffd84d", "#f4f1ff"];
 const SCATTER = [[17,0],[1,0],[17,20],[1,20]];
 const SCHEDULE = [420, 1200, 420, 1200, 300, 1200, 300, Infinity];
 let dots, pac, ghosts, score = 0, hi = 0, lives = 3, level = 1, state = "title", paused = false;
@@ -269,6 +272,10 @@ function txt(s, x, y, size, color, align) { g.font = "800 " + size + "px system-
 function pacShape(cx, cy, r, a, mouth) {
   g.fillStyle = "#ffe03a"; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a + mouth, a + Math.PI * 2 - mouth); g.closePath(); g.fill();
 }
+function pacHat(cx, cy) {
+  g.fillStyle = "#e32636"; g.beginPath(); g.moveTo(cx - 9, cy - 8); g.lineTo(cx + 8, cy - 10); g.lineTo(cx + 13, cy - 18); g.closePath(); g.fill();
+  g.fillStyle = "#fff"; g.fillRect(cx - 10, cy - 11, 19, 4); g.beginPath(); g.arc(cx + 13, cy - 18, 3.2, 0, 7); g.fill();
+}
 function drawGhost(gh) {
   const cx = gh.x * C + C / 2, cy = HUD + gh.y * C + C / 2, r = C * 0.46;
   const fr = gh.fright > 0 && gh.state === "active", flash = fr && gh.fright < 100 && Math.floor(tick / 8) % 2;
@@ -289,23 +296,24 @@ function drawGhost(gh) {
 }
 function pacDraw() {
   g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height);
-  const col = state === "win" && Math.floor(winT / 12) % 2 ? "#fff" : "#2d4bff";
+  const col = state === "win" && Math.floor(winT / 12) % 2 ? "#fff" : "#1fa84a";
   if (!mazeImg || mazeColor !== col) renderMaze(col);
-  g.drawImage(mazeImg, 0, HUD);
+  drawSnow(); g.drawImage(mazeImg, 0, HUD);
   txt("SCORE " + score, 8, 14, 16, "#fff", "left"); txt("BEST " + Math.max(hi, score), W * C - 8, 14, 16, "#ffd84d", "right"); txt("LEVEL " + level, W * C / 2, 32, 13, "#a99ee0");
   if (dots) {
     for (const [k, t] of dots) {
       const x = k % W, y = Math.floor(k / W);
-      g.fillStyle = "#ffd9a8"; g.beginPath();
+      g.fillStyle = t === 1 ? "#fff" : "#ff3b3b"; g.beginPath();
       if (t === 1) g.arc(x * C + C / 2, HUD + y * C + C / 2, 2.5, 0, 7);
       else if (Math.floor(tick / 15) % 2 === 0) g.arc(x * C + C / 2, HUD + y * C + C / 2, 7, 0, 7);
       g.fill();
+      if (t === 2 && Math.floor(tick / 15) % 2 === 0) { g.fillStyle = "#ffffffcc"; g.beginPath(); g.arc(x * C + C / 2 - 2, HUD + y * C + C / 2 - 2, 2, 0, 7); g.fill(); }
     }
   }
   if (pac && state !== "title") {
     const cx = pac.x * C + C / 2, cy = HUD + pac.y * C + C / 2, a = Math.atan2(pac.dir.y, pac.dir.x || (pac.dir.y ? 0 : -1));
     if (state === "dying") { if (deathT < 90) pacShape(cx, cy, C * 0.48, -Math.PI / 2, Math.min(Math.PI, 0.2 + deathT * 0.035)); }
-    else { const m = (pac.dir.x || pac.dir.y) ? 0.05 + 0.3 * Math.abs(Math.sin(pac.anim * 0.35)) : 0.25; pacShape(cx, cy, C * 0.48, a, m); }
+    else { const m = (pac.dir.x || pac.dir.y) ? 0.05 + 0.3 * Math.abs(Math.sin(pac.anim * 0.35)) : 0.25; pacShape(cx, cy, C * 0.48, a, m); pacHat(cx, cy); }
     if (state !== "dying" && state !== "win") ghosts.forEach(drawGhost);
     else if (state === "win") ghosts.forEach(drawGhost);
   }
@@ -315,7 +323,7 @@ function pacDraw() {
   if (state === "title" || state === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
     if (state === "title") {
-      txt("🟡 PAC-MAN", 228, 150, 44, "#ffe03a");
+      txt("🎅 PAC-MAN 🎄", 228, 150, 40, "#ffe03a");
       ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo + HEAT-SEEKING bullets!", "Eat every dot to win the level", "Press M for the game menu"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
       txt("Press Space or tap to start", 228, 450, 22, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
     } else if (state === "over") {
@@ -326,17 +334,28 @@ function pacDraw() {
 }
 
 // ===== TETRIS =====
-const TW = 10, TH = 20, TC = 26, TX = 16, TY = 50;
+const TW = 10, TH = 20; let TC = 26, TX = 16, TY = 50;
 const TSH = {
   I: [4, [[0,1],[1,1],[2,1],[3,1]]], O: [2, [[0,0],[1,0],[0,1],[1,1]]], T: [3, [[1,0],[0,1],[1,1],[2,1]]],
   S: [3, [[1,0],[2,0],[0,1],[1,1]]], Z: [3, [[0,0],[1,0],[1,1],[2,1]]], J: [3, [[0,0],[0,1],[1,1],[2,1]]], L: [3, [[2,0],[0,1],[1,1],[2,1]]]
 };
 const TNAMES = Object.keys(TSH);
-const TCOL = {I: "#4dd2ff", O: "#ffd84d", T: "#b36bff", S: "#5be07a", Z: "#ff6b6b", J: "#5c7cff", L: "#ff9f43"};
+const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+if (TOUCH) { TC = 23; TY = 104; TX = 113; }
+const TCOL = {G: "#4b5563", I: "#7fd8ff", O: "#ffd84d", T: "#d6222f", S: "#2ecc71", Z: "#ff7a3d", J: "#f4f1ff", L: "#ff8fb1"};
+const SNOW = Array.from({length: 70}, () => ({x: Math.random() * 456, y: Math.random() * 580, r: 1 + Math.random() * 2.5, v: 0.3 + Math.random() * 0.8, p: Math.random() * 6}));
+const isBlizzard = () => mode === "tetris" && tDiff === 2 && tLines >= 20 && tState !== "diff";
+function snowStep() {
+  const b = isBlizzard();
+  for (const s of SNOW) { s.y += s.v * (b ? 3.5 : 1); s.x += Math.sin(tick * 0.02 + s.p) * 0.4 + (b ? 2 : 0); if (s.y > 580) { s.y = -4; s.x = Math.random() * 456; } if (s.x > 460) s.x = -4; }
+}
+function drawSnow() { g.fillStyle = "#fff"; for (const s of SNOW) { g.globalAlpha = 0.4 + s.r / 5; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 7); g.fill(); } g.globalAlpha = 1; }
+function jingle() { [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659].forEach((f, i) => { if (f) tone(f, i % 4 === 2 ? 0.28 : 0.12, "triangle", 0.06, 0, i * 0.17); }); }
+function blizzard() { tMsg = "❄ BLIZZARD! ❄"; tMsgT = 180; tone(200, 0.8, "sawtooth", 0.08, 200); }
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
-let tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
-try { tHi = +localStorage.getItem("tt_hi") || 0; } catch (e) {}
+let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
+let tDiff = 1, tDiffSel = 1;
 const rnd = n => Math.floor(Math.random() * n);
 function tBagNext() {
   if (!tBag.length) { tBag = TNAMES.slice(); for (let i = tBag.length - 1; i > 0; i--) { const j = rnd(i + 1); [tBag[i], tBag[j]] = [tBag[j], tBag[i]]; } }
@@ -347,19 +366,36 @@ function tFits(cells, x, y) {
   return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !tg[Y][X]); });
 }
 function tNew() {
+  try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
-  tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
-  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
-  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn();
+  tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
+  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); jingle();
 }
+// Hard mode: every new level adds a random "coal" row at the bottom (3 rows on every 15th level)
+function tLevelUp(old) {
+  if (tDiff !== 2 || tLevel <= old) return;
+  let n = 0; for (let l = old + 1; l <= tLevel; l++) n += l % 15 === 0 ? 3 : 1;
+  tGarbage += Math.min(6, n);
+}
+function tAddGarbage(n) {
+  for (let y = 0; y < n; y++) if (tg[y].some(Boolean)) { tOver(); return false; }
+  tg.splice(0, n);
+  for (let i = 0; i < n; i++) { const row = Array(TW).fill("G"); row[rnd(TW)] = null; tg.push(row); }
+  tMsg = n > 1 ? "🎁 +" + n + " ROWS!" : "🎁 +1 ROW!"; tMsgT = 100; tone(150, 0.3, "sawtooth", 0.07, -80);
+  return true;
+}
+// Hard mode shows only 1 next piece, +1 more every 3 levels (up to 5)
+function nextCount() { return tDiff === 2 ? Math.min(5, 1 + Math.floor((tLevel - 1) / 3)) : 3; }
 function tSpawn(type) {
+  if (!type && tGarbage > 0) { const n = tGarbage; tGarbage = 0; if (!tAddGarbage(n)) return; }
   tp = tMake(type || tNext.shift()); if (!type) tNext.push(tBagNext());
   tGrav = 0; tLock = 0; tResets = 0;
   if (!tFits(tp.cells, tp.x, tp.y)) tOver();
 }
 function tOver() {
   tState = "over"; tone(300, 0.8, "sawtooth", 0.08, -250);
-  if (tScore > tHi) { tHi = tScore; try { localStorage.setItem("tt_hi", tHi); } catch (e) {} }
+  if (tScore > tHi) { tHi = tScore; try { localStorage.setItem("tt_hi_" + tDiff, tHi); } catch (e) {} }
 }
 function tGrounded() { return !tFits(tp.cells, tp.x, tp.y + 1); }
 function tTouch() { if (tGrounded() && tResets < 15) { tLock = 0; tResets++; } }
@@ -394,9 +430,9 @@ function tLockPiece() {
   const full = []; for (let y = 0; y < TH; y++) if (tg[y].every(Boolean)) full.push(y);
   if (full.length) {
     tClear = full; tClearT = 16; tState = "clear";
-    tScore += [0, 100, 300, 500, 800][full.length] * tLevel;
+    tScore += [0, 100, 300, 500, 800][full.length] * tLevel * (tDiff === 2 ? 2 : 1);
     [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
-    if (full.length === 4) { tMsg = "TETRIS!"; tMsgT = 90; }
+    tMsg = ["", "Jingle!", "Jingle bells!", "Merry!!", "HO HO HO! 🎅"][full.length]; tMsgT = 70;
   } else { tCanHold = true; tSpawn(); }
 }
 // ---------- Tetris bot (looks 2 pieces ahead, super fast) ----------
@@ -454,37 +490,48 @@ function botStep() {
 }
 function addLines() {
   if (tState === "over") return;
-  tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90;
+  const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tLevelUp(oldL); tMsg = "+100 LINES!"; tMsgT = 90; if (tDiff === 2 && was < 20) blizzard();
   [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
 }
 function skipLevels() {
   if (tState === "over") return;
-  tSkip += 10; tLevel += 10; tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600);
+  const oldL = tLevel; tSkip += 10; tLevel += 10; tLevelUp(oldL); tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600);
 }
+// 3 difficulties: Easy is slow, Medium is normal, Hard starts faster and keeps speeding up after level 15
+function tGravity() {
+  const L = tLevel - 1;
+  if (tDiff === 0) return {t: Math.ceil(GRAV[Math.min(L, 9)] * 2), rows: 1};
+  if (tDiff === 1) return {t: GRAV[Math.min(L, GRAV.length - 1)], rows: 1};
+  if (tLines >= 20) return {t: 1, rows: 1 + Math.floor((tLines - 20) / 4)};
+  return {t: Math.max(1, Math.ceil(GRAV[Math.min(L, GRAV.length - 1)] * 0.5)), rows: 1};
+}
+function startDiff(i) { tDiff = i; tNew(); }
 function tUpdate() {
   tick++;
   if (tBot && !paused) for (let i = 0; i < 8 && tState === "play"; i++) botStep();
   if (tMsgT > 0) tMsgT--;
-  if (tState === "over") return;
+  if (tState === "over" || tState === "diff") return;
   if (tState === "clear") {
     if (--tClearT <= 0) {
       tg = tg.filter((_, y) => !tClear.includes(y)); while (tg.length < TH) tg.unshift(Array(TW).fill(null));
-      tLines += tClear.length; tClear = []; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tState = "play"; tCanHold = true; tSpawn();
+      const was = tLines; tLines += tClear.length; tClear = []; if (tDiff === 2 && was < 20 && tLines >= 20) blizzard(); const oldL = tLevel; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tLevelUp(oldL); tState = "play"; tCanHold = true; tSpawn();
     }
     return;
   }
   if (tDas.dir) { tDas.t++; if (tDas.t >= 10 && (tDas.t - 10) % 2 === 0) tMove(tDas.dir); }
-  if (++tGrav >= (tSoft ? 2 : GRAV[Math.min(tLevel - 1, GRAV.length - 1)])) {
+  const gv = tGravity();
+  if (++tGrav >= (tSoft ? Math.min(2, gv.t) : gv.t)) {
     tGrav = 0;
-    if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
+    for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= 30) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) { if (++tLock >= (tDiff === 2 && tLines >= 20 ? 12 : 30)) tLockPiece(); } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
   g.fillStyle = "#ffffff55"; g.fillRect(x + 1, y + 1, size - 2, 4); g.fillRect(x + 1, y + 1, 4, size - 2);
-  g.fillStyle = "#00000055"; g.fillRect(x + 1, y + size - 5, size - 2, 4); g.globalAlpha = 1;
+  g.fillStyle = "#00000055"; g.fillRect(x + 1, y + size - 5, size - 2, 4);
+  g.fillStyle = "#ffffff77"; g.fillRect(x + size / 2 - 2, y + 1, 4, size - 2); g.fillRect(x + 1, y + size / 2 - 2, size - 2, 4); g.globalAlpha = 1;
 }
 function tMini(t, cx, cy, s) {
   if (!t) return; const [n, cells] = TSH[t];
@@ -492,13 +539,45 @@ function tMini(t, cx, cy, s) {
   const ox = cx - (maxX - minX + 1) * s / 2, oy = cy - (maxY - minY + 1) * s / 2;
   for (const [x, y] of cells) tBlock(ox + (x - minX) * s, oy + (y - minY) * s, TCOL[t], s);
 }
+function xmasBg() {
+  const gr = g.createLinearGradient(0, 0, 0, cv.height); gr.addColorStop(0, "#0a1f2c"); gr.addColorStop(1, "#16331f");
+  g.fillStyle = gr; g.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < 30; i++) { g.globalAlpha = 0.35 + 0.35 * Math.sin(tick * 0.05 + i); g.fillStyle = "#ffe9a8"; g.fillRect((i * 97) % 456, (i * 53) % 330, 2, 2); }
+  g.globalAlpha = 1; drawSnow();
+}
+function xmasLights(y) {
+  g.strokeStyle = "#3a5a4a"; g.lineWidth = 2; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= 456; x += 38) g.quadraticCurveTo(x + 19, y + 14, x + 38, y); g.stroke();
+  for (let i = 0; i < 12; i++) { g.fillStyle = ["#ff4b4b", "#5be07a", "#ffd84d", "#4dd2ff"][(i + Math.floor(tick / 20)) % 4]; g.beginPath(); g.arc(i * 38 + 19, y + 10, 5, 0, 7); g.fill(); }
+}
+function box(x, y, w, h) { g.fillStyle = "#10303f"; g.fillRect(x, y, w, h); g.strokeStyle = "#d4af37"; g.lineWidth = 2; g.strokeRect(x, y, w, h); }
+function drawTree(cx, by) {
+  g.fillStyle = "#6b3f1d"; g.fillRect(cx - 5, by - 12, 10, 12);
+  [[by - 12, 38, 40], [by - 40, 32, 36], [by - 66, 24, 32]].forEach(([y, w, hh]) => { g.fillStyle = "#1f8a46"; g.beginPath(); g.moveTo(cx - w, y); g.lineTo(cx + w, y); g.lineTo(cx, y - hh); g.closePath(); g.fill(); });
+  g.fillStyle = "#ffd84d"; g.beginPath(); g.arc(cx, by - 101, 6, 0, 7); g.fill();
+  [[-20, -22], [18, -24], [-10, -50], [12, -52], [-4, -76], [7, -84]].forEach(([dx, dy], i) => { g.fillStyle = ["#ff4b4b", "#ffd84d", "#4dd2ff", "#fff"][(i + Math.floor(tick / 25)) % 4]; g.beginPath(); g.arc(cx + dx, by + dy, 3.5, 0, 7); g.fill(); });
+}
+function drawDiff() {
+  xmasBg();
+  xmasLights(20); txt("🎅 PICK A LEVEL 🎅", 228, 70, 34, "#ffe03a");
+  const D = [["1  EASY", "#5be07a", "Nice and slow. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Normal speed. Gets fast!"], ["3  HARD 🔥", "#ff5b5b", "BLIZZARD after 20 lines + naughty rows"], ];
+  D.forEach((d, i) => {
+    const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
+    g.strokeStyle = tDiffSel === i ? d[1] : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, y, 360, 105);
+    txt(d[0], 228, y + 35, 28, d[1]); txt(d[2], 228, y + 70, 14, "#fff");
+    if (i === 2) txt("1 next piece (+1 per 3 levels) • 2x points", 228, y + 90, 12, "#ffb0b0");
+  });
+  txt("Press 1, 2 or 3, or tap one", 228, 500, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
+}
 function tDraw() {
-  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
-  g.fillStyle = "#15103a"; g.fillRect(TX, TY, TW * TC, TH * TC);
+  if (tState === "diff") { drawDiff(); return; }
+  xmasBg();
+  g.fillStyle = "#10303f"; g.fillRect(TX, TY, TW * TC, TH * TC);
   g.strokeStyle = "#ffffff10"; g.lineWidth = 1;
   for (let i = 0; i <= TW; i++) { g.beginPath(); g.moveTo(TX + i * TC, TY); g.lineTo(TX + i * TC, TY + TH * TC); g.stroke(); }
   for (let i = 0; i <= TH; i++) { g.beginPath(); g.moveTo(TX, TY + i * TC); g.lineTo(TX + TW * TC, TY + i * TC); g.stroke(); }
-  g.strokeStyle = "#a99ee0"; g.lineWidth = 3; g.strokeRect(TX - 1.5, TY - 1.5, TW * TC + 3, TH * TC + 3);
+  g.strokeStyle = "#fff"; g.lineWidth = 5; g.strokeRect(TX - 2.5, TY - 2.5, TW * TC + 5, TH * TC + 5);
+  g.strokeStyle = "#d6222f"; g.setLineDash([9, 9]); g.strokeRect(TX - 2.5, TY - 2.5, TW * TC + 5, TH * TC + 5); g.setLineDash([]);
+  for (let i = 0; i < 20; i++) { g.fillStyle = ["#ff4b4b", "#5be07a", "#ffd84d", "#4dd2ff"][(i + Math.floor(tick / 20)) % 4]; g.beginPath(); g.arc(TX + 7 + i * 13.4, TY - 7, 3, 0, 7); g.fill(); }
   for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (tg[y][x]) tBlock(TX + x * TC, TY + y * TC, tClear.includes(y) && Math.floor(tClearT / 3) % 2 ? "#fff" : TCOL[tg[y][x]], TC);
   if (tState !== "clear" && tState !== "over") {
     let gy = tp.y; while (tFits(tp.cells, tp.x, gy + 1)) gy++;
@@ -506,29 +585,45 @@ function tDraw() {
     for (const [cx, cy] of tp.cells) if (tp.y + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (tp.y + cy) * TC, TCOL[tp.t], TC);
   }
   txt("SCORE", 8, 16, 13, "#a99ee0", "left"); txt(String(tScore), 8, 34, 18, "#fff", "left");
-  txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right");
-  const px = TX + TW * TC + 18;
-  txt("HOLD", px + 60, TY + 8, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
-  txt("NEXT", px + 60, TY + 112, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 124, 120, 190);
-  tNext.forEach((t, i) => tMini(t, px + 60, TY + 160 + i * 58, 20));
-  txt("LEVEL", px + 60, TY + 340, 14, "#a99ee0"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
-  txt("LINES", px + 60, TY + 400, 14, "#a99ee0"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
-  ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
+  txt("🎅🎄🎁", 228, 24, 22, "#fff");
+  txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD 🔥"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
+  const nn = nextCount();
+  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"];
+  if (TOUCH) {
+    // phone: HOLD and NEXT pieces go across the top
+    box(8, 44, 70, 52); txt("🎁 HOLD", 43, 53, 10, "#ffd84d"); tMini(tHold, 43, 79, 13);
+    txt("⭐ NEXT", 90 + nn * 33, 53, 10, "#ffd84d");
+    for (let i = 0; i < nn; i++) { box(90 + i * 66, 44, 62, 52); tMini(tNext[i], 121 + i * 66, 79, 13); }
+    txt("LEVEL", 56, TY + 30, 12, "#ffd84d"); txt(String(tLevel), 56, TY + 52, 22, "#fff");
+    txt("LINES", 56, TY + 90, 12, "#ffd84d"); txt(String(tLines), 56, TY + 112, 22, "#fff");
+    hints.forEach((s, i) => txt(s, 402, TY + 30 + i * 18, 10, "#9fd8c4"));
+    drawTree(56, TY + TH * TC - 6); drawTree(402, TY + TH * TC - 6);
+  } else {
+    const px = TX + TW * TC + 18;
+    txt("🎁 HOLD", px + 60, TY + 8, 14, "#ffd84d"); box(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
+    txt("⭐ NEXT", px + 60, TY + 112, 14, "#ffd84d"); box(px, TY + 124, 120, 190);
+    const sz = nn > 3 ? 14 : 20, gap = 190 / nn;
+    for (let i = 0; i < nn; i++) tMini(tNext[i], px + 60, TY + 124 + gap * (i + 0.5), sz);
+    txt("LEVEL", px + 60, TY + 340, 14, "#ffd84d"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
+    txt("LINES", px + 60, TY + 400, 14, "#ffd84d"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
+    hints.forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#9fd8c4"));
+  }
   if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
-  if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 34, "#ffd84d");
+  if (isBlizzard()) drawSnow();
+  if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 28, "#ffd84d");
   if (tState === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
-    if (tState === "over") { txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = menu", 228, 355, 17, "#ffe03a"); }
+    if (tState === "over") { txt("GAME OVER 🎅", 228, 250, 40, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = menu", 228, 355, 17, "#ffe03a"); }
     else { txt("⏸ PAUSED", 228, 290, 44, "#fff"); txt("Press P or Esc to keep going", 228, 335, 18, "#ffe03a"); }
   }
 }
 
 // ===== MENU =====
 let mode = "menu", menuSel = 0;
-const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Heat-seeking minigun!"}, {y: 320, emoji: "🧱", name: "TETRIS", sub: "Stack, clear, repeat"}];
+const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Santa hat + heat-seeking gun!"}, {y: 320, emoji: "🎄", name: "TETRIS", sub: "Christmas edition! 🎅"}];
 function drawMenu() {
-  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
-  txt("PICK A GAME", 228, 80, 40, "#ffe03a");
+  xmasBg();
+  xmasLights(22); txt("🎄 PICK A GAME 🎄", 228, 85, 36, "#ffe03a");
   CARDS.forEach((c, i) => {
     g.fillStyle = menuSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, c.y, 360, 150);
     g.strokeStyle = menuSel === i ? "#ffe03a" : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, c.y, 360, 150);
@@ -538,7 +633,7 @@ function drawMenu() {
 }
 function pick(i) {
   menuSel = i; paused = false; $("pbtn").textContent = "⏸ Pause";
-  if (i === 0) { mode = "pac"; state = "title"; buildDots(); resetActors(); } else { mode = "tetris"; tNew(); }
+  if (i === 0) { mode = "pac"; state = "title"; buildDots(); resetActors(); } else { mode = "tetris"; tState = "diff"; tDiffSel = 1; }
 }
 function toMenu() { mode = "menu"; paused = false; firing = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
 
@@ -549,7 +644,7 @@ function steer(d) {
   pac.want = d;
   if (state === "play" && pac.dir.x === -d.x && pac.dir.y === -d.y) pac.dir = d;
 }
-const idle = () => mode === "menu" || (mode === "pac" ? state === "title" || state === "over" : tState === "over");
+const idle = () => mode === "menu" || (mode === "pac" ? state === "title" || state === "over" : tState === "over" || tState === "diff");
 function setPause(p) { if (idle()) return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
 addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -564,6 +659,13 @@ addEventListener("keydown", e => {
   if (mode === "tetris") {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
     if (e.repeat) return;
+    if (tState === "diff") {
+      if (k === "1" || k === "2" || k === "3") startDiff(+k - 1);
+      else if (k === "ArrowUp" || k === "ArrowLeft") tDiffSel = Math.max(0, tDiffSel - 1);
+      else if (k === "ArrowDown" || k === "ArrowRight") tDiffSel = Math.min(2, tDiffSel + 1);
+      else if (k === " " || k === "Enter") startDiff(tDiffSel);
+      return;
+    }
     if (k === "b") { toggleBot(); return; }
     if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
     if (paused) return;
@@ -589,27 +691,48 @@ addEventListener("keyup", e => {
   if (k === "ArrowDown") tSoft = false;
 });
 addEventListener("blur", () => { firing = false; tSoft = false; tDas.dir = 0; });
-let sx = 0, sy = 0, moved = false;
-cv.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+let sx = 0, sy = 0, moved = false, startY = 0, startT = 0, lpTimer = 0, longDone = false;
+const clearLP = () => { clearTimeout(lpTimer); lpTimer = 0; };
+cv.addEventListener("pointerdown", e => {
+  sx = e.clientX; sy = e.clientY; startY = e.clientY; startT = performance.now(); moved = false; longDone = false;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  clearLP();
+  // holding a finger still = swap (hold) the piece
+  if (mode === "tetris" && tState === "play") lpTimer = setTimeout(() => { if (!moved && mode === "tetris" && !paused) { longDone = true; tHoldPiece(); } }, 450);
+});
 cv.addEventListener("pointermove", e => {
   if (!(e.buttons || e.pointerType === "touch") || paused || mode === "menu") return;
   const dx = e.clientX - sx, dy = e.clientY - sy;
   if (mode === "tetris") {
-    const r = cv.getBoundingClientRect(), step = 26 * r.width / cv.width;
-    if (Math.abs(dx) > step && Math.abs(dx) > Math.abs(dy)) { moved = true; tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
-    else if (dy > step && dy > Math.abs(dx)) { moved = true; if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
-    else if (dy < -step * 2 && -dy > Math.abs(dx)) { moved = true; tDrop(); sx = e.clientX; sy = e.clientY; }
+    const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.9;
+    if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) { moved = true; clearLP(); tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
+    else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
     return;
   }
   if (Math.hypot(dx, dy) > 22) { moved = true; steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP)); sx = e.clientX; sy = e.clientY; }
 });
 cv.addEventListener("pointerup", e => {
-  if (moved) return;
+  clearLP();
+  if (mode === "tetris" && moved && tState === "play" && !paused) {
+    // a quick flick down = drop the piece all the way
+    const dt = Math.max(1, performance.now() - startT), tot = e.clientY - startY;
+    if (tot > 40 && tot / dt > 0.6) tDrop();
+    return;
+  }
+  if (moved || longDone) return;
   if (mode === "menu") { const r = cv.getBoundingClientRect(); pick((e.clientY - r.top) * cv.height / r.height < 300 ? 0 : 1); return; }
-  if (mode === "tetris") { if (tState === "over") tNew(); else tRotate(1); return; }
+  if (mode === "tetris") {
+    if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height; startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+    else if (tState === "over") tNew(); else tRotate(1);
+    return;
+  }
   if (state === "title" || state === "over") newGame();
   else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70);
 });
+cv.addEventListener("pointercancel", clearLP);
+$("menubtn").onclick = () => { if (mode !== "menu") toMenu(); };
+$("fsbtn").onclick = () => { try { const d = document, el = d.documentElement; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) {} };
+if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("fsbtn").style.display = "none";
 $("botbtn").onclick = () => { if (mode === "tetris") toggleBot(); };
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
@@ -621,6 +744,7 @@ const STEP = 1000 / 60; let last = performance.now(), acc = 0;
 function frame(now) {
   acc += Math.min(now - last, 250); last = now;
   while (acc >= STEP) {
+    snowStep();
     if (mode === "tetris") { if (!paused) tUpdate(); else tick++; }
     else if (mode === "pac" && !paused && state !== "title" && state !== "over") update(); else tick++;
     acc -= STEP;
