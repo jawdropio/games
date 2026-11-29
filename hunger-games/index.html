@@ -46,7 +46,7 @@
   const ZOOM_FOV = [1.2, 1.5, 1.8, 2.05], ZOOM_DIST = [1, 1.8, 2.8, 4];
   const zlerp = (arr, f) => { f = Math.max(0, Math.min(arr.length - 1, f)); const i = Math.min(arr.length - 2, Math.floor(f)); return arr[i] + (arr[i + 1] - arr[i]) * (f - i); };
   const stepT = [];
-  { let tt = 6; while (tt < 3000) { stepT.push(tt); tt += 1.6 + tt * 0.018; } }
+  { let tt = 6; while (tt < 4800) { stepT.push(tt); tt += 1.6 + tt * 0.018; } }
   const NSTEPS = stepT.length;
 
   function resize() {
@@ -72,7 +72,7 @@
   const TR = 560, TC = 1100;                            // training arena radius and center
   const COUNTDOWN = 5 * 60;                             // wait on your platform before the gong
   const DAY = 180 * 60;                                 // one full day + night
-  const R0 = 3100, MINR = 250, ZONE_DELAY = 300 * 60, ZONE_TIME = 900 * 60;
+  const R0 = 3100, MINR = 250, ZONE_DELAY = 360 * 60, ZONE_TIME = 1200 * 60;
   const NAMES = ['Zippy', 'Bonk', 'Waffle', 'Turbo', 'Pickle', 'Blaze', 'Nugget', 'Noodle'];
   const COLORS = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#da77f2', '#f783ac', '#63e6be'];
   const K = { GRASS: 0, FOREST: 1, SNOW: 2, SAND: 3, WATER: 4, LAVA: 5, ROCKY: 6, MOUNT: 7, TALL: 8, RUINS: 9, MINE: 10, BRIDGE: 11, FIELD: 12 };
@@ -86,8 +86,8 @@
   };
   const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg'];
   const AMMO_PACK = { bow: 10, knives: 12, boom: 4 };
-  const REASON = { lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing! Make a campfire (E then F) or find a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
-  const CAUSE = { lava: 'fell into the lava! 🔥', hunger: 'starved 🍖', thirst: 'ran out of water 💧', cold: 'froze ❄️', boar: 'was charged by a boar 🐗', blast: 'was caught in a volcano blast 🌋', fire: 'was caught in a wildfire 🔥', wall: 'was caught by the red wall 🔴' };
+  const REASON = { mutt: '🐺 Mutts are attacking! Fight back or hide!', trap: '🪤 You stepped on a trap!', lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing! Make a campfire (E then F) or find a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
+  const CAUSE = { mutt: 'was hunted by a mutt 🐺', trap: 'stepped on a trap 🪤', lava: 'fell into the lava! 🔥', hunger: 'starved 🍖', thirst: 'ran out of water 💧', cold: 'froze ❄️', boar: 'was charged by a boar 🐗', blast: 'was caught in a volcano blast 🌋', fire: 'was caught in a wildfire 🔥', wall: 'was caught by the red wall 🔴' };
 
   // ---------- state ----------
   let state = 'title';      // title | called | play | rating | over
@@ -103,7 +103,7 @@
   let hitMarker = 0, dmgFlash = 0, shake = 0, banner = null, bobT = 0, stamina = 100, tired = false, nextGift = 0;
   let wasNight = false, warned = {}, lastCount = -1, pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], gEye = 80, sprintNow = false, woodMsg = 0;
   let dmgReason = '', dmgReasonT = 0, vigGrad = null, vigW = 0, vigH = 0;
-  let volcano = null, bombs = [], nextEruption = 0, director = false;
+  let volcano = null, bombs = [], nextEruption = 0, director = false, corpses = [], killBanner = null, slowT = 0, sponsorPts = 0, underT = 0, traps = [], lmList = [], underFrom = null, museumNext = 0, revealT = 0, celebrate = 0, winnerD = 0, trainLbList = [];
   const TOP = { S: 1, px: 0, py: 0 };
   let mousePx = 0, mousePy = 0, suppressPause = false;
   let buildMode = false, buildSel = 0, buildPos = null, sandbox = false, lastOpts = null, resetArm = 0, edits = { add: [], del: [], next: 1 };
@@ -361,6 +361,12 @@
       }
   }
   // the volcano: smoke, glowing sparks and now and then an eruption with flying lava bombs
+  function updateTraps() {
+    for (const t of traps) {
+      if (t.cd > 0) { t.cd--; continue; }
+      for (const f of fighters) if (f.alive && Math.hypot(f.x - t.x, f.y - t.y) < 26) { hurt(f, 25, null, 'trap'); t.cd = 900; spark(t.x, t.y, '#c92a2a', 8, 2, 25, 6); sfx.hit(); break; }
+    }
+  }
   function updateVolcano() {
     if (!volcano) return;
     if (tick % 5 === 0 && parts.length < 380) {
@@ -393,6 +399,184 @@
     if (kd === K.FOREST || kd === K.GRASS) parts.push({ x, y, z: rand(15, 70), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-0.1, 0.2), life: 160, max: 160, col: '#e9f55a', size: 4, float: true });
   }
 
+  // ---------- The Cornucopia: a golden Capitol palace on terraces ----------
+  const TERR_R = [75, 150, 230], TERR_H = [34, 34, 32];
+  function terraceH(d) { let h = 0; for (let i = 0; i < 3; i++) { const t = Math.max(0, Math.min(1, (d - TERR_R[i]) / 55)); h += TERR_H[i] * (1 - t * t * (3 - 2 * t)); } return h; }
+  function shapeCornucopia() {
+    if (!TH) return;
+    const base = groundH(corn.x, corn.y), R = 420;
+    for (let cy = Math.max(0, Math.floor((corn.y - R) / CELL)); cy <= Math.min(GW - 1, Math.floor((corn.y + R) / CELL)); cy++)
+      for (let cx = Math.max(0, Math.floor((corn.x - R) / CELL)); cx <= Math.min(GW - 1, Math.floor((corn.x + R) / CELL)); cx++) {
+        const x = (cx + 0.5) * CELL, y = (cy + 0.5) * CELL, d = Math.hypot(x - corn.x, y - corn.y), ci = cy * GW + cx;
+        if (d >= R || TCK[ci] === K.MOUNT || TCK[ci] === K.TALL || TCK[ci] === K.WATER) continue;
+        const w = d < 330 ? 1 : 1 - (d - 330) / (R - 330);
+        TH[ci] += (base + terraceH(d) - TH[ci]) * w;
+        if (d < 330) {   // golden paving: rings of gold and white stone, with glowing lines between the levels
+          const gold = (Math.floor(d / 22) + Math.floor(Math.atan2(y - corn.y, x - corn.x) * 6 / Math.PI + 12)) % 2 === 0, line = (d % 75) < 6;
+          const c = line ? [250, 235, 150] : gold ? [226, 178, 52] : [243, 227, 161];
+          TCR[ci] = c[0]; TCG[ci] = c[1]; TCB[ci] = c[2];
+        }
+      }
+    topDirty = true;
+  }
+  function clearArea(x, y, r) {
+    for (let i = obstacles.length - 1; i >= 0; i--) { const o = obstacles[i]; if (o.kind !== 'corn' && o.kind !== 'cpillar' && Math.hypot(o.x - x, o.y - y) < r + (o.cr || 0)) obstacles.splice(i, 1); }
+    for (const list of [scenery, bushes, apples]) for (let i = list.length - 1; i >= 0; i--) if (Math.hypot(list[i].x - x, list[i].y - y) < r) list.splice(i, 1);
+  }
+  function buildCornucopia() {
+    clearArea(corn.x, corn.y, 345);
+    const ring = (n, R, S, off) => {
+      for (let i = 0; i < n; i++) {
+        const a = i / n * Math.PI * 2 + off, x = corn.x + Math.cos(a) * R, y = corn.y + Math.sin(a) * R;
+        if (platforms.some(p => Math.hypot(p.x - x, p.y - y) < 50)) continue;
+        obstacles.push({ x, y, r: 12, cr: 12, kind: 'cpillar', S, ww: 30, gz: surfH(x, y), v: Math.random() });
+        scenery.push({ x, y, t: 'orb', z: S + 8, v: Math.random(), S: 16, ww: 16 });   // a glowing light on top
+      }
+    };
+    ring(14, 275, 105, 0.2); ring(10, 190, 90, 0.5); ring(6, 112, 75, 0);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.785, x = corn.x + Math.cos(a) * 340, y = corn.y + Math.sin(a) * 340; scenery.push({ x, y, t: 'arch', v: 0, f: false, dry: false, S: 150, ww: 210 }); }
+    for (let i = 0; i < 4; i++) for (const R of [118, 195]) { const a = i * Math.PI / 2 + (R > 150 ? 0.3 : 0.9), x = corn.x + Math.cos(a) * R, y = corn.y + Math.sin(a) * R; scenery.push({ x, y, t: 'waterfall', v: 0, f: false, dry: false, S: R > 150 ? 36 : 34, ww: 34 }); }
+    crates.push({ x: corn.x + 30, y: corn.y + 25, r: 16, kind: weaponKind() }, { x: corn.x - 30, y: corn.y - 25, r: 16, kind: weaponKind() });   // the best loot is at the top
+  }
+
+  // ---------- landmarks: castles, temples, hospitals, stadiums... and secret underground entrances ----------
+  const LM = {
+    castle: { S: 190, ww: 300, cr: 110, name: 'Abandoned Castle' }, temple: { S: 150, ww: 250, cr: 95, name: 'Jungle Temple' },
+    treehouse: { S: 340, ww: 300, cr: 55, name: 'Giant Treehouse Village' }, lighthouse: { S: 300, ww: 70, cr: 28, name: 'Lighthouse' },
+    shipwreck: { S: 80, ww: 230, cr: 70, name: 'Shipwreck' }, fall: { S: 280, ww: 120, cr: 30, name: 'Giant Waterfall' },
+    hospital: { S: 110, ww: 200, cr: 85, name: 'Hospital' }, museum: { S: 130, ww: 220, cr: 90, name: 'Museum of Champions' },
+    tribute: { S: 120, ww: 200, cr: 85, name: 'Tribute Museum' }, stadium: { S: 90, ww: 280, cr: 120, name: 'Training Stadium' },
+    warehouse: { S: 100, ww: 240, cr: 95, name: 'Supply Warehouse' }, tower: { S: 360, ww: 70, cr: 28, name: 'Control Tower' },
+    viewing: { S: 100, ww: 290, cr: 120, name: 'Viewing Stadium' }, hq: { S: 100, ww: 160, cr: 65, name: 'District Headquarters' },
+    cave: { S: 70, ww: 120, cr: 34, name: 'Hidden Cave', ent: 1, loot: ['supplies', 'potion'] },
+    bunker: { S: 60, ww: 110, cr: 34, name: 'Supply Bunker', ent: 1, loot: ['armor', 'boom', 'bow'] },
+    lab: { S: 90, ww: 130, cr: 40, name: 'Underground Laboratory', ent: 1, loot: ['potion', 'boost', 'nvg'] },
+    base: { S: 70, ww: 120, cr: 36, name: 'Secret Base', ent: 1, loot: ['knives', 'backpack', 'armor'] },
+    ucity: { S: 130, ww: 190, cr: 50, name: 'Underground City', ent: 1, loot: ['treasure', 'legendary'] }
+  };
+  const LM_LOOT = { hospital: ['potion', 'potion', 'supplies'], warehouse: ['backpack', 'armor', 'supplies', 'bow', 'knives'], castle: ['armor', 'boom', 'treasure'], temple: ['treasure', 'potion'], stadium: ['boost', 'potion'], treehouse: ['supplies', 'cloak'], tower: ['nvg'], shipwreck: ['treasure'], lighthouse: ['supplies'], viewing: ['supplies'], hq: ['supplies'] };
+  const LM_ICON = { castle: '🏰', temple: '🛕', treehouse: '🌳', lighthouse: '🗼', shipwreck: '🚢', fall: '💧', hospital: '🏥', museum: '🏛️', tribute: '🏺', stadium: '🏟️', warehouse: '🏭', tower: '📡', viewing: '🏟️', hq: '🏢', cave: '🕳️', bunker: '🛡', lab: '🧪', base: '🪖', ucity: '🌆' };
+  function loadHof() { try { return JSON.parse(localStorage.getItem('hunger-games-hof') || '[]'); } catch (e) { return []; } }
+
+  function placeLandmarks() {
+    const placed = [], hqNums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].sort(() => Math.random() - 0.5);
+    const land = k => k === K.GRASS || k === K.FOREST || k === K.SAND || k === K.RUINS || k === K.FIELD || k === K.SNOW || k === K.ROCKY;
+    const nearWater = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (kindAt(x + dx * 160, y + dy * 160) === K.WATER) return true; return false; };
+    const find = (pred, r) => {
+      for (let t = 0; t < 500; t++) {
+        const x = rand(260, WORLD - 260), y = rand(260, WORLD - 260);
+        if (![[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].every(o => land(kindAt(x + o[0], y + o[1])))) continue;
+        if (Math.hypot(x - corn.x, y - corn.y) < 700 || platforms.some(p => Math.hypot(p.x - x, p.y - y) < 500)) continue;
+        if (placed.some(q => Math.hypot(q.x - x, q.y - y) < q.r + r + 200)) continue;
+        if (Math.abs(surfH(x + r, y) - surfH(x - r, y)) > 60 || Math.abs(surfH(x, y + r) - surfH(x, y - r)) > 60) continue;
+        if (pred && !pred(x, y)) continue;
+        return { x, y };
+      }
+      return null;
+    };
+    const add = (type, x, y, extra) => {
+      const d = LM[type];
+      clearArea(x, y, d.cr + 50); flattenAt(x, y, d.cr * 0.9, d.cr * 1.7);
+      const o = { x, y, r: d.cr, cr: d.cr, kind: 'lm', lt: type, S: d.S, ww: d.ww, gz: surfH(x, y), v: Math.random(), ent: d.ent ? type : null };
+      if (extra) Object.assign(o, extra);
+      obstacles.push(o); placed.push({ x, y, r: d.cr }); lmList.push(o);
+      for (const kind of (LM_LOOT[type] || [])) { const a = rand(0, 6.28); crates.push({ x: x + Math.cos(a) * (d.cr + 35), y: y + Math.sin(a) * (d.cr + 35), r: 16, kind }); }
+    };
+    placeMaze(placed);
+    // a giant waterfall where a mountain meets a lake
+    for (let t = 0; t < 700; t++) {
+      const tx = Math.floor(rand(2, NT - 2)), ty = Math.floor(rand(2, NT - 2));
+      if (tkind[ty * NT + tx] !== K.WATER) continue;
+      let spot = null;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k2 = tkind[(ty + dy) * NT + tx + dx]; if (k2 === K.MOUNT || k2 === K.TALL) { spot = { x: (tx + 0.5 + dx * 0.4) * TS, y: (ty + 0.5 + dy * 0.4) * TS }; break; } }
+      if (spot) { const o = { x: spot.x, y: spot.y, r: 30, cr: 30, kind: 'lm', lt: 'fall', S: 280, ww: 120, gz: surfH(spot.x, spot.y), v: 0.5, ent: null }; obstacles.push(o); lmList.push(o); break; }
+    }
+    const plan = ['castle', 'temple', 'treehouse', 'lighthouse', 'shipwreck', 'hospital', 'museum', 'tribute', 'stadium', 'warehouse', 'tower', 'viewing', 'hq', 'hq', 'hq', 'cave', 'cave', 'bunker', 'bunker', 'lab', 'base', 'base', 'ucity'];
+    for (const type of plan) {
+      const spot = find((type === 'lighthouse' || type === 'shipwreck') ? nearWater : null, LM[type].cr);
+      if (spot) add(type, spot.x, spot.y, type === 'hq' ? { dn: hqNums.pop() } : null);
+    }
+  }
+
+  // a giant hedge maze with a rare treasure in the middle
+  function placeMaze(placed, N) {
+    N = N || 7;
+    const C = 150, size = N * C;
+    let spot = null;
+    for (let t = 0; t < 900 && !spot; t++) {
+      const x0 = rand(300, WORLD - 300 - size), y0 = rand(300, WORLD - 300 - size);
+      let ok = true;
+      for (let i = 0; i <= 4 && ok; i++) for (let j = 0; j <= 4 && ok; j++) { const k = kindAt(x0 + size * i / 4, y0 + size * j / 4); if (!(k === K.GRASS || k === K.FOREST || k === K.SAND || k === K.FIELD || k === K.SNOW)) ok = false; }
+      const cx = x0 + size / 2, cy = y0 + size / 2;
+      if (ok && Math.hypot(cx - corn.x, cy - corn.y) > 900 && !platforms.some(p => Math.hypot(p.x - cx, p.y - cy) < 900)) spot = { x0, y0 };
+    }
+    if (!spot) { if (N > 5) placeMaze(placed, N - 1); return; }   // no room? try a smaller maze
+    const x0 = spot.x0, y0 = spot.y0, cx = x0 + size / 2, cy = y0 + size / 2;
+    clearArea(cx, cy, size * 0.75); flattenAt(cx, cy, size * 0.62, size * 0.85);
+    const mk = () => Array.from({ length: N }, () => Array(N).fill(false)), seen = mk(), openR = mk(), openD = mk();
+    const stack = [[0, 0]]; seen[0][0] = true;
+    while (stack.length) {
+      const [x, y] = stack[stack.length - 1], nb = [];
+      if (x > 0 && !seen[x - 1][y]) nb.push([x - 1, y, 'L']);
+      if (x < N - 1 && !seen[x + 1][y]) nb.push([x + 1, y, 'R']);
+      if (y > 0 && !seen[x][y - 1]) nb.push([x, y - 1, 'U']);
+      if (y < N - 1 && !seen[x][y + 1]) nb.push([x, y + 1, 'D']);
+      if (!nb.length) { stack.pop(); continue; }
+      const [nx, ny, dir] = nb[Math.floor(Math.random() * nb.length)];
+      if (dir === 'R') openR[x][y] = true; else if (dir === 'L') openR[nx][ny] = true; else if (dir === 'D') openD[x][y] = true; else openD[nx][ny] = true;
+      seen[nx][ny] = true; stack.push([nx, ny]);
+    }
+    for (let k = 0; k < 6; k++) { const x = Math.floor(Math.random() * (N - 1)), y = Math.floor(Math.random() * (N - 1)); if (Math.random() < 0.5) openR[x][y] = true; else openD[x][y] = true; }   // a few shortcuts
+    const wall = (ax, ay, bx, by) => { const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 40)); for (let i = 0; i <= n; i++) { const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n; obstacles.push({ x, y, r: 28, cr: 28, kind: 'hedge', S: 70, ww: 70, gz: surfH(x, y), v: Math.random() }); } };
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+      const px = x0 + x * C, py = y0 + y * C;
+      if (!openD[x][y] && y < N - 1) wall(px, py + C, px + C, py + C);
+      if (!openR[x][y] && x < N - 1) wall(px + C, py, px + C, py + C);
+    }
+    wall(x0, y0, x0 + size, y0); wall(x0, y0 + size, x0 + size, y0 + size);          // outer walls, with a gate on the west and east side
+    const gy = Math.floor(N / 2) * C;
+    wall(x0, y0, x0, y0 + gy - 40); wall(x0, y0 + gy + C + 40, x0, y0 + size);
+    wall(x0 + size, y0, x0 + size, y0 + gy - 40); wall(x0 + size, y0 + gy + C + 40, x0 + size, y0 + size);
+    crates.push({ x: x0 + (N / 2) * C, y: y0 + (N / 2) * C, r: 18, kind: 'treasure' });
+    ['supplies', 'potion', 'armor', 'boost'].forEach(kind => crates.push({ x: x0 + (0.5 + Math.floor(Math.random() * N)) * C, y: y0 + (0.5 + Math.floor(Math.random() * N)) * C, r: 16, kind }));
+    placed.push({ x: cx, y: cy, r: size * 0.7 });
+  }
+
+  // secret entrances: go in, find loot, and come out of a different entrance
+  function nearestEntrance() {
+    let best = null, bd = 95;
+    for (const o of obstacles) if (o.ent) { const d = dist(player, o); if (d < bd) { bd = d; best = o; } }
+    return best;
+  }
+  function enterNearby() {
+    const e = nearestEntrance();
+    if (!e || underT > 0) return false;
+    const d = LM[e.lt], found = [];
+    if (!e.looted) { e.looted = true; for (const k of d.loot) found.push(giveItem(player, k)); }
+    addFeed('🕳️ ' + d.name + (found.length ? ': found ' + found.join(', ') + '!' : ': nothing left, but the tunnels still work.'));
+    underT = 150; underFrom = e; noiseBurst(0.6, 200, 0.2, 'lowpass');
+    return true;
+  }
+  function updateLandmarks() {
+    if (underT > 0) {
+      underT--;
+      if (underT === 60) {
+        const exits = obstacles.filter(o => o.ent && o !== underFrom);
+        if (exits.length) { const t = exits[Math.floor(Math.random() * exits.length)], a = rand(0, 6.28); player.x = t.x + Math.cos(a) * (t.cr + 40); player.y = t.y + Math.sin(a) * (t.cr + 40); addFeed('🕳️ You came out at the ' + LM[t.lt].name + '!'); }
+      }
+    }
+    if (revealT > 0) revealT--;
+    for (const l of lmList) {
+      if (l.lt === 'hospital') for (const f of fighters) if (f.alive && f.hp < f.maxhp && Math.abs(f.x - l.x) < 140 && Math.abs(f.y - l.y) < 140) { f.hp = Math.min(f.maxhp, f.hp + 0.15); if (f.isPlayer && tick % 180 === 0) addFeed('🏥 The hospital is healing you.'); }
+      if (player.alive && tick > museumNext && dist(player, l) < 230) {
+        if (l.lt === 'museum') { const h = loadHof(); museumNext = tick + 3600; addFeed('🏛️ Museum of Champions: ' + (h.length ? 'past winners: ' + h.slice(0, 3).map(w => w.n + ' (D' + w.d + ')').join(', ') : 'no champions yet. Will it be you?')); }
+        else if (l.lt === 'tribute') { museumNext = tick + 3600; addFeed('🏺 Tribute Museum: this year\'s tributes are ' + fighters.map(f => f.name).slice(0, 6).join(', ') + '...'); }
+        else if (l.lt === 'tower') { museumNext = tick + 3600; revealT = 900; addFeed('📡 Control Tower: every tribute shows on your radar for 15 seconds!'); }
+      }
+    }
+  }
+  function nearLM() { for (const l of lmList) if (dist(player, l) < l.cr + 200) return l; return null; }
+
   function tileCells(tx, ty, fn) { for (let cy = ty * 4; cy < ty * 4 + 4; cy++) for (let cx = tx * 4; cx < tx * 4 + 4; cx++) fn(cy * GW + cx); }
 
   function burnBridges(x, y, rad) {
@@ -413,16 +597,17 @@
 
   // ---------- setup ----------
   function makeFighter(x, y, isPlayer, name, color, rate) {
-    const hp = isPlayer ? 100 : 100 + rate * 6;
+    const hp = isPlayer ? 100 : 110 + rate * 7;
     return { x, y, lx: x, ly: y, gz: 0, r: 16, hp, maxhp: hp, angle: 0, isPlayer, name, color, alive: true, rating: rate || 0,
       cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0, rpg: 0 }, cd: 0, flash: 0, kills: 0,
-      hidden: false, swim: false, hot: 0, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
+      hidden: false, swim: false, armor: 0, boostT: 0, nvgT: 0, godT: 0, dmgBoostT: 0, pack: 1, hot: 0, idleT: 0, hideT: 0, ambushT: 0, ambushCool: 0, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
       tx: x, ty: y, wander: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, px: x, py: y, stuckT: 0, noChase: 0,
       aimJit: Math.max(0.2, 0.65 - (rate || 0) * 0.04) };
   }
   function makeTributes() {
     tributes = [];
-    for (let i = 0; i < 8; i++) tributes.push({ name: NAMES[i], color: COLORS[i], rating: 3 + Math.floor(Math.random() * 8) });
+    const ds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].filter(d => d !== tributeDistrict()).sort(() => Math.random() - 0.5);
+    for (let i = 0; i < 8; i++) tributes.push({ name: NAMES[i] + ' D' + ds[i], district: ds[i], color: COLORS[i], rating: 3 + Math.floor(Math.random() * 8) });
   }
   function weaponKind() { return ORDER[1 + Math.floor(Math.random() * 3)]; }
 
@@ -494,7 +679,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0; volcano = null; bombs = []; nextEruption = 0; director = false;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0; volcano = null; bombs = []; nextEruption = 0; director = false; corpses = []; killBanner = null; slowT = 0; sponsorPts = 0; underT = 0; traps = []; lmList = []; underFrom = null; museumNext = 0; revealT = 0; celebrate = 0; winnerD = 0;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -506,7 +691,7 @@
     peacekeeper = false; watching = false;
     tkind = null; hasSolid = false; WORLD = 2200; ZX = TC; ZY = TC;
     buildTrainTerrain();
-    player = makeFighter(TC, TC + 60, true, 'You', '#ffffff', 0);
+    player = makeFighter(TC, TC + 60, true, 'You', tributeColor(), 0);
     player.angle = -Math.PI / 2;
     ORDER.forEach(k => { player.ammo[k] = (k === 'rpg' && !rpgUnlocked) ? 0 : Infinity; });
     fighters.push(player);
@@ -561,6 +746,7 @@
     });
     platforms.forEach(p => flattenAt(p.x, p.y, 55, 90));
     flattenAt(corn.x, corn.y, 120, 210);
+    shapeCornucopia();
     // tributes on the platforms
     if (!tributes.length) makeTributes();
     const total = platforms.length;
@@ -570,12 +756,14 @@
       if (sandbox) break;
       const p = platforms[i];
       if (i === playerSlot) {
-        player = makeFighter(p.x, p.y, true, 'You', '#ffffff', 0);
+        player = makeFighter(p.x, p.y, true, 'You', tributeColor(), 0);
+        player.district = tributeDistrict(); applyPerk(player, player.district, tribute.legend);
         player.angle = Math.atan2(corn.y - p.y, corn.x - p.x);
         fighters.push(player);
       } else {
         const t = tributes[n++ % tributes.length];
         const f = makeFighter(p.x, p.y, false, t.name, t.color, t.rating);
+        f.district = t.district; applyPerk(f, t.district);
         if (t.rating >= 8) { f.ammo.bow = 8; f.cur = 'bow'; }
         f.angle = Math.atan2(corn.y - p.y, corn.x - p.x);
         fighters.push(f);
@@ -607,7 +795,7 @@
     let hs = 7; for (const ch of String(curMapName)) hs = (hs * 31 + ch.charCodeAt(0)) | 0;
     const realRandom = Math.random; Math.random = mulberry(hs ^ 0x5bd1e995);
     // the Cornucopia is a big golden horn
-    obstacles.push({ x: corn.x, y: corn.y, r: 55, cr: 55, kind: 'corn', S: 170, ww: 190 });
+    obstacles.push({ x: corn.x, y: corn.y, r: 70, cr: 70, kind: 'corn', S: 330, ww: 270, gz: surfH(corn.x, corn.y) });
     const nearStuff = (x, y, d) => platforms.some(p => Math.hypot(p.x - x, p.y - y) < d) || Math.hypot(corn.x - x, corn.y - y) < d;
     // things from your map
     objIn.forEach(o => {
@@ -651,6 +839,8 @@
         if (nb.includes(K.WATER) && Math.random() < 0.7) scenery.push({ x: (tx + rand(0.1, 0.9)) * TS, y: (ty + rand(0.1, 0.9)) * TS, t: 'reed', v: Math.random(), S: 40, ww: 18 });
       }
     }
+    buildCornucopia();
+    placeLandmarks();
     // supplies, apples, berries and wildlife
     const loot = [K.RUINS, K.MINE, K.GRASS, K.FOREST, K.SAND, K.SNOW];
     for (let i = 0; i < 14; i++) { const s = randSpot(loot, 200); if (s) crates.push({ x: s.x, y: s.y, r: 16, kind: crateKindFor(s.x, s.y) }); }
@@ -673,10 +863,10 @@
   function crateKindFor(x, y) {
     if (Math.hypot(x - corn.x, y - corn.y) < 260 || kindAt(x, y) === K.LAVA) return weaponKind();
     const r = Math.random();
-    return r < 0.4 ? weaponKind() : r < 0.8 ? 'supplies' : 'cloak';
+    return r < 0.28 ? weaponKind() : r < 0.46 ? 'supplies' : r < 0.56 ? 'cloak' : r < 0.68 ? 'potion' : r < 0.78 ? 'armor' : r < 0.84 ? 'boost' : r < 0.9 ? 'nvg' : r < 0.97 ? 'backpack' : 'treasure';
   }
   function addAnimal(x, y, kind) {
-    const hp = kind === 'rabbit' ? 10 : kind === 'deer' ? 30 : 50;
+    const hp = kind === 'rabbit' ? 10 : kind === 'deer' ? 30 : kind === 'mutt' ? 45 : 50;
     animals.push({ x, y, gz: surfH(x, y), calm: 0, kind, hp, maxhp: hp, r: kind === 'rabbit' ? 9 : kind === 'deer' ? 16 : 14, alive: true, dir: rand(0, 6.28), wt: rand(20, 150), moving: false, angry: false, cd: 0, flash: 0 });
   }
 
@@ -686,6 +876,114 @@
     lockMouse();
   }
 
+  // ---------- districts, tributes, sponsors and the end of the Games ----------
+  const DISTRICTS = [null,
+    { name: 'Luxury', col: '#ffd43b', perk: 'starts with armor' }, { name: 'Masonry', col: '#868e96', perk: '+15 health' },
+    { name: 'Technology', col: '#4dabf7', perk: 'night vision at the start' }, { name: 'Fishing', col: '#4c6ef5', perk: 'swims fast without tiring' },
+    { name: 'Power', col: '#d9480f', perk: '+15% damage' }, { name: 'Transport', col: '#74c0fc', perk: '+10% speed' },
+    { name: 'Lumber', col: '#37b24d', perk: 'starts with 5 wood' }, { name: 'Textiles', col: '#be4bdb', perk: 'starts with a warm cloak' },
+    { name: 'Grain', col: '#fab005', perk: 'gets hungry slowly' }, { name: 'Livestock', col: '#e8590c', perk: 'hunting gives double meat' },
+    { name: 'Agriculture', col: '#f08c00', perk: 'berries give extra food' }, { name: 'Coal', col: '#495057', perk: 'harder to spot' },
+    { name: 'The Rebels', col: '#c92a2a', perk: '10 seconds of invincibility at the start' }
+  ];
+  const OUTFITS = [['Red Cape', '#ff6b6b'], ['Orange Vest', '#ffa94d'], ['Gold Armor', '#ffe066'], ['Green Hood', '#69db7c'], ['Blue Jacket', '#4dabf7'], ['Purple Cloak', '#da77f2'], ['Pink Scarf', '#f783ac'], ['Teal Suit', '#63e6be']];
+  const TNAMES = ['Ember', 'Willow', 'Rowan', 'Flint', 'Juniper', 'Ash', 'Sage', 'Marlow', 'Wren', 'Cedar', 'Piper', 'Rook', 'Nova', 'Briar', 'Tansy'];
+  const LEGENDS = [null, { name: 'The Mockingjay', district: 12, col: '#ffd43b', perk: '+25% damage and speed' }, { name: 'The Career Champion', district: 2, col: '#ff6b6b', perk: '+30 health and armor' }, { name: 'The Swimmer', district: 4, col: '#4dabf7', perk: 'swims like a fish' }];
+  let tribute = { district: 12, name: 'Ember', outfit: 0, legend: 0 };
+  try { const t = JSON.parse(localStorage.getItem('hg-tribute') || 'null'); if (t && DISTRICTS[t.district]) tribute = t; } catch (e) {}
+  const saveTribute = () => { try { localStorage.setItem('hg-tribute', JSON.stringify(tribute)); } catch (e) {} };
+  const tributeName = () => tribute.legend ? LEGENDS[tribute.legend].name : tribute.name;
+  const tributeDistrict = () => tribute.legend ? LEGENDS[tribute.legend].district : tribute.district;
+  const tributeColor = () => tribute.legend ? LEGENDS[tribute.legend].col : OUTFITS[tribute.outfit % OUTFITS.length][1];
+  function tributeStats() {
+    const d = tributeDistrict(), l = tribute.legend;
+    return [['Health', 5 + (d === 2 ? 2 : 0) + (l === 2 ? 3 : 0)], ['Speed', 5 + (d === 6 ? 1 : 0) + (l === 1 ? 2 : 0)], ['Stealth', 5 + (d === 12 ? 2 : 0)], ['Strength', 5 + (d === 5 ? 2 : 0) + (d === 2 ? 1 : 0) + (l === 1 ? 2 : 0)], ['Swimming', 5 + (d === 4 || l === 3 ? 4 : 0)]];
+  }
+  function applyPerk(f, d, legend) {
+    switch (d) {
+      case 1: f.armor = 50; break;
+      case 2: f.maxhp += 15; f.hp += 15; break;
+      case 3: f.nvgT = 5400; break;
+      case 4: f.swimmer = true; break;
+      case 5: f.dmgMul = 1.15; break;
+      case 6: f.speedMul = 1.1; break;
+      case 7: f.wood = 5; break;
+      case 8: f.cloak = 3600; f.warmth = 100; break;
+      case 9: f.hungerMul = 0.5; break;
+      case 10: f.meatMul = 2; break;
+      case 11: f.berryMul = 1.6; break;
+      case 12: f.stealth = 0.8; break;
+      case 13: f.godT = 600; break;
+    }
+    if (legend === 1) { f.dmgMul = (f.dmgMul || 1) * 1.25; f.speedMul = (f.speedMul || 1) * 1.25; }
+    if (legend === 2) { f.maxhp += 30; f.hp += 30; f.armor = Math.max(f.armor || 0, 60); }
+    if (legend === 3) f.swimmer = true;
+  }
+  function startSelect() { state = 'select'; uiT = 0; paused = false; unlockMouse(); }
+  function drawSelect(cx, cy) {
+    bgGradient('#12082e', '#3a1a5a');
+    const d = DISTRICTS[tributeDistrict()], nm = tributeName(), col = tributeColor();
+    text('🎖️ CHOOSE YOUR TRIBUTE', cx, 56, Math.min(36, vw / 16), '#ffd8a8');
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx, cy + 100, 60, 14, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#3b3b4f'; ctx.fillRect(cx - 28, cy + 50, 20, 50); ctx.fillRect(cx + 8, cy + 50, 20, 50);
+    ctx.fillStyle = col; ctx.fillRect(cx - 38, cy - 20, 76, 74);
+    ctx.fillStyle = '#ffd8b0'; ctx.beginPath(); ctx.arc(cx, cy - 42, 26, 0, 7); ctx.fill();
+    ctx.fillStyle = '#222'; ctx.fillRect(cx - 12, cy - 48, 6, 8); ctx.fillRect(cx + 6, cy - 48, 6, 8);
+    if (tribute.legend) text('👑', cx, cy - 76, 28);
+    text(nm, cx, cy - 100, 32, col);
+    text('District ' + tributeDistrict() + ' • ' + d.name, cx, cy + 134, 22, d.col);
+    text('Ability: ' + (tribute.legend ? LEGENDS[tribute.legend].perk : d.perk), cx, cy + 160, 17, '#ffffff');
+    text('Outfit: ' + (tribute.legend ? 'Legendary' : OUTFITS[tribute.outfit % OUTFITS.length][0]), cx, cy + 184, 15, '#dddddd');
+    tributeStats().forEach((st, i) => {
+      const x = Math.max(20, cx - 320), y = cy - 80 + i * 34;
+      text(st[0], x, y, 15, '#ffffff', 'left');
+      ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(x + 80, y - 13, 120, 14); ctx.fillStyle = '#69db7c'; ctx.fillRect(x + 80, y - 13, 12 * st[1], 14);
+    });
+    text('◀ ▶ district   •   ▲ ▼ outfit   •   N = new name   •   L = legendary tributes   •   R = random', cx, vh - 56, 15, '#ddd');
+    text('Click or press Enter to continue', cx, vh - 24, 22, '#ffe066');
+  }
+  // training leaderboard
+  const trainLb = () => { try { return JSON.parse(localStorage.getItem('hunger-games-trainlb') || '[]'); } catch (e) { return []; } };
+  // sponsors: points and reputation
+  const REP = [[0, 'Unknown'], [30, 'Rookie'], [80, 'Fan favorite'], [160, 'Superstar']];
+  function repLevel() { let l = 0; for (let i = 0; i < REP.length; i++) if (sponsorPts >= REP[i][0]) l = i; return l; }
+  function addSponsor(n) {
+    const before = repLevel(); sponsorPts += n;
+    const after = repLevel();
+    if (after > before) addFeed('⭐ Your sponsors love you! Reputation: ' + REP[after][1] + (after >= 2 ? ' (better gifts!)' : ''));
+  }
+  // the end: winner, celebration, Hall of Fame, scoreboard, next Games
+  function saveHof(entry) { const h = loadHof(); h.unshift(entry); try { localStorage.setItem('hunger-games-hof', JSON.stringify(h.slice(0, 8))); } catch (e) {} }
+  function fireworks() {
+    const cols = ['#ff6b6b', '#ffd43b', '#69db7c', '#4dabf7', '#da77f2', '#ffffff'], a = player.angle + rand(-0.8, 0.8), d = rand(400, 900);
+    const x = player.x + Math.cos(a) * d, y = player.y + Math.sin(a) * d, c = cols[Math.floor(Math.random() * cols.length)], z = rand(160, 320);
+    for (let i = 0; i < 36 && parts.length < 420; i++) { const aa = rand(0, 6.28), sp = rand(1, 3.2); parts.push({ x, y, z, vx: Math.cos(aa) * sp, vy: Math.sin(aa) * sp, vz: rand(-1.5, 2.5), life: 80, max: 80, col: c, size: 10 }); }
+    noiseBurst(0.4, 1500, 0.08);
+  }
+  function drawOver(cx, cy) {
+    panel();
+    const left = Math.max(0, Math.ceil(25 - uiT / 60));
+    if (director && uiT / 60 >= 25) { startArena({ director: true }); return; }
+    const list = fighters.slice().sort((a, b) => (b.alive - a.alive) || ((b.diedAt || 0) - (a.diedAt || 0)));
+    const won = result === 'won', lost = result === 'lost';
+    text(lost ? '💀 ELIMINATED!' : won ? '🏆 YOU WON! 🏆' : '🏆 ' + winnerName + ' WINS! 🏆', cx, 54, Math.min(44, vw / 14), lost ? '#ff8787' : '#ffe066');
+    text(lost ? 'You placed #' + place + ' of ' + fighters.length + '   •   ' + player.kills + ' eliminations' : 'District ' + winnerD + ' wins the Hunger Games!', cx, 84, 18, '#ffffff');
+    const x0 = Math.max(16, cx - 300);
+    text('FINAL SCOREBOARD', cx, 118, 16, '#ffa94d');
+    ['Tribute', 'District', 'Kills', 'Result', 'Sponsors'].forEach((h, i) => text(h, x0 + [0, 190, 270, 340, 470][i], 142, 13, '#adb5bd', 'left'));
+    list.forEach((f, i) => {
+      const y = 166 + i * 21, pts = f.isPlayer ? Math.floor(sponsorPts) : f.kills * 10 + Math.max(0, Math.floor(((f.diedAt || tick) - COUNTDOWN) / 600));
+      const res = f.alive ? (result === 'lost' ? '🔥 still in' : '🏆 Champion') : '#' + (i + 1) + ' ☠';
+      text(f.isPlayer ? 'You' : f.name, x0, y, 15, f.color, 'left'); text(String(f.district || tributeDistrict()), x0 + 190, y, 15, '#fff', 'left');
+      text(String(f.kills), x0 + 270, y, 15, '#fff', 'left'); text(res, x0 + 340, y, 15, '#fff', 'left'); text('⭐ ' + pts, x0 + 470, y, 15, '#ffe066', 'left');
+    });
+    const y1 = 166 + list.length * 21 + 22, h = loadHof();
+    text(won ? '🏆 Champion trophy #' + (best.trophies || 1) + '   •   You are in the Hall of Fame!' : 'Rewards and the champion trophy go to the winner!', cx, y1, 16, '#ffe066');
+    text('🏛️ Hall of Fame: ' + (h.length ? h.slice(0, 3).map(w => w.n + ' (D' + w.d + ', day ' + w.day + ')').join('  •  ') : 'empty'), cx, y1 + 24, 14, '#dddddd');
+    text(director ? '⏳ Next Games begin in ' + left + ' seconds...' : '⏳ Next Games: press Enter to start now', cx, y1 + 56, 20, '#a5d8ff');
+    text('Enter = play again   •   T = training' + (lost ? '   •   V = keep watching' : '') + '   •   X or Esc = menu', cx, y1 + 84, 15, '#dddddd');
+  }
+
   function startCalled() { state = 'called'; uiT = 0; paused = false; unlockMouse(); }
   function startTraining() { setupTraining(); }
   function startArena(opts) { setupArenaWithMap(opts); }
@@ -693,10 +991,13 @@
     state = 'rating'; uiT = 0; paused = false;
     rating = Math.max(1, Math.min(12, 1 + Math.floor(trainScore / 40)));
     makeTributes();
+    const lb = trainLb(); lb.push({ s: trainScore, r: rating, n: tributeName() }); lb.sort((a, b) => b.s - a.s); trainLbList = lb.slice(0, 5);
+    try { localStorage.setItem('hunger-games-trainlb', JSON.stringify(trainLbList)); } catch (e) {}
     unlockMouse();
   }
   function advance() {
-    if (state === 'title') startCalled();
+    if (state === 'title') startSelect();
+    else if (state === 'select') { if (uiT > 10) { saveTribute(); startCalled(); } }
     else if (state === 'called') { if (uiT > 30) startTraining(); }
     else if (state === 'rating') { if (uiT > 100) startArena(); }
     else if (state === 'over') startArena();
@@ -726,9 +1027,19 @@
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
     if (k === 'p') { if (state === 'play') { togglePause(); if (!paused) lockMouse(); } return; }
-    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating') quitToTitle(); return; }
+    if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating' || state === 'select') quitToTitle(); return; }
     if (k === 'x' && (state === 'over' || (state === 'play' && paused))) { quitToTitle(); return; }
     if (state !== 'play') {
+      if (state === 'select') {
+        const nD = tribute.district;
+        if (k === 'arrowright' || k === 'd') tribute.district = nD % 13 + 1;
+        if (k === 'arrowleft' || k === 'a') tribute.district = (nD + 11) % 13 + 1;
+        if (k === 'arrowup' || k === 'w') tribute.outfit = (tribute.outfit + 1) % OUTFITS.length;
+        if (k === 'arrowdown' || k === 's') tribute.outfit = (tribute.outfit + OUTFITS.length - 1) % OUTFITS.length;
+        if (k === 'n') tribute.name = TNAMES[(TNAMES.indexOf(tribute.name) + 1) % TNAMES.length];
+        if (k === 'l') tribute.legend = (tribute.legend + 1) % LEGENDS.length;
+        if (k === 'r') { tribute.district = 1 + Math.floor(Math.random() * 13); tribute.outfit = Math.floor(Math.random() * OUTFITS.length); tribute.name = TNAMES[Math.floor(Math.random() * TNAMES.length)]; tribute.legend = 0; }
+      }
       if (k === 'enter' || k === ' ') advance();
       if (k === 't' && state === 'over') startTraining();
       if (k === 'v' && state === 'over' && result === 'lost') { watching = true; state = 'play'; result = ''; endTimer = 0; lockMouse(); }
@@ -759,9 +1070,10 @@
     if (!player.alive) { if (k === 'tab') pkCycle(); if (k === 'w' || k === 'a' || k === 's' || k === 'd') pkFollow = false; return; }
     if (k >= '1' && k <= '5') selectWeapon(ORDER[+k - 1]);
     if (k === 'q') cycleWeapon(1);
-    if (k === 'e' && mode === 'arena') { if (!eatNearby()) gatherWood(); }
+    if (k === 'e' && mode === 'arena') { if (!enterNearby() && !eatNearby()) gatherWood(); }
     if (k === 'f' && mode === 'arena') buildFire();
     if (k === 'h' && mode === 'arena') toggleHide();
+    if (k === 'u' && mode === 'arena') upgradePack();
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; if (state === 'play' && !paused) togglePause(); });
@@ -869,8 +1181,8 @@
     const p = player;
     if (p.hunger >= 97 && p.hp >= p.maxhp) { addFeed("You're full! Come back when you're hungry."); return true; }
     if (fd.type === 'apple') { p.hp = Math.min(p.maxhp, p.hp + 30); p.hunger = Math.min(100, p.hunger + 15); apples.splice(apples.indexOf(fd.ref), 1); }
-    else if (fd.type === 'berry') { fd.ref.ready = false; fd.ref.cd = 1800; p.hunger = Math.min(100, p.hunger + 22); p.hp = Math.min(p.maxhp, p.hp + 5); }
-    else { drops.splice(drops.indexOf(fd.ref), 1); p.hunger = Math.min(100, p.hunger + 38); p.hp = Math.min(p.maxhp, p.hp + 10); }
+    else if (fd.type === 'berry') { fd.ref.ready = false; fd.ref.cd = 1800; p.hunger = Math.min(100, p.hunger + 22 * (p.berryMul || 1)); p.hp = Math.min(p.maxhp, p.hp + 5); }
+    else { drops.splice(drops.indexOf(fd.ref), 1); p.hunger = Math.min(100, p.hunger + 38 * (p.meatMul || 1)); p.hp = Math.min(p.maxhp, p.hp + 10); }
     sfx.eat(); addFeed('😋 Yum! ' + fd.icon);
     return true;
   }
@@ -880,7 +1192,8 @@
     { t: 'oak', icon: '🌳', name: 'Oak tree' }, { t: 'pine', icon: '🌲', name: 'Pine tree' }, { t: 'birch', icon: '🌿', name: 'Birch tree' },
     { t: 'palm', icon: '🌴', name: 'Palm tree' }, { t: 'rock', icon: '🪨', name: 'Rock' }, { t: 'bush', icon: '🌱', name: 'Bush (a hiding spot)' },
     { t: 'berry', icon: '🍓', name: 'Berry bush (food)' }, { t: 'flower', icon: '🌸', name: 'Flowers' }, { t: 'crate', icon: '📦', name: 'Supply crate' },
-    { t: 'delete', icon: '🗑️', name: 'Delete things' }
+    { t: 'delete', icon: '🗑️', name: 'Delete things' },
+    { t: 'shelter', icon: '⛺', name: 'Shelter (5 wood)' }, { t: 'trap', icon: '🪤', name: 'Trap (2 wood)' }, { t: 'decor', icon: '🏮', name: 'Decoration (1 wood)' }
   ];
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const editsKey = () => 'hg-edits-' + curMapName;
@@ -901,6 +1214,9 @@
       case 'bush': scenery.push({ x: a.x, y: a.y, t: 'shrub', v: a.v, f: a.v > 0.5, dry: false, S: 40, ww: 64, eid: a.id }); break;
       case 'berry': bushes.push({ x: a.x, y: a.y, r: 14, ready: true, cd: 0, eid: a.id }); break;
       case 'flower': for (let q = 0; q < 3; q++) scenery.push({ x: a.x + (q - 1) * 14, y: a.y + (q % 2) * 10, t: 'flower', v: (a.v + q * 0.31) % 1, f: false, dry: false, S: 14, ww: 16, eid: a.id }); break;
+      case 'shelter': { const o = { x: a.x, y: a.y, r: 34, kind: 'house', shelter: true, v: a.v, eid: a.id }; sizeObstacle(o); o.S = 62; o.ww = 100; o.cr = 30; obstacles.push(o); break; }
+      case 'trap': traps.push({ x: a.x, y: a.y, cd: 0, eid: a.id }); break;
+      case 'decor': scenery.push({ x: a.x, y: a.y, t: 'torch', v: a.v, f: false, dry: false, S: 38, ww: 20, eid: a.id }); break;
       case 'crate': crates.push({ x: a.x, y: a.y, r: 16, kind: a.kind || 'supplies', eid: a.id }); break;
     }
   }
@@ -908,7 +1224,7 @@
     loadEdits();
     for (const d of edits.del) {
       for (let i = obstacles.length - 1; i >= 0; i--) if (obstacles[i].kind !== 'corn' && Math.hypot(obstacles[i].x - d.x, obstacles[i].y - d.y) < 3) obstacles.splice(i, 1);
-      removeNear(scenery, d.x, d.y); removeNear(bushes, d.x, d.y); removeNear(crates, d.x, d.y); removeNear(apples, d.x, d.y);
+      removeNear(scenery, d.x, d.y); removeNear(traps, d.x, d.y); removeNear(bushes, d.x, d.y); removeNear(crates, d.x, d.y); removeNear(apples, d.x, d.y);
     }
     for (const a of edits.add) spawnEdit(a);
   }
@@ -932,7 +1248,7 @@
   function nearestEditable(x, y) {
     let best = null, bd = 60, lst = null;
     const look = (list, skipCorn) => { for (const o of list) { if (skipCorn && o.kind === 'corn') continue; const d = Math.hypot(o.x - x, o.y - y); if (d < bd) { bd = d; best = o; lst = list; } } };
-    look(obstacles, true); look(scenery); look(bushes); look(crates); look(apples);
+    look(obstacles, true); look(scenery); look(traps); look(bushes); look(crates); look(apples);
     return best ? { o: best, list: lst } : null;
   }
   function buildDelete(x, y) {
@@ -941,7 +1257,7 @@
     const o = n.o;
     if (o.eid) {
       edits.add = edits.add.filter(a => a.id !== o.eid);
-      for (const list of [obstacles, scenery, bushes, crates]) for (let i = list.length - 1; i >= 0; i--) if (list[i].eid === o.eid) list.splice(i, 1);
+      for (const list of [obstacles, scenery, traps, bushes, crates]) for (let i = list.length - 1; i >= 0; i--) if (list[i].eid === o.eid) list.splice(i, 1);
     } else {
       edits.del.push({ x: o.x, y: o.y });
       n.list.splice(n.list.indexOf(o), 1);
@@ -954,6 +1270,8 @@
     const item = BUILD[buildSel];
     if (right || item.t === 'delete') { buildDelete(buildPos.x, buildPos.y); return; }
     if (!canBuildAt(buildPos.x, buildPos.y, item.t)) { addFeed("You can't build there! (water, lava, mountains and the start area are off limits)"); return; }
+    const cost = ({ shelter: 5, trap: 2, decor: 1 })[item.t] || 0;   // crafting costs wood (free in the Peacekeeper's hands)
+    if (cost && !sandbox && !peacekeeper) { if (player.wood < cost) { addFeed('You need ' + cost + ' wood 🪵 (press E near a tree)'); return; } player.wood -= cost; }
     const rec = { id: edits.next++, t: item.t, x: buildPos.x, y: buildPos.y, v: Math.random(), lean: rand(-0.12, 0.12) };
     if (item.t === 'crate') rec.kind = Math.random() < 0.5 ? 'supplies' : weaponKind();
     edits.add.push(rec); spawnEdit(rec); saveEdits(); sfx.pick();
@@ -968,6 +1286,14 @@
     startArena(lastOpts || {});   // start again so everything is back how it was
   }
 
+  function upgradePack() {
+    const p = player, tier = p.pack || 1;
+    if (tier >= 3) { addFeed('Your backpack is already a GIANT one! 🎒'); return; }
+    const cost = 8 * tier;
+    if (p.wood < cost) { addFeed('Upgrading your backpack costs ' + cost + ' wood 🪵'); return; }
+    p.wood -= cost; p.pack = tier + 1; sfx.ding();
+    addFeed('🎒 Upgraded to a ' + ['', 'Small', 'Medium', 'Giant'][p.pack] + ' backpack!');
+  }
   function nearHideSpot() {
     let best = null, bd = 80;
     for (const bu of bushes) { const d = dist(player, bu); if (d < bd) { bd = d; best = bu; } }
@@ -985,7 +1311,8 @@
     let bt = null, bd = 120;
     for (const o of obstacles) if (o.kind === 'tree' && o.tt !== 'cactus' && (o.cd || 0) <= tick) { const d = dist(player, o); if (d < bd) { bd = d; bt = o; } }
     if (!bt) { if (tick > woodMsg) { addFeed('Stand next to a tree and press E to get wood 🪵'); woodMsg = tick + 240; } return; }
-    if (player.wood >= 9) { addFeed('You can only carry 9 wood!'); return; }
+    const cap = [0, 9, 15, 25][player.pack || 1];
+    if (player.wood >= cap) { addFeed('Your backpack is full of wood (' + cap + ')! Upgrade it with U.'); return; }
     player.wood++; bt.cd = tick + 600;
     spark(bt.x, bt.y, '#2f9e44', 8, 2, 25, 5);
     sfx.pick(); addFeed('🪵 +1 wood (press F for a campfire)');
@@ -998,7 +1325,7 @@
   }
   // ----- Peacekeeper powers -----
   // ---------- Watch mode: a TV director that cuts between the tributes ----------
-  const dir = { shot: 'follow', target: null, t: 0, ang: 0, last: [], deathT: 0, deathPos: null };
+  const dir = { shot: 'follow', target: null, t: 0, ang: 0, ang0: 0, last: [], deathT: 0, deathPos: null };
   function pickShot() {
     const alive = fighters.filter(f => f.alive);
     if (!alive.length) return;
@@ -1007,6 +1334,7 @@
       let sc = 5 + Math.random() * 12 + f.hot / 8;
       if (f.tgt && f.tgt.alive && f.tgt.cur !== undefined) sc += 35;                 // somebody is fighting
       if (f.hp < 35) sc += 8;
+      if (f.hidden) sc += 22;                                                         // a sneaky one waiting in a bush
       if (tick < COUNTDOWN + 1800 && Math.hypot(f.x - corn.x, f.y - corn.y) < 500) sc += 25;   // the bloodbath at the Cornucopia
       if (dir.last.includes(f)) sc -= 30;                                             // do not show the same tribute again and again
       if (sc > bs) { bs = sc; best = f; }
@@ -1014,6 +1342,7 @@
     dir.target = best; dir.last.push(best); if (dir.last.length > 3) dir.last.shift();
     const r = Math.random(), action = best.hot > 100 || (best.tgt && best.tgt.cur !== undefined);
     dir.shot = action ? (r < 0.5 ? 'orbit' : r < 0.8 ? 'follow' : 'high') : (r < 0.55 ? 'follow' : r < 0.8 ? 'high' : 'orbit');
+    dir.ang0 = rand(0, 6.28); if (best.hidden) dir.shot = 'peek';
     dir.t = Math.round(rand(360, 600));
   }
   function directorUpdate() {
@@ -1026,6 +1355,7 @@
     let cx, cy, cz;
     if (shot === 'follow') { const a = tg.angle || 0; cx = tg.x - Math.cos(a) * 150 + Math.cos(a + 1.57) * 40; cy = tg.y - Math.sin(a) * 150 + Math.sin(a + 1.57) * 40; cz = 55; }
     else if (shot === 'orbit') { dir.ang += 0.012; cx = tg.x + Math.cos(dir.ang) * 280; cy = tg.y + Math.sin(dir.ang) * 280; cz = 110; }
+    else if (shot === 'peek') { cx = tg.x + Math.cos(dir.ang0) * 150; cy = tg.y + Math.sin(dir.ang0) * 150; cz = 26; }   // a low sneak peek at somebody hiding
     else { cx = tg.x - 420; cy = tg.y - 250; cz = 330; }                              // a high shot looking down on the action
     cx = Math.max(40, Math.min(WORLD - 40, cx)); cy = Math.max(40, Math.min(WORLD - 40, cy));
     f.x += (cx - f.x) * 0.045; f.y += (cy - f.y) * 0.045;
@@ -1071,11 +1401,33 @@
     nextEvent = tick + Math.round(rand(director ? 50 : 90, director ? 90 : 150) * 60);
     const alive = fighters.filter(f => f.alive && !f.isPlayer);
     const t = alive.length ? alive[Math.floor(Math.random() * alive.length)] : player;
-    const r = Math.random();
-    if (r < 0.34) { blazes.push({ x: t.x + rand(-200, 200), y: t.y + rand(-200, 200), life: 1500 }); banner = { t: '🎺 The Gamemakers send a WILDFIRE!', life: 200 }; }
-    else if (r < 0.67) { flood(t.x, t.y); banner = { t: '🎺 The Gamemakers send a FLOOD!', life: 200 }; }
-    else { setWeather('storm'); banner = { t: '🎺 The Gamemakers send a STORM!', life: 200 }; }
+    const night = DI.light < 0.4, r = Math.random();
+    const say = txt => { banner = { t: '🎺 ' + txt, life: 220 }; addFeed('🎺 ' + txt); };
+    if (night && r < 0.4) { say('The Gamemakers release MUTTS into the night!'); spawnMutts(3); }
+    else if (r < 0.2) { blazes.push({ x: t.x + rand(-200, 200), y: t.y + rand(-200, 200), life: 1500 }); say('A WILDFIRE is spreading!'); }
+    else if (r < 0.36) { flood(t.x, t.y); say('A FLOOD sweeps the arena!'); }
+    else if (r < 0.5) { setWeather('storm'); say('A STORM is rolling in!'); }
+    else if (r < 0.62) { setWeather('fog'); say('A thick FOG covers the arena!'); }
+    else if (r < 0.76) {
+      const br = [];
+      for (let ty = 0; ty < NT; ty++) for (let tx = 0; tx < NT; tx++) if (tkind[ty * NT + tx] === K.BRIDGE) br.push([tx, ty]);
+      if (br.length) { const b = br[Math.floor(Math.random() * br.length)]; burnBridges((b[0] + 0.5) * TS, (b[1] + 0.5) * TS, 40); say('A BRIDGE COLLAPSES!'); }
+      else { setWeather('storm'); say('A STORM is rolling in!'); }
+    }
+    else if (r < 0.9) {
+      const spot = randSpot([K.GRASS, K.FOREST, K.SAND, K.SNOW, K.FIELD, K.RUINS], 600);
+      if (spot) { crates.push({ x: spot.x, y: spot.y, r: 18, kind: 'treasure' }); say('TREASURE HUNT! Look for the golden light!'); }
+    }
+    else { spawnGift(); say('A SUPPLY DROP is coming down!'); }
     sfx.anthem();
+  }
+  function spawnMutts(n) {
+    const alive = fighters.filter(f => f.alive);
+    for (let i = 0; i < n && alive.length; i++) {
+      const t = alive[Math.floor(Math.random() * alive.length)], a = rand(0, 6.28);
+      const x = Math.max(60, Math.min(WORLD - 60, t.x + Math.cos(a) * rand(450, 700))), y = Math.max(60, Math.min(WORLD - 60, t.y + Math.sin(a) * rand(450, 700)));
+      if (passable(x, y)) addAnimal(x, y, 'mutt');
+    }
   }
   function strike(x, y) {
     lightning = 12; thunderT = 18;
@@ -1143,7 +1495,7 @@
   }
   function fogMult() {
     const i = weather.i;
-    switch (weather.shown) { case 'rain': return 1 - 0.35 * i; case 'storm': return 1 - 0.5 * i; case 'fog': return 1 - 0.75 * i; case 'snow': return 1 - 0.45 * i; default: return 1; }
+    switch (weather.shown) { case 'rain': return 1 - 0.35 * i; case 'storm': return 1 - 0.5 * i; case 'fog': return 1 - 0.9 * i; case 'snow': return 1 - 0.45 * i; default: return 1; }
   }
   function weatherLabel() { return weather.shown === 'clear' || weather.i < 0.05 ? '' : '   •   ' + WNAMES[weather.shown]; }
   function updateWeather() {
@@ -1242,7 +1594,7 @@
     for (let i = 0; i < w.count; i++) {
       const a = f.angle + (w.count > 1 ? (i - (w.count - 1) / 2) * w.spread : 0) + (Math.random() - 0.5) * jit;
       bullets.push({ x: f.x + Math.cos(a) * (f.r + 6), y: f.y + Math.sin(a) * (f.r + 6), z: z0, vz: slope * w.speed, ang: a, tgt: null,
-        vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, dmg: w.dmg * mul, owner: f, life: w.life, key: f.cur });
+        vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, dmg: w.dmg * mul * (f.ambushT > 0 ? 3 : 1) * (f.dmgBoostT > 0 ? 2 : 1) * (f.dmgMul || 1), owner: f, life: w.life, key: f.cur });
     }
     f.cd = w.cd * (f.isPlayer ? 1 : 2.4);
     if (f.ammo[f.cur] !== Infinity) {
@@ -1295,17 +1647,39 @@
     if (!peacekeeper && !watching && !player.alive) { result = 'lost'; place = alive.length + 1; endTimer = 90; return; }
     if (alive.length <= 1) {
       const w = alive[0];
-      winnerName = w ? (w.isPlayer ? 'You' : w.name) : 'Nobody';
-      result = w && w.isPlayer ? 'won' : 'ended'; place = 1; endTimer = peacekeeper ? 420 : 120;
+      winnerName = w ? (w.isPlayer ? 'You' : w.name) : 'Nobody'; winnerD = w ? (w.district || tributeDistrict()) : 0;
+      result = w && w.isPlayer ? 'won' : 'ended'; place = 1; endTimer = 420; celebrate = 420;
+      if (w) {
+        saveHof({ n: w.isPlayer ? tributeName() : w.name, d: winnerD, day: Math.floor(tick / DAY) + 1, kills: w.kills });
+        if (w.isPlayer) { best.trophies = (best.trophies || 0) + 1; saveBest(); }
+        banner = { t: '🏆 ' + (w.isPlayer ? 'You win' : w.name + ' wins') + ' the Hunger Games for District ' + winnerD + '!', life: 400 };
+        if (director) { dir.target = w; dir.shot = 'orbit'; dir.t = 9999; dir.deathT = 0; }
+      }
     }
   }
 
+  // when a tribute falls: a style for the kill, a burst of light, a body on the ground and (in the movies) slow motion
+  function killFx(f, by, cause) {
+    let style;
+    if (by && by !== f) {
+      const d = dist(by, f), k = by.cur;
+      style = by.ambushT > 0 ? '🌿 AMBUSH!' : k === 'rpg' ? '🚀 ROCKET!' : k === 'boom' ? '💥 BOOM!' : d > 450 ? '🎯 LONG SHOT ' + Math.round(d / 10) + 'm' : k === 'knives' ? '🔪 KNIVES!' : k === 'bow' ? '🏹 BOW SHOT!' : '⚔️ ELIMINATED';
+    } else style = cause === 'blast' ? '☠ DISASTER' : cause === 'wall' ? '☠ THE RED WALL' : cause === 'lava' ? '☠ LAVA' : '☠ SURVIVAL';
+    corpses.push({ x: f.x, y: f.y, color: f.color, life: 900 });
+    spark(f.x, f.y, f.color, 40, 6, 50, 10); spark(f.x, f.y, '#ffffff', 24, 8, 30, 6);
+    if (parts.length < 380) parts.push({ x: f.x, y: f.y, z: 20, vx: 0, vy: 0, vz: 2.2, life: 140, max: 140, col: '#ffe066', size: 16, float: true });   // a little golden light rises up
+    killBanner = { a: by && by !== f ? by.name : '', b: f.name, style, life: 220, near: Math.hypot(player.x - f.x, player.y - f.y) < 1200 };
+    if (director || by === player || f === player) slowT = 70;
+    shake = Math.max(shake, Math.max(0, 6 - Math.hypot(player.x - f.x, player.y - f.y) / 150));
+  }
   function hurt(f, dmg, by, cause) {
     if (!f.alive || mode === 'training') return;
+    if (f.godT > 0 || (f.isPlayer && underT > 0)) return;           // legendary power or travelling underground: nothing can hurt you
+    if (f.armor > 0 && (by || cause === 'blast' || cause === 'mutt')) { const ab = Math.min(f.armor, dmg * 0.6); f.armor -= ab; dmg -= ab; }   // armor soaks up fights
     f.hp -= dmg;
     if (by || cause === 'blast') { f.hot = 360; if (by && by.hot !== undefined) by.hot = 360; }   // (the director likes action)
     if (f.isPlayer) { dmgReason = REASON[cause] || (by && by.name ? '⚔ Hit by ' + by.name + '!' : 'Ouch!'); dmgReasonT = 90; }
-    const quiet = cause && cause !== 'boar' && cause !== 'blast';
+    const quiet = cause && cause !== 'boar' && cause !== 'blast' && cause !== 'mutt' && cause !== 'trap';
     if (quiet) { if (f.isPlayer) dmgFlash = Math.max(dmgFlash, 4); }
     else {
       f.flash = 6;
@@ -1317,6 +1691,9 @@
       f.alive = false; f.hp = 0;
       sfx.die(); setTimeout(() => sfx.cannon(), 500);
       dir.deathPos = { x: f.x, y: f.y, angle: 0 }; dir.deathT = director ? 220 : 0;
+      f.diedAt = tick;
+      if (by === player) addSponsor(10);
+      killFx(f, by, cause);
       spark(f.x, f.y, f.color, 20, 4, 35, 8);
       fallen.push({ name: f.isPlayer ? 'You' : f.name, color: f.color });
       ORDER.slice(1, 4).forEach(k => { if (f.ammo[k] > 0) crates.push({ x: f.x + rand(-30, 30), y: f.y + rand(-30, 30), r: 16, kind: k }); });
@@ -1423,6 +1800,7 @@
     if (keys['arrowleft']) f.angle -= 0.045;
     if (keys['arrowright']) f.angle += 0.045;
     if (!armed) { fwd = 0; str = 0; }
+    if (underT > 0) { fwd = 0; str = 0; }
     if (f.hidden) { if (fwd || str || keys['shift']) { f.hidden = false; addFeed('You came out of the bush.'); } else { fwd = 0; str = 0; } }
     let l = Math.hypot(fwd, str);
     if (l > 1) { fwd /= l; str /= l; l = 1; }
@@ -1440,10 +1818,12 @@
     }
     const kd = kindAt(f.x, f.y);
     f.swim = kd === K.WATER && groundH(f.x, f.y) < -10;       // deep water: you swim (slow and tiring)
-    if (f.swim) { speed *= 0.55; stamina = Math.max(0, stamina - 0.9); if (stamina <= 0) tired = true; }
+    if (f.swim) { if (f.swimmer) speed *= 1.0; else { speed *= 0.55; stamina = Math.max(0, stamina - 0.9); if (stamina <= 0) tired = true; } }
     else if (kd === K.WATER) speed *= 0.7; else if (kd === K.SNOW) speed *= 0.9;
     if (f.hp < 30) speed *= 0.8;      // limping when hurt
     if (tired) speed *= 0.75;
+    if (f.boostT > 0) speed *= 1.35;
+    speed *= f.speedMul || 1;
     const ox = f.x, oy = f.y;
     const cpa = Math.cos(f.angle), spa = Math.sin(f.angle);
     moveFighter(f, cpa * fwd - spa * str, spa * fwd + cpa * str, speed);
@@ -1455,7 +1835,7 @@
     f.stepAcc += Math.hypot(f.x - ox, f.y - oy);
     if (f.stepAcc > (crouching ? 55 : 80)) { f.stepAcc = 0; stepSound(kd, crouching ? 0.35 : sprintNow ? 1.4 : 1); }
     const holding = mouse.down || keys[' '] || touch.fireId !== null;
-    if (armed && holding && !f.hidden && !buildMode) fire(f, 1, 0.03);
+    if (armed && holding && !f.hidden && !buildMode && underT <= 0) fire(f, 1, 0.03);
     if (f.noiseT > 0) f.noiseT--;
     if (f.hp < 30 && tick % 55 === 0) beep(70, 0.12, 'sine', 0.12);          // heartbeat
     if (tired && tick % 45 === 0) noiseBurst(0.25, 1200, 0.05);               // out of breath
@@ -1503,7 +1883,7 @@
     return [dx, dy];
   }
   function randomWalkSpot(f, zr) {
-    if (!f.isPlayer && Math.random() < 0.3 && f.hp > 60 && !f.need) {   // go hunting for another tribute
+    if (!f.isPlayer && Math.random() < 0.22 && f.hp > 60 && !f.need) {   // go hunting for another tribute
       let best = null, bd = 1800;
       for (const g of fighters) { if (g === f || !g.alive || isAlly(f, g)) continue; const d = dist(f, g); if (d < bd && d > 250) { bd = d; best = g; } }
       if (best) { const x = best.x + rand(-200, 200), y = best.y + rand(-200, 200); if (passable(x, y)) { f.tx = x; f.ty = y; return; } }
@@ -1534,8 +1914,9 @@
       if (g.crouch) r *= 0.5;
       if (sprintNow) r *= 1.3;
       if (g.noiseT > 0) r *= 1.5;
-      if (g.hidden) r *= 0.12;
     }
+    if (g.hidden) r *= 0.12;
+    if (g.stealth) r *= g.stealth;
     if (DI.light < 0.4) r *= 0.7;
     const w = weather.shown;
     if (w === 'fog') r *= 1 - 0.6 * weather.i; else if (w === 'rain' || w === 'storm' || w === 'snow') r *= 1 - 0.3 * weather.i;
@@ -1547,9 +1928,29 @@
     return best;
   }
 
+  function ambush(f, g) {
+    f.hidden = false; f.ambushT = 90; f.hot = 400; g.hot = 400; f.tgt = g; f.tgtT = 60;
+    addFeed('🌿 ' + f.name + ' jumps out of a bush and ambushes ' + g.name + '!');
+    noiseBurst(0.3, 2500, 0.1);
+    if (director) { dir.target = f; dir.shot = 'orbit'; dir.t = 420; dir.deathT = 0; }
+    if (g === player) { banner = { t: '🌿 AMBUSH!', life: 90 }; shake = 5; }
+  }
   function updateBot(f) {
     if (mode === 'arena' && tick < COUNTDOWN) return;
-    const aggr = Math.min(1, 0.25 + Math.max(0, tick - COUNTDOWN) / (480 * 60));   // fighting heats up over the first 8 minutes
+    const aggr = Math.min(1, 0.25 + Math.max(0, tick - COUNTDOWN) / (600 * 60));   // fighting heats up over the first 10 minutes
+    if (f.ambushCool > 0) f.ambushCool--;
+    if (f.ambushT > 0) f.ambushT--;
+    // sneak-up: wait quietly in a bush, then jump out at anybody who walks past
+    if (f.hidden) {
+      f.hideT--;
+      for (const g of fighters) { if (g === f || !g.alive || isAlly(f, g)) continue; if (dist(f, g) < 150) { ambush(f, g); break; } }
+      if (f.hidden && f.hideT <= 0) f.hidden = false;
+      if (f.hidden) return;
+    } else if (!f.need && !f.tgt && f.ambushCool <= 0 && aggr > 0.35 && Math.random() < 0.0012) {
+      let sp = null, bd = 170;
+      for (const sc of scenery) { if (sc.t !== 'shrub' || sc.S < 30) continue; const d = Math.hypot(sc.x - f.x, sc.y - f.y); if (d < bd) { bd = d; sp = sc; } }
+      if (sp) { f.hidden = true; f.hideT = Math.round(rand(900, 2400)); f.x = sp.x; f.y = sp.y; f.ambushCool = 3600; }
+    }
     if (f.noiseT > 0) f.noiseT--;
     // what do I need?
     if (f.need === 'water' && f.thirst > 85) f.need = '';
@@ -1573,7 +1974,7 @@
         }
       }
     }
-    if (!f.tgt) for (const a of animals) { if (a.alive && a.kind === 'boar' && a.angry && dist(f, a) < 320) { f.tgt = a; break; } }   // fight back against an angry boar
+    if (!f.tgt) for (const a of animals) { if (a.alive && (a.kind === 'mutt' || (a.kind === 'boar' && a.angry)) && dist(f, a) < 320) { f.tgt = a; break; } }   // fight back against an angry boar
     if (f.tgt && !f.tgt.alive) f.tgt = null;
     const target = f.tgt, td = target ? dist(f, target) : 9999, isFighter = !!(target && target.cur !== undefined);
     let dx = 0, dy = 0, moving = true;
@@ -1590,7 +1991,7 @@
     } else if (target && isFighter && f.hp < 35) {
       dx = f.x - target.x; dy = f.y - target.y;                          // hurt: run away, shoot back sometimes
       f.angle = Math.atan2(target.y - f.y, target.x - f.x);
-      if (td < 420 && Math.random() < 0.25) fire(f, 0.28, f.aimJit, target);
+      if (td < 420 && Math.random() < 0.25) fire(f, 0.22, f.aimJit, target);
     } else {
       let crate = null, cd = 1100;
       if ((f.cur === 'sling' || f.hp < 40) && !f.need) {
@@ -1606,7 +2007,7 @@
         const approach = td > want + 40 ? 1 : td < want - 60 ? -1 : 0;
         dx = Math.cos(a) * approach + Math.cos(a + Math.PI / 2) * f.strafe * 0.7;
         dy = Math.sin(a) * approach + Math.sin(a + Math.PI / 2) * f.strafe * 0.7;
-        if (td < 520 && Math.random() < 0.9 * aggr) fire(f, 0.28, f.aimJit, target);
+        if (td < 520 && Math.random() < 0.9 * aggr) fire(f, 0.22, f.aimJit, target);
       } else if (f.need === 'water' && waterSpots.length) {
         f.wade = true;
         if (kd === K.WATER) moving = false;                              // drinking!
@@ -1626,7 +2027,7 @@
     if (Math.hypot(dx, dy) < 0.01) moving = false;
     if (moving) {
       const st = steer(f, dx, dy);
-      moveFighter(f, st[0], st[1], kd === K.WATER ? 1.3 : 2.0);
+      moveFighter(f, st[0], st[1], (kd === K.WATER ? 1.3 : 2.0) * (f.boostT > 0 ? 1.25 : 1) * (f.speedMul || 1));
     }
     f.stepAcc += Math.hypot(f.x - ox, f.y - oy);
     if (f.stepAcc > 85) { f.stepAcc = 0; const d = dist(f, player); if (d < 450) stepSound(kd, (1 - d / 450) * 0.8); }
@@ -1640,19 +2041,22 @@
   function updateAnimals() {
     for (const a of animals) {
       if (!a.alive) continue;
+      if (a.kind === 'mutt' && DI.light > 0.55) { a.alive = false; spark(a.x, a.y, '#6a6a70', 8, 2, 30, 10); continue; }   // mutts vanish at dawn
       if (a.cd > 0) a.cd--;
       if (a.flash > 0) a.flash--;
       let near = null, nd = 1e9;
       for (const f of fighters) if (f.alive) { const d = dist(a, f); if (d < nd) { nd = d; near = f; } }
       let dx = 0, dy = 0, sp = 0;
-      if (a.kind === 'boar' && a.angry && near && nd < 320) {
+      if (a.kind === 'mutt' && near && nd < 600) {
+        dx = near.x - a.x; dy = near.y - a.y; sp = 2.6;
+        if (nd < a.r + near.r + 8 && a.cd <= 0) { hurt(near, 3, null, 'mutt'); a.cd = 55; if (near.isPlayer) { dmgFlash = 14; sfx.hurt(); shake = 4; } }
+      } else if (a.kind === 'boar' && a.angry && near && nd < 320) {
         dx = near.x - a.x; dy = near.y - a.y; sp = 2.3;
-        if (nd < a.r + near.r + 8 && a.cd <= 0) { hurt(near, 6, null, 'boar'); a.cd = 70; if (near.isPlayer) { dmgFlash = 14; sfx.hurt(); shake = 4; } }
-      } else if (a.kind !== 'boar' && near && nd < (a.kind === 'rabbit' ? 230 : 290)) {
+        if (nd < a.r + near.r + 8 && a.cd <= 0) { hurt(near, 4, null, 'boar'); a.cd = 80; if (near.isPlayer) { dmgFlash = 14; sfx.hurt(); shake = 4; } }
+      } else if (a.kind !== 'boar' && a.kind !== 'mutt' && near && nd < (a.kind === 'rabbit' ? 230 : 290)) {
         dx = a.x - near.x; dy = a.y - near.y; sp = a.kind === 'rabbit' ? 3.4 : 3.0;
       } else {
-        if (a.kind === 'boar' && near && nd < 80) a.angry = true;
-        if (a.angry && !(near && nd < 420) && ++a.calm > 300) { a.angry = false; a.calm = 0; }   // boars calm down again
+                if (a.angry && !(near && nd < 420) && ++a.calm > 300) { a.angry = false; a.calm = 0; }   // boars calm down again
         if (--a.wt <= 0) { a.dir = rand(0, 6.28); a.wt = rand(60, 200); a.moving = Math.random() < 0.6; }
         if (a.moving) { dx = Math.cos(a.dir); dy = Math.sin(a.dir); sp = 0.7; }
       }
@@ -1670,7 +2074,7 @@
     const kd = kindAt(f.x, f.y), rate = f.isPlayer ? 1 : 0.5;
     const night = 1 - smooth(0.12, 1, DI.light);
     const rn = (weather.shown === 'rain' || weather.shown === 'storm') ? weather.i : 0, sn = weather.shown === 'snow' ? weather.i : 0;
-    f.hunger = Math.max(0, f.hunger - 0.0045 * rate);
+    f.hunger = Math.max(0, f.hunger - 0.0045 * rate * (f.hungerMul || 1));
     f.thirst = Math.max(0, f.thirst - ((f.isPlayer && sprintNow) ? 0.012 : 0.007) * rate);
     if (rn > 0.2) f.thirst = Math.min(100, f.thirst + 0.04 * rn);      // rain water!
     if (kd === K.WATER) {
@@ -1679,10 +2083,11 @@
     }
     let near = false;
     for (const fr of fires) if (Math.hypot(fr.x - f.x, fr.y - f.y) < 170) { near = true; break; }
+    if (f.isPlayer && !near) for (const o of obstacles) if (o.shelter && Math.abs(o.x - f.x) < 90 && Math.abs(o.y - f.y) < 90) { near = true; break; }   // a shelter keeps you warm
     let cold = kd === K.SNOW ? 0.016 + 0.012 * night : (night > 0.5 ? 0.004 : 0);
     cold += 0.008 * rn + 0.008 * sn;                                     // wet and snowy weather is cold
     if (near) f.warmth = Math.min(100, f.warmth + 0.3);
-    else if (cold > 0) f.warmth = Math.max(0, f.warmth - cold * (f.cloak > 0 ? 0.15 : 1) * rate);
+    else if (cold > 0) f.warmth = Math.max(0, f.warmth - cold * (f.cloak > 0 ? 0.15 : 1) * (f.isPlayer ? 1 : 0.25));
     else f.warmth = Math.min(100, f.warmth + 0.05);
     if (f.cloak > 0) f.cloak--;
     if (f.hunger <= 0) hurt(f, 0.03, null, 'hunger');
@@ -1696,21 +2101,34 @@
     warn('cold', f.warmth < 30, '❄️ You are freezing! Make a campfire (E then F)!');
   }
 
+  // ---------- items ----------
+  const CRATE_COL = { supplies: ['#37b24d', '#8ce99a'], cloak: ['#4dabf7', '#a5d8ff'], armor: ['#4c6ef5', '#bac8ff'], potion: ['#e03131', '#ffa8a8'], boost: ['#fab005', '#fff3bf'], nvg: ['#2f9e44', '#b2f2bb'], backpack: ['#8d5524', '#d9a066'], treasure: ['#e8b92f', '#fff1a8'], legendary: ['#9c36b5', '#eebefa'] };
+  function giveItem(f, kind, gift) {
+    if (AMMO_PACK[kind]) {
+      f.ammo[kind] += Math.round(AMMO_PACK[kind] * (gift ? 1.5 : 1) * (1 + 0.4 * ((f.pack || 1) - 1)));
+      if (f.isPlayer) f.cur = kind; else if (f.cur === 'sling') f.cur = kind;
+      return WEAPONS[kind].name;
+    }
+    switch (kind) {
+      case 'supplies': f.hunger = Math.min(100, f.hunger + 35); f.thirst = Math.min(100, f.thirst + 35); f.hp = Math.min(f.maxhp, f.hp + 20); return '🎒 Supplies (food and water)';
+      case 'cloak': f.cloak = 3600; f.warmth = 100; return '🧥 Warm cloak';
+      case 'armor': f.armor = Math.min(100, (f.armor || 0) + 60); return '🛡 Armor';
+      case 'potion': f.hp = Math.min(f.maxhp, f.hp + 60); return '🧪 Healing potion';
+      case 'boost': f.boostT = 1500; return '⚡ Speed boost';
+      case 'nvg': f.nvgT = 5400; return '🌙 Night vision';
+      case 'backpack': f.pack = Math.min(3, (f.pack || 1) + 1); return '🎒 ' + ['', 'Small', 'Medium', 'Giant'][f.pack] + ' backpack';
+      case 'treasure': f.hp = f.maxhp; f.armor = 100; f.pack = Math.min(3, (f.pack || 1) + 1); f.ammo.bow += 20; f.ammo.knives += 20; f.ammo.boom += 8; return '💎 RARE TREASURE';
+      case 'legendary': f.godT = 900; f.dmgBoostT = 2400; return '👑 LEGENDARY power';
+    }
+    return kind;
+  }
+
   function pickups(f) {
     for (let i = crates.length - 1; i >= 0; i--) {
       const c = crates[i];
       if (dist(f, c) >= f.r + c.r) continue;
-      if (AMMO_PACK[c.kind]) {
-        f.ammo[c.kind] += Math.round(AMMO_PACK[c.kind] * (c.gift ? 1.5 : 1));
-        if (f.isPlayer) { f.cur = c.kind; addFeed((c.gift ? '🎁 Gift: ' : 'Picked up ') + WEAPONS[c.kind].name + '!'); }
-        else if (f.cur === 'sling') f.cur = c.kind;
-      } else if (c.kind === 'supplies') {
-        f.hunger = Math.min(100, f.hunger + 35); f.thirst = Math.min(100, f.thirst + 35); f.hp = Math.min(f.maxhp, f.hp + 20);
-        if (f.isPlayer) addFeed('🎒 Supplies! Food and water refilled!');
-      } else if (c.kind === 'cloak') {
-        f.cloak = 3600; f.warmth = 100;
-        if (f.isPlayer) addFeed('🧥 Warm cloak! You stay warm for a minute.');
-      }
+      const nm = giveItem(f, c.kind, c.gift);
+      if (f.isPlayer) addFeed((c.gift ? '🎁 Gift: ' : c.kind === 'treasure' ? '💎 ' : 'Picked up ') + nm + '!');
       if (c.gift) f.hp = Math.min(f.maxhp, f.hp + 40);
       if (f.isPlayer) sfx.pick();
       crates.splice(i, 1);
@@ -1743,14 +2161,21 @@
   }
 
   function spawnGift() {
-    const spot = randSpot([K.GRASS, K.FOREST, K.SNOW, K.SAND, K.FIELD, K.RUINS], 0);
+    const rep = repLevel();
+    let spot = null;
+    if (rep >= 1 && player.alive && Math.random() < 0.6) {   // sponsors who like you send gifts right to you
+      for (let t = 0; t < 30 && !spot; t++) { const a = rand(0, 6.28), d = rand(150, 320), x = player.x + Math.cos(a) * d, y = player.y + Math.sin(a) * d; if (passable(x, y)) spot = { x, y }; }
+    }
+    if (!spot) spot = randSpot([K.GRASS, K.FOREST, K.SNOW, K.SAND, K.FIELD, K.RUINS], 0);
     if (!spot) return;
-    crates.push({ x: spot.x, y: spot.y, r: 18, kind: Math.random() < 0.7 ? weaponKind() : 'supplies', gift: true });
-    addFeed('🎁 A sponsor gift dropped! Look for the pink light!');
+    const rare = rep >= 3 && Math.random() < 0.3 ? ['treasure', 'legendary'] : rep >= 2 && Math.random() < 0.4 ? ['potion', 'armor', 'backpack', 'boost'] : null;
+    crates.push({ x: spot.x, y: spot.y, r: 18, kind: rare ? rare[Math.floor(Math.random() * rare.length)] : (Math.random() < 0.7 ? weaponKind() : 'supplies'), gift: true });
+    addFeed(rare ? '🎁 A RARE sponsor package dropped! Look for the pink light!' : '🎁 A sponsor gift dropped! Look for the pink light!');
     sfx.ding();
   }
 
   function onNightfall() {
+    if (mode === 'arena' && !sandbox && Math.random() < 0.5) { spawnMutts(2); addFeed('🐺 Mutts prowl the night!'); }
     sfx.anthem();
     if (fallen.length) banner = { t: '🌙 Night falls... look up at the sky', life: 220 };
     else banner = { t: '🌙 Night falls. Stay warm!', life: 180 };
@@ -1775,10 +2200,11 @@
     const started = mode !== 'arena' || tick >= COUNTDOWN;
     for (const f of fighters) {
       if (!f.alive) continue;
-      if (!f.isPlayer) updateBot(f);
+      if (!f.isPlayer) { updateBot(f); if (Math.hypot(f.x - f.lx, f.y - f.ly) > 0.2 || f.cd > 0 || f.flash > 0) f.idleT = 0; else f.idleT++; }
       if (f.cd > 0) f.cd--;
       if (f.flash > 0) f.flash--;
       if (f.hot > 0) f.hot--;
+      if (f.boostT > 0) f.boostT--; if (f.nvgT > 0) f.nvgT--; if (f.godT > 0) f.godT--; if (f.dmgBoostT > 0) f.dmgBoostT--;
       pickups(f);
       if (mode === 'arena' && started) {
         const kd = kindAt(f.x, f.y);
@@ -1789,7 +2215,9 @@
     }
     if (mode === 'arena') {
       updateAnimals();
-      updateVolcano(); updateFireflies();
+      if (player.alive && tick > COUNTDOWN && tick % 600 === 0) addSponsor(1);
+      if (celebrate > 0) { celebrate--; if (celebrate % 14 === 0) fireworks(); }
+      updateLandmarks(); updateVolcano(); updateFireflies(); updateTraps();
       const rainy = (weather.shown === 'rain' || weather.shown === 'storm') && weather.i > 0.3 ? 2 : 0;
       for (let i = fires.length - 1; i >= 0; i--) { fires[i].life -= 1 + rainy; if (fires[i].life <= 0) fires.splice(i, 1); else if (tick % 12 === 0) spark(fires[i].x, fires[i].y, '#ffa94d', 1, 0.6, 25, 3); }
       for (let i = blazes.length - 1; i >= 0; i--) {
@@ -1798,12 +2226,13 @@
         for (const f of fighters) if (f.alive && Math.hypot(f.x - bz.x, f.y - bz.y) < 90) hurt(f, 0.35, null, 'fire');
         for (const a of animals) if (a.alive && Math.hypot(a.x - bz.x, a.y - bz.y) < 90) hurtAnimal(a, 0.4, null);
         if (tick % 50 === 0) for (let k = obstacles.length - 1; k >= 0; k--) { const o = obstacles[k]; if (o.kind === 'tree' && Math.hypot(o.x - bz.x, o.y - bz.y) < 150) { spark(o.x, o.y, '#ff6b00', 10, 3, 30, 10); obstacles.splice(k, 1); break; } }
+        if (tick % 150 === 0 && bz.life > 500 && blazes.length < 14 && !rainy) { for (const o of obstacles) { if (o.kind === 'tree' && Math.hypot(o.x - bz.x, o.y - bz.y) < 230 && !blazes.some(q => Math.hypot(q.x - o.x, q.y - o.y) < 110)) { blazes.push({ x: o.x, y: o.y, life: Math.round(bz.life * 0.7) }); break; } } }   // fire spreads from tree to tree
         if (tick % 8 === 0) spark(bz.x + rand(-40, 40), bz.y + rand(-40, 40), '#ff9f1c', 1, 0.8, 25, 8);
       }
       drainFloods();
       if (tick >= nextEvent && aliveCount() > 1) gamemakerEvent();
       if (allianceOn && !sandbox && aliveCount() <= 3) { allianceOn = false; addFeed('💔 The alliances are broken! Every tribute for themselves!'); }
-      if (tick >= nextGift && !sandbox && (player.alive || ghostMode())) { nextGift = tick + 25 * 60; spawnGift(); }
+      if (tick >= nextGift && !sandbox && (player.alive || ghostMode())) { nextGift = tick + Math.round(25 * 60 * (1 - 0.15 * repLevel())); spawnGift(); }
     }
     if (mode === 'training') {
       for (const t of targets) {
@@ -1859,10 +2288,12 @@
     if (hitMarker > 0) hitMarker--;
     if (dmgFlash > 0) dmgFlash--;
     if (dmgReasonT > 0) dmgReasonT--;
+    if (slowT > 0) slowT--;
+    for (let i = corpses.length - 1; i >= 0; i--) if (--corpses[i].life <= 0) corpses.splice(i, 1);
     if (shake > 0) shake = Math.max(0, shake - 0.4);
     if (banner && --banner.life <= 0) banner = null;
     if (endTimer > 0 && --endTimer === 0) {
-      state = 'over'; unlockMouse();
+      state = 'over'; unlockMouse(); uiT = 0;
       if (!peacekeeper && !watching) {
         if (player.kills > best.kills) best.kills = player.kills;
         if (result === 'won') best.wins++;
@@ -1919,7 +2350,7 @@
     const training = mode === 'training';
     computeDI();
     const light = DI.light, l01 = (light - 0.12) / 0.88, warm = DI.warm;
-    const fogEnd = (800 + 1700 * light) * fogMult();
+    const fogEnd = 6000 * fogMult();
     const wetMul = 1 - 0.18 * ((weather.shown === 'rain' || weather.shown === 'storm') ? weather.i : 0);
     EYEABS = CAMGH + eye;
     buildPos = buildMode ? buildTarget() : null;
@@ -1998,7 +2429,8 @@
     T32.fill(0);
     const eyeAbs = EYEABS, HZr = HZ[0], HZg = HZ[1], HZb = HZ[2], maxT = fogEnd * 1.15, zr2 = zr * zr;
     const camIn = ((px - ZX) * (px - ZX) + (py - ZY) * (py - ZY)) < zr2;
-    for (let s = 0; s < NSTEPS; s++) fogT[s] = Math.max(0.25, 1 - stepT[s] / fogEnd);
+    const fogMin = 0.72 - 0.57 * (weather.shown === 'fog' ? weather.i : weather.shown === 'clear' ? 0 : 0.3 * weather.i);   // no haze in clear weather; only a fog event hides the distance
+    for (let s = 0; s < NSTEPS; s++) fogT[s] = Math.max(fogMin, 1 - stepT[s] / fogEnd);
     for (let i = 0; i < RW; i++) {
       const cc = colCos[i], sc = colSin[i], rdx = cpa * cc - spa * sc, rdy = spa * cc + cpa * sc;
       let ymin = RH, s = 0;
@@ -2147,9 +2579,11 @@
       if (Math.abs(o.x - px) > hw || Math.abs(o.y - py) > hh) continue;
       if (o.kind === 'tree') topTree(o, S);
       else if (o.kind === 'rock') { circ(o.x, o.y, o.cr, '#868e96'); circ(o.x - 4, o.y - 4, o.cr * 0.6, '#b0b7bd'); }
-      else if (o.kind === 'corn') { circ(o.x, o.y, 58, '#d9a31c'); circ(o.x, o.y, 36, '#f2c230'); circ(o.x, o.y, 14, '#7a4b00'); }
+      else if (o.kind === 'corn') { circ(o.x, o.y, 72, '#a9801a'); circ(o.x, o.y, 55, '#f2c230'); circ(o.x, o.y, 28, '#fff6c2'); circ(o.x, o.y, 10, '#5ee6ff'); }
+      else if (o.kind === 'lm') { circ(o.x, o.y, Math.max(o.cr, 24 / S), o.ent ? '#7b6a9a' : '#e0d6b8'); ctx.font = Math.max(44, 20 / S) + 'px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#000'; ctx.fillText(LM_ICON[o.lt] || '?', o.x, o.y + Math.max(14, 6 / S)); }
+      else if (o.kind === 'hedge') circ(o.x, o.y, 30, '#2f8a3c');
       else if (o.kind === 'house') { const v = o.v || 0; ctx.fillStyle = v < 0.5 ? '#9b3d2e' : '#4f5f78'; ctx.fillRect(o.x - 46, o.y - 36, 92, 72); ctx.fillStyle = v < 0.5 ? '#7a2e22' : '#3b485c'; ctx.fillRect(o.x - 46, o.y - 3, 92, 6); }
-      else { ctx.fillStyle = '#cdbba8'; ctx.fillRect(o.x - 12, o.y - 12, 24, 24); }
+      else { ctx.fillStyle = o.kind === 'cpillar' ? '#f6df8a' : '#cdbba8'; ctx.fillRect(o.x - 12, o.y - 12, 24, 24); }
     }
     if (S > 0.22) for (const sc of scenery) {   // bushes, flowers and stones when you are close enough
       if (Math.abs(sc.x - px) > hw || Math.abs(sc.y - py) > hh) continue;
@@ -2158,7 +2592,8 @@
       else if (sc.t === 'fern') circ(sc.x, sc.y, 12, '#3a8f3f');
       else if (sc.t === 'stone') circ(sc.x, sc.y, 7, '#9aa1a8');
     }
-    for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : c.kind === 'supplies' ? '#37b24d' : c.kind === 'cloak' ? '#4dabf7' : '#f59f00');
+    for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : (CRATE_COL[c.kind] ? CRATE_COL[c.kind][0] : '#f59f00'));
+    for (const t of traps) circ(t.x, t.y, 10, '#8a8f98');
     for (const a of apples) circ(a.x, a.y, 11, '#fa5252');
     for (const bu of bushes) { circ(bu.x, bu.y, 14, '#2f9e44'); if (bu.ready) { circ(bu.x - 4, bu.y, 3, '#e03131'); circ(bu.x + 4, bu.y + 3, 3, '#e03131'); } }
     for (const d of drops) circ(d.x, d.y, 11, '#b5651d');
@@ -2169,6 +2604,7 @@
     for (const bl of bullets) circ(bl.x, bl.y, 4, '#fff');
     for (const f of fighters) {
       if (!f.alive) continue;
+      if (!ghostMode() && f !== player && (f.idleT >= 360 || f.hidden)) continue;
       const fx = ix(f), fy = iy(f);
       ctx.strokeStyle = f.isPlayer ? '#ffe066' : 'rgba(0,0,0,.6)'; ctx.lineWidth = 4;
       circ(fx, fy, Math.max(17, 6 / S), f.color); ctx.stroke();
@@ -2302,6 +2738,113 @@
     if (u < -0.13 && u > -0.38) P(0.5, 0.58, g);
   }
 
+  const DCOL = ['#ffffff', '#ffd43b', '#868e96', '#4dabf7', '#4c6ef5', '#d9480f', '#74c0fc', '#37b24d', '#be4bdb', '#fab005', '#e8590c', '#f08c00', '#2f9e44', '#c92a2a'];
+  function drawLandmark(s, o, u, au, tm) {
+    const sx = spX;
+    switch (o.lt) {
+      case 'castle': {
+        const stone = (sx & 1) ? '#9aa0a6' : '#8d949a', dark = '#6f767c';
+        if (au < 0.98) { P(0.5, 1, u < 0 ? stone : dark); if ((Math.floor(u * 14) & 1) === 0) P(0.45, 0.5, stone); }
+        if (au < 0.28) { P(0.12, 1, u < 0 ? stone : dark); if ((Math.floor(u * 12) & 1) === 0) P(0.07, 0.12, stone); P(0.3, 0.38, '#2a2f36'); }
+        if (Math.abs(au - 0.82) < 0.14) { P(0.2, 1, u < 0 ? stone : dark); if ((Math.floor(u * 16) & 1) === 0) P(0.15, 0.2, stone); P(0.3, 0.38, '#2a2f36'); }
+        if (au < 0.1) P(0.62, 1, '#1a1c20');
+        if (au < 0.025) P(0.0, 0.12, '#c92a2a');
+        break;
+      }
+      case 'temple': {
+        const top = 0.12 + Math.min(5, Math.floor(au * 5.5)) * 0.16;
+        if (au < 0.95) { P(top, 1, u < 0 ? '#7a8a5a' : '#66764a'); P(top, top + 0.03, '#a8c070'); if (((sx >> 1) & 3) === 0) P(top, top + 0.12, '#3f6b2a'); }
+        if (au < 0.12) P(0.55, 1, '#14110d');
+        if (au < 0.04) P(0.02, 0.12, Math.sin(tm * 10) > 0 ? '#ffb347' : '#ffe066');
+        break;
+      }
+      case 'treehouse': {
+        if (au < 0.13) P(0.4, 1, u < 0 ? '#7a5230' : '#5c3b1e');
+        const B = [[-0.5, 0.28, 0.5, 0.22], [0.5, 0.28, 0.5, 0.22], [0, 0.14, 0.62, 0.2], [0, 0.34, 0.6, 0.2]];
+        for (const q of B) blob(u, q[0], q[1], q[2], q[3], '#1f6a2c');
+        for (const q of B) blob(u, q[0] - 0.04, q[1] - 0.04, q[2] * 0.85, q[3] * 0.8, '#2f8a3c');
+        for (const hx of [-0.5, 0.5]) if (Math.abs(u - hx) < 0.17) { if (Math.abs(u - hx) < 0.14) { P(0.5, 0.62, '#b0814f'); P(0.53, 0.58, '#ffe08a'); } P(0.44, 0.5, '#9b3d2e'); }
+        if (au > 0.13 && au < 0.38) { P(0.62, 0.64, '#8d5524'); P(0.8, 0.82, '#8d5524'); }
+        break;
+      }
+      case 'lighthouse': {
+        const top = 0.1 + au * 0.5;
+        if (au < 0.3) for (let k = 1; k < 9; k++) { const b0 = k * 0.11, b1 = b0 + 0.11; if (b1 > top) P(Math.max(top, b0), b1, (k & 1) ? '#ffffff' : '#d9362b'); }
+        if (au < 0.4) P(0.07, 0.1, '#343a40');
+        if (au < 0.2) P(0.0, 0.07, Math.sin(tm * 4) > -0.3 ? '#fff3a0' : '#ffd43b');
+        break;
+      }
+      case 'shipwreck': {
+        const top = 0.45 + u * 0.22, bot = 1 - 0.3 * au * au;
+        if (au < 0.95) { P(top, bot, (sx & 3) ? '#8d5524' : '#6b4423'); if (u > 0.3 && (Math.floor(u * 9) & 1) === 0) P(top - 0.15, top, '#6b4423'); }
+        if (Math.abs(u + 0.2) < 0.03) P(0, 0.5, '#6b4423');
+        if (u > -0.2 && u < 0.12) P(0.05, 0.32, '#d8d2c0');
+        break;
+      }
+      case 'fall':
+        P(0, 1, u < 0 ? '#7d848c' : '#6d747b');
+        if (au < 0.4) P(0, 1, ((sx + Math.floor(tm * 10)) % 3) === 0 ? '#ffffff' : '#9bdcff');
+        if (au < 0.6) P(0.9, 1, '#e8f6ff');
+        break;
+      case 'hospital':
+        if (au < 0.97) { P(0.2, 1, au > 0.93 ? '#adb5bd' : '#f1f3f5'); P(0.2, 0.25, '#ced4da'); }
+        if (Math.abs(u) < 0.06) P(0.32, 0.62, '#e03131');
+        if (Math.abs(u) < 0.18) P(0.42, 0.52, '#e03131');
+        if (Math.abs(Math.abs(u) - 0.6) < 0.1 || Math.abs(Math.abs(u) - 0.85) < 0.06) P(0.66, 0.78, '#8ec5e8');
+        if (Math.abs(u) < 0.1) P(0.8, 1, '#74c0fc');
+        break;
+      case 'museum':
+        if (au < 0.97) { P(0.14 + au * 0.2, 0.3, '#e9dcb4'); P(0.3, 0.9, '#f1e9d2'); if ((Math.floor((u + 1) * 5) % 2) === 0 && au < 0.9) P(0.3, 0.9, '#fff8e1'); }
+        P(0.9, 1, '#ced4da');
+        if (au < 0.05) P(0.0, 0.14, '#ffd43b');
+        break;
+      case 'tribute':
+        if (au < 0.97) P(0.5, 1, '#c5c0e0');
+        if (au < 0.8) { const h = Math.sqrt(1 - (au / 0.8) * (au / 0.8)); P(0.5 - 0.4 * h, 0.5, '#8f86c4'); P(0.5 - 0.4 * h, 0.53 - 0.4 * h, '#e5dbff'); }
+        if (Math.abs(au - 0.6) < 0.05) P(0.55, 0.85, '#e03131');
+        if (au < 0.1) P(0.7, 1, '#5c5470');
+        break;
+      case 'stadium':
+        P(0.3 + 0.4 * (1 - Math.sqrt(Math.max(0, 1 - au * au))), 1, ((Math.floor(u * 18)) & 1) ? '#d96c4a' : '#e8c7a0');
+        if (Math.abs(au - 0.8) < 0.015) { P(0.0, 0.5, '#868e96'); P(0.0, 0.08, '#fffbd0'); }
+        break;
+      case 'warehouse': {
+        const top = 0.28 + au * 0.12;
+        P(top, 1, u < 0 ? '#8a9199' : '#7b828a'); P(top, top + 0.04, '#6a7078');
+        if (Math.abs(u) < 0.28) P(0.5, 1, (Math.floor(u * 40) & 1) ? '#b8c0c8' : '#a9b1b9');
+        if (Math.abs(u + 0.6) < 0.12) P(0.72, 1, '#a9744f');
+        break;
+      }
+      case 'tower':
+        if (au < 0.3) P(0.3, 1, u < 0 ? '#c9ced4' : '#a9afb6');
+        if (au < 0.8) { P(0.12, 0.3, '#2b3a4a'); P(0.16, 0.24, '#7ad7ff'); }
+        if (au < 0.9) P(0.1, 0.12, '#868e96');
+        if (au < 0.04) P(0.0, 0.1, Math.sin(tm * 6) > 0 ? '#ff6b6b' : '#868e96');
+        break;
+      case 'viewing':
+        if (au < 0.97) for (let r = 0; r < 4; r++) { const y0 = 0.35 + r * 0.14; P(y0, y0 + 0.14, (r & 1) ? '#6c7fae' : '#8b9bc9'); }
+        P(0.2, 0.3, '#e9ecef');
+        if (Math.abs(au - 0.9) < 0.02) P(0.2, 1, '#868e96');
+        break;
+      case 'hq':
+        if (au < 0.97) { P(0.35, 1, '#e9ecef'); P(0.22, 0.35, '#495057'); }
+        if (Math.abs(u - 0.55) < 0.03) P(0, 0.35, '#ced4da');
+        if (u > 0.58 && u < 0.95) P(0.02, 0.22, DCOL[o.dn || 1]);
+        if (Math.abs(u + 0.3) < 0.1) P(0.55, 1, '#5a3a1e');
+        if (Math.abs(u - 0.15) < 0.1) P(0.5, 0.65, '#8ec5e8');
+        break;
+      case 'cave': { const h = Math.sqrt(Math.max(0, 1 - au * au)); P(1 - h, 1, u < 0 ? '#868e96' : '#6f767d'); if (au < 0.4) P(0.55 + au * 0.5, 1, '#0c0c10'); break; }
+      case 'bunker': { const h = Math.sqrt(Math.max(0, 1 - au * au)); P(1 - 0.7 * h, 1, '#4d7a3a'); if (au < 0.25) { P(0.55, 1, '#5c6670'); P(0.6, 0.64, '#adb5bd'); } if (au < 0.05) P(0.4, 0.5, Math.sin(tm * 4) > 0 ? '#ffd43b' : '#5c6670'); break; }
+      case 'lab': { if (au < 0.97) { P(0.4, 1, '#e9ecef'); const h = Math.sqrt(1 - (au / 0.97) * (au / 0.97)); P(0.4 - 0.3 * h, 0.4, '#ced4da'); } if (au < 0.2) P(0.55, 1, '#5ee6ff'); if (au > 0.9) P(0.4, 1, '#5ee6ff'); break; }
+      case 'base': if (au < 0.95) P(0.45, 1, (sx & 2) ? '#4a5a3a' : '#3b4a2e'); if (au < 0.2) P(0.6, 1, '#1a1c20'); if (Math.abs(u - 0.6) < 0.03) P(0.0, 0.45, '#868e96'); break;
+      case 'ucity': {
+        if (au > 0.7 && au < 0.9) P(0.15, 1, '#2b3548');
+        if (au <= 0.9) { const top = 0.15 + 0.35 * (1 - Math.sqrt(Math.max(0, 1 - (au / 0.9) * (au / 0.9)))); P(top - 0.04, top, '#c77dff'); if (au < 0.7) P(Math.max(0.3, top), 1, '#0d0a1a'); }
+        break;
+      }
+    }
+  }
+
   function sliceSprite(s, u, tm) {
     const au = Math.abs(u), o = s.o;
     switch (s.type) {
@@ -2379,19 +2922,56 @@
         if (u > 0.4 && u < 0.55) P(0.0, 0.3, '#7a4b3a');                              // chimney
         break;
       }
+      case 'corpse':
+        if (au < 0.72) P(0.35, 1, o.color); else P(0.55, 1, '#3b3b4f');
+        blob(u, -0.82, 0.5, 0.2, 0.42, '#ffd8b0');
+        break;
+      case 'lm': drawLandmark(s, o, u, au, tm); break;
+      case 'hedge':
+        if (au < 0.97) { const top = 0.12 + 0.04 * Math.sin(u * 11 + (o.v || 0) * 6); P(top, 1, ((Math.floor(u * 9 + (o.v || 0) * 5)) & 1) ? '#2b7a34' : '#256a2c'); P(top, top + 0.08, '#3fae55'); }
+        break;
       case 'pillar':
         if (au < 0.8) { const top = 0.05 + (((Math.floor((u + 1) * 3)) & 1) ? 0.12 : 0); P(top, 1, au > 0.6 ? '#9d8b7a' : '#cdbba8'); }
         break;
-      case 'corn': {   // a golden horn: wide mouth on the left, curling tip on the right
-        const top = 0.05 + Math.abs(u - 0.3) * (u < 0.3 ? 0.66 : 1.45), stripe = ((Math.floor(u * 7 + 7)) & 1) ? '#f2c230' : '#d9a31c';
-        if (top < 1) { P(top, 1, stripe); if (u > -0.55 && u < -0.42) P(top, 1, '#fff1a8'); }
-        if (u > -0.97 && u < -0.43) {   // the opening, full of food
-          const d = (u + 0.7) / 0.27, h = 0.2 * Math.sqrt(Math.max(0, 1 - d * d));
-          P(0.75 - h, 0.75 + h, '#4a2e00');
-          if (Math.abs(d) < 0.8) { const f = Math.floor((u + 1) * 12) % 4; P(0.6 - 0.04 * f, 0.7 - 0.04 * f, f === 0 ? '#e03131' : f === 1 ? '#fab005' : f === 2 ? '#40c057' : '#ff922b'); }
+      case 'corn': {   // the Capitol's Cornucopia: a golden palace with terraces, arches, a tall glowing tower and waterfalls
+        const gold = (spX & 2) ? '#e8b92f' : '#d9a82b', goldL = '#f6df8a', goldD = '#a9801a', neon = '#5ee6ff', glass = '#7ad7ff';
+        if (au > 0.2 && au < 1) {   // curved golden wings sweeping out from the tower
+          const top = 0.62 + (au - 0.2) * 0.45;
+          P(top, 0.9, gold); P(top, top + 0.025, goldL);
+          const arch = Math.abs(((au - 0.2) * 5) % 1 - 0.5);
+          if (arch < 0.22 && au < 0.93) P(top + 0.08, 0.9, arch < 0.14 ? '#7ad7ff' : '#0f2f4a');   // arches, lit from inside
+          if (Math.abs(au - 0.45) < 0.02 || Math.abs(au - 0.7) < 0.02 || Math.abs(au - 0.93) < 0.02) P(top - 0.07, 0.9, goldL);   // pillars
         }
+        if (au < 0.5) {   // the second level: a balcony block with glowing windows
+          P(0.42, 0.9, au > 0.46 ? goldD : gold); P(0.42, 0.45, goldL);
+          if (au < 0.4 && au > 0.08) { P(0.54, 0.6, glass); P(0.68, 0.74, glass); }
+        }
+        if (Math.abs(au - 0.62) < 0.07) { const th = 0.3 + Math.abs(au - 0.62) * 3; P(th, 0.7, goldL); P(th, th + 0.02, neon); }   // side towers
+        if (au < 0.2) {   // the tall central tower with neon rings
+          const top = 0.03 + au * 1.9;
+          P(top, 0.5, u < 0 ? goldL : gold);
+          for (let b = 0.12; b < 0.46; b += 0.07) if (b > top) P(b, b + 0.012, neon);
+          if (au < 0.07) { P(0.2, 0.26, glass); P(0.34, 0.4, glass); }
+        }
+        if (au < 0.05) P(0.0, 0.05, Math.sin(tm * 3) > 0 ? '#ffffff' : '#fff6c2');   // glowing tip
+        P(0.9, 1, u < 0 ? '#e2b234' : '#c99a22');                                    // golden terraces
+        if (au < 0.93) P(0.88, 0.9, '#fff3b0');
+        if (Math.abs(au - 0.36) < 0.025 || Math.abs(au - 0.82) < 0.025) P(au < 0.5 ? 0.6 : 0.72, 0.9, ((spX + Math.floor(tm * 9)) % 3) === 0 ? '#ffffff' : '#7fd0ff');   // waterfalls
+        if ((Math.floor(u * 22) & 3) === 0) P(0.86, 0.88, '#fffbd0');                // lights along the edges
         break;
       }
+      case 'cpillar':
+        if (au < 0.5) { P(0.04, 1, u < 0 ? '#f6df8a' : '#d9a82b'); P(0.0, 0.06, '#fff3b0'); if (au < 0.3) P(0.9, 1, '#a9801a'); }
+        break;
+      case 'arch':
+        if (au > 0.78 && au < 0.95) P(0.2, 1, au < 0.86 ? '#f6df8a' : '#d9a82b');
+        if (au <= 0.95) { const top = 0.12 + 0.5 * (1 - Math.sqrt(Math.max(0, 1 - (au / 0.95) * (au / 0.95)))); if (top < 0.62) { P(top - 0.1, top - 0.06, '#d9a82b'); P(top - 0.06, top + 0.05, '#fff3b0'); } }
+        break;
+      case 'orb': { const pulse = 0.6 + 0.4 * Math.sin(tm * 2 + (o.v || 0) * 6), h = Math.sqrt(Math.max(0, 1 - au * au)) * 0.5; P(0.5 - h, 0.5 + h, pulse > 0.7 ? '#ffffff' : '#fff0a0'); break; }
+      case 'waterfall':
+        if (au < 0.9) P(0, 1, ((spX + Math.floor(tm * 8)) % 3) === 0 ? '#ffffff' : '#7fd0ff');
+        if (au > 0.8) P(0.85, 1, '#e8f6ff');
+        break;
       case 'fire': {
         const fl = 0.6 + 0.4 * Math.sin(tm * 14 + s.ph);
         if (au < 0.95) P(0.15 + au * 0.7 / fl * 0.8, 0.85, '#ff9f1c');
@@ -2406,9 +2986,10 @@
           if (au > 0.85) P(0.15, 1, '#a61e4d');
           P(0.15, 0.3, '#faa2c1');
         } else {
-          P(0.15, 1, o.kind === 'supplies' ? '#37b24d' : o.kind === 'cloak' ? '#4dabf7' : '#f59f00');
+          const cc = CRATE_COL[o.kind] || ['#f59f00', '#ffd43b'];
+          P(0.15, 1, cc[0]);
           if (au > 0.85) P(0.15, 1, '#5c3b1e');
-          P(0.15, 0.3, o.kind === 'supplies' ? '#8ce99a' : o.kind === 'cloak' ? '#a5d8ff' : '#ffd43b');
+          P(0.15, 0.3, cc[1]);
           if (au < 0.4) P(0.45, 0.85, WEAPONS[o.kind] ? WEAPONS[o.kind].col : '#ffffff');
         }
         break;
@@ -2443,6 +3024,21 @@
         if (au > 0.18 && au < 0.5) P(0.02, 0.2, '#f1e3c8');
         if (au > 0.05 && au < 0.15) P(0.22, 0.27, '#222222');
         break;
+      case 'mutt':
+        if (au < 0.85) { const h = Math.sqrt(1 - (au / 0.85) * (au / 0.85)) * 0.3; P(0.62 - h, 0.62 + h, o.flash > 0 ? '#ffffff' : '#25252d'); }
+        if (au > 0.1 && au < 0.6) P(0.85, 1, '#17171c');
+        if (au < 0.22) P(0.2, 0.55, '#2d2d36');
+        if (au > 0.06 && au < 0.2) P(0.3, 0.36, '#ff2222');
+        if (au > 0.14 && au < 0.28) P(0.05, 0.22, '#25252d');
+        break;
+      case 'trap':
+        if (au < 0.95) P(0.8, 1, '#5a4a3a');
+        if (au < 0.95) { const sp = Math.abs(((u + 1) * 3) % 1 - 0.5); P(o.cd > 0 ? 0.75 : 0.1 + sp * 1.4, 0.82, '#9aa1a8'); }
+        break;
+      case 'torch':
+        if (au < 0.12) P(0.35, 1, '#6b4423');
+        if (au < 0.35) P(au * 0.9, 0.38, Math.sin(tm * 12 + (o.v || 0) * 9) > 0 ? '#ff9f1c' : '#ffe066');
+        break;
       case 'boar':
         if (au < 0.9) { const h = Math.sqrt(1 - (au / 0.9) * (au / 0.9)) * 0.38; P(0.62 - h, 0.62 + h, o.flash > 0 ? '#ffffff' : '#5c4033'); }
         if (au > 0.15 && au < 0.6) P(0.85, 1, '#3d2b22');
@@ -2468,12 +3064,12 @@
     }
   }
 
-  const SHADOW = { bot: 1, tree: 1, rock: 1, pillar: 1, house: 1, corn: 1, bush: 1, shrub: 1, rabbit: 1, deer: 1, boar: 1, fire: 1, target: 1 };
+  const SHADOW = { bot: 1, tree: 1, rock: 1, pillar: 1, house: 1, lm: 1, hedge: 1, corn: 1, bush: 1, shrub: 1, rabbit: 1, deer: 1, boar: 1, fire: 1, target: 1 };
   // sprite records are re-used every frame so the game does not create garbage (that causes stutter)
   const SPR = [], ORD = [], bySpriteDepth = (a, c) => c.fz - a.fz;
   let sprN = 0, sprCpa = 1, sprSpa = 0, sprFog = 1000;
   function addSprite(x, y, z0, S, ww, type, o, abs) {
-    const lim = (type === 'tree' || type === 'rock' || type === 'pillar' || type === 'house') ? Math.min(sprFog, 1500) : (type === 'shrub' || type === 'fern' || type === 'flower' || type === 'reed' || type === 'stone') ? Math.min(sprFog, 800) : sprFog;
+    const lim = (type === 'tree' || type === 'rock' || type === 'pillar' || type === 'house') ? Math.min(sprFog, 2800) : (type === 'shrub' || type === 'fern' || type === 'flower' || type === 'reed' || type === 'stone' || type === 'hedge') ? Math.min(sprFog, 1100) : sprFog;
     const dx = x - CAMX, dy = y - CAMY;
     if (dx > lim || dx < -lim || dy > lim || dy < -lim) return null;
     const fz = dx * sprCpa + dy * sprSpa;
@@ -2489,14 +3085,15 @@
   function drawSprites(cpa, spa, tm, fogEnd) {
     sprN = 0; sprCpa = cpa; sprSpa = spa; sprFog = fogEnd;
     const training = mode === 'training';
-    for (const f of fighters) if (f.alive && (f !== player || (camMode === 1 && !f.hidden))) addSprite(ix(f), iy(f), 0, 46, 50, 'bot', f, false);
+    for (const f of fighters) if (f.alive && (f !== player ? (!f.hidden || ghostMode()) : (camMode === 1 && !f.hidden))) { const r = addSprite(ix(f), iy(f), 0, 46, 50, 'bot', f, false); if (r && f.hidden) r.alpha = 0.4; }   // (spectators see through the bushes)
     for (const ob of obstacles) addSprite(ob.x, ob.y, 0, ob.S, ob.ww, ob.kind, ob, false);
-    for (const sc of scenery) addSprite(sc.x, sc.y, 0, sc.S, sc.ww, sc.t, sc, false);
+    for (const sc of scenery) addSprite(sc.x, sc.y, sc.z || 0, sc.S, sc.ww, sc.t, sc, false);
     if (!training && TH) {   // little blades of grass close to you
       const R = 10, ccx = (CAMX / CELL) | 0, ccy = (CAMY / CELL) | 0;
       for (let cy = ccy - R; cy <= ccy + R; cy++) for (let cx = ccx - R; cx <= ccx + R; cx++) {
         if (cx < 0 || cy < 0 || cx >= GW || cy >= GW) continue;
         const ci = cy * GW + cx, kd = TCK[ci];
+        if (mode === 'arena' && Math.hypot((cx + 0.5) * CELL - corn.x, (cy + 0.5) * CELL - corn.y) < 340) continue;
         if (!(kd === K.GRASS || kd === K.FOREST || kd === K.FIELD || kd === K.SAND || kd === K.SNOW) || TH[ci] < 1) continue;
         const hh = Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663), hq = Math.imul(hh ^ (hh >>> 13), 1274126177);
         if ((hq & 3) === 0) continue;
@@ -2507,8 +3104,8 @@
     for (const c of crates) {
       const bob = 4 + Math.sin(tm * 3 + c.x) * 3, S = c.gift ? 38 : 30;
       addSprite(c.x, c.y, bob, S, S, 'crate', c, false);
-      const r = addSprite(c.x, c.y, 0, c.gift ? 500 : 130, c.gift ? 14 : 8, 'beam', null, false);
-      if (r) { r.col = c.gift ? '#f783ac' : '#ffe066'; r.alpha = c.gift ? 0.4 : 0.25; }
+      const big = c.gift || c.kind === 'treasure' || c.kind === 'legendary', r = addSprite(c.x, c.y, 0, big ? 500 : 130, big ? 14 : 8, 'beam', null, false);
+      if (r) { r.col = c.gift ? '#f783ac' : c.kind === 'treasure' ? '#ffd43b' : c.kind === 'legendary' ? '#da77f2' : '#ffe066'; r.alpha = big ? 0.4 : 0.25; }
     }
     if (mode === 'arena') { const r = addSprite(corn.x, corn.y, 0, 600, 12, 'beam', null, false); if (r) { r.col = '#ffe066'; r.alpha = 0.22; } }
     if (volcano) {   // the glow of the crater
@@ -2520,7 +3117,9 @@
     for (const d of drops) addSprite(d.x, d.y, 2, 16, 18, 'meat', d, false);
     for (const fr of fires) { const r = addSprite(fr.x, fr.y, 0, 40, 36, 'fire', null, false); if (r) r.ph = fr.ph; }
     for (const bz of blazes) { const r = addSprite(bz.x, bz.y, 0, 90, 80, 'fire', null, false); if (r) r.ph = bz.life * 0.01; }
-    for (const a of animals) if (a.alive) addSprite(a.x, a.y, 0, a.kind === 'rabbit' ? 18 : a.kind === 'deer' ? 62 : 30, a.kind === 'deer' ? 56 : a.kind === 'boar' ? 44 : 22, a.kind, a, false);
+    for (const a of animals) if (a.alive) addSprite(a.x, a.y, 0, a.kind === 'rabbit' ? 18 : a.kind === 'deer' ? 62 : a.kind === 'mutt' ? 36 : 30, a.kind === 'deer' ? 56 : a.kind === 'boar' ? 44 : a.kind === 'mutt' ? 58 : 22, a.kind, a, false);
+    for (const t of traps) addSprite(t.x, t.y, 0, 14, 40, 'trap', t, false);
+    for (const c of corpses) { const r = addSprite(c.x, c.y, 0, 14, 46, 'corpse', c, false); if (r) r.alpha = Math.min(1, c.life / 150); }
     for (const t of targets) if (t.alive) addSprite(t.x, t.y, 0, 64, 64, 'target', null, false);
     for (const bl of bullets) {
       const w = WEAPONS[bl.key], r = addSprite(bl.x, bl.y, bl.z - w.size / 2, w.size, w.size, 'dot', null, true);
@@ -2543,6 +3142,9 @@
         else if (it.t === 'berry') r = addSprite(buildPos.x, buildPos.y, 0, 26, 32, 'bush', { ready: true }, false);
         else if (it.t === 'flower') r = addSprite(buildPos.x, buildPos.y, 0, 14, 16, 'flower', { v: 0.3 }, false);
         else if (it.t === 'crate') r = addSprite(buildPos.x, buildPos.y, 4, 30, 30, 'crate', { kind: 'supplies' }, false);
+        else if (it.t === 'shelter') { const o = { x: buildPos.x, y: buildPos.y, kind: 'house', v: 0.5 }; sizeObstacle(o); r = addSprite(o.x, o.y, 0, 62, 100, 'house', o, false); }
+        else if (it.t === 'trap') r = addSprite(buildPos.x, buildPos.y, 0, 14, 40, 'trap', { cd: 0 }, false);
+        else if (it.t === 'decor') r = addSprite(buildPos.x, buildPos.y, 0, 38, 20, 'torch', { v: 0.5 }, false);
         else { const o = { x: buildPos.x, y: buildPos.y, r: 20, kind: 'tree', tt: it.t, v: 0.5 }; sizeObstacle(o); r = addSprite(o.x, o.y, 0, o.S, o.ww, 'tree', o, false); }
         if (r) { r.alpha = canBuildAt(buildPos.x, buildPos.y, it.t) ? 0.6 : 0.2; }
       }
@@ -2560,7 +3162,7 @@
       spTop = hor - (s.z0 + s.S - EYEABS) * sc; spH = s.S * sc;
       if (spTop > RH || spTop + spH < 0) continue;
       const x0 = Math.max(0, Math.floor(sx - halfw)), x1 = Math.min(RW - 1, Math.ceil(sx + halfw));
-      let fade = s.fz > s.lim * 0.6 ? Math.max(0, (s.lim - s.fz) / (s.lim * 0.4)) : 1;
+      let fade = s.fz > s.lim * 0.85 ? Math.max(0, (s.lim - s.fz) / (s.lim * 0.15)) : 1;
       if (s.type === 'tuft') fade = Math.min(fade, Math.max(0, (260 - s.fz) / 90));
       if (fade <= 0) continue;
       spAlpha = s.alpha * fade;
@@ -2663,11 +3265,11 @@
     const dot = (x, y, col, r) => { const p = rel(x, y); ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill(); };
     const pulse = 3 + Math.sin(performance.now() / 150) * 1.5;
     if (mode === 'arena') dot(corn.x, corn.y, '#ffe066', 4);
-    for (const c of crates) dot(c.x, c.y, c.gift ? '#f783ac' : c.kind === 'supplies' ? '#69db7c' : c.kind === 'cloak' ? '#74c0fc' : '#ffd43b', c.gift ? pulse : 2.5);
+    for (const c of crates) dot(c.x, c.y, c.gift ? '#f783ac' : (CRATE_COL[c.kind] ? CRATE_COL[c.kind][1] : '#ffd43b'), (c.gift || c.kind === 'treasure' || c.kind === 'legendary') ? pulse : 2.5);
     for (const t of targets) if (t.alive) dot(t.x, t.y, '#fff', 2.5);
     for (const fr of fires) dot(fr.x, fr.y, '#ff922b', 2.5);
     for (const bz of blazes) dot(bz.x, bz.y, '#ff4d00', 4);
-    for (const f of fighters) if (f.alive && f !== player) dot(f.x, f.y, '#ff3b3b', 3);
+    for (const f of fighters) if (f.alive && f !== player && (ghostMode() || revealT > 0 || (f.idleT < 360 && !f.hidden))) dot(f.x, f.y, '#ff3b3b', 3);
     ctx.restore();
     ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(cx, cy - 7); ctx.lineTo(cx - 5, cy + 5); ctx.lineTo(cx + 5, cy + 5); ctx.fill();
@@ -2685,6 +3287,24 @@
     });
   }
 
+  // name tags for tributes far away (you can spot anybody who is moving or fighting)
+  function drawTags() {
+    if (camMode === 2 || state !== 'play') return;
+    const kx = vw / RW, ky = vh / RH, cpa = Math.cos(player.angle), spa = Math.sin(player.angle);
+    for (const f of fighters) {
+      if (!f.alive || f === player) continue;
+      if (!ghostMode() && (f.idleT >= 360 || f.hidden)) continue;
+      const dx = f.x - CAMX, dy = f.y - CAMY, fz = dx * cpa + dy * spa;
+      if (fz < 300) continue;
+      const sx = RW / 2 + (-dx * spa + dy * cpa) * focal / fz;
+      if (sx < 0 || sx > RW) continue;
+      const sy = HOR - (surfH(f.x, f.y) + 60 - EYEABS) * focal / fz, cl = clipYAt(Math.min(RW - 1, Math.max(0, Math.round(sx))), fz);
+      if (cl < 0 || sy > cl) continue;
+      const X = sx * kx, Y = Math.max(24, sy * ky);
+      ctx.fillStyle = f.color; ctx.beginPath(); ctx.moveTo(X, Y + 10); ctx.lineTo(X - 7, Y - 2); ctx.lineTo(X + 7, Y - 2); ctx.fill();
+      text(f.name + '  ' + Math.round(fz / 10) + 'm', X, Y - 8, 12, '#ffffff');
+    }
+  }
   function drawBuildBar() {
     const n = BUILD.length, bw = Math.min(74, (vw - 20) / n), x0 = vw / 2 - bw * n / 2;
     ctx.fillStyle = 'rgba(10,5,30,.82)'; ctx.fillRect(x0 - 8, vh - 112, bw * n + 16, 106);
@@ -2692,7 +3312,7 @@
       const sel = i === buildSel, mx = x0 + i * bw + (bw - 4) / 2;
       ctx.fillStyle = sel ? 'rgba(255,212,59,.9)' : 'rgba(255,255,255,.12)'; ctx.fillRect(x0 + i * bw, vh - 62, bw - 4, 50);
       text(it.icon, mx, vh - 34, 24, '#000');
-      text(String(i === 9 ? 0 : i + 1), x0 + i * bw + 10, vh - 48, 11, sel ? '#000' : '#aaa');
+      text(i > 9 ? '' : String(i === 9 ? 0 : i + 1), x0 + i * bw + 10, vh - 48, 11, sel ? '#000' : '#aaa');
     });
     const it = BUILD[buildSel];
     text('🏗️ BUILD MODE: ' + it.name + '   •   left-click ' + (it.t === 'delete' ? 'deletes' : 'places') + '   •   right-click deletes', vw / 2, vh - 92, 14, '#ffe066');
@@ -2715,7 +3335,8 @@
     }
     for (const p of pops) { ctx.globalAlpha = Math.min(1, p.life / 20); text(p.t, cx + 40, cy - 20 - (45 - p.life) * 0.8, 26, '#ffe066'); ctx.globalAlpha = 1; }
     if (!ghost && player.crouch) text('🥷 sneaking', cx, cy + 56, 14, '#a5d8ff');
-    if (!ghost && mode === 'arena' && player.alive) { const nf = nearestFood(); if (nf) text('Press E to eat ' + nf.icon, cx, cy + 84, 22, '#ffe066'); if (!player.hidden && nearHideSpot()) text('Press H to hide in the bush 🌿', cx, cy + (nf ? 112 : 84), 20, '#b2f2bb'); }
+    if (!ghost && mode === 'arena' && player.alive) { const nf = nearestFood(); if (nf) text('Press E to eat ' + nf.icon, cx, cy + 84, 22, '#ffe066'); if (!player.hidden && nearHideSpot()) text('Press H to hide in the bush 🌿', cx, cy + (nf ? 112 : 84), 20, '#b2f2bb'); const ne = nearestEntrance(); if (ne) text('Press E to go underground 🕳️ (' + LM[ne.lt].name + ')', cx, cy + 140, 18, '#d0bfff'); }
+    if (mode === 'arena' && camMode !== 2) { const nl = nearLM(); if (nl) text('📍 ' + LM[nl.lt].name, cx, 100, 16, '#ffe9a8'); }
     if (player.hidden && player.alive) {   // leafy view from inside the bush
       ctx.fillStyle = 'rgba(14,58,20,.5)'; ctx.fillRect(0, 0, vw, vh);
       for (let i = 0; i < 70; i++) { const a = i * 2.399, rr = 0.55 + (i % 7) * 0.05; ctx.fillStyle = i % 2 ? '#2f8a3c' : '#1f6a2c'; ctx.beginPath(); ctx.ellipse(vw / 2 + Math.cos(a) * vw * rr * 0.62, vh / 2 + Math.sin(a) * vh * rr * 0.62, 46, 18, a, 0, 7); ctx.fill(); }
@@ -2733,7 +3354,7 @@
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by - 22, 190, 10);
       ctx.fillStyle = tired ? '#ff922b' : '#ffe066'; ctx.fillRect(bx + 2, by - 20, 186 * stamina / 100, 6);
       if (mode === 'arena') {
-        text('🪵 ' + player.wood + (player.cloak > 0 ? '   🧥 on' : ''), bx + 100, by + 4, 14, '#fff', 'center');
+        text('🎒' + (player.pack || 1) + '  🪵 ' + player.wood + (player.cloak > 0 ? '  🧥' : '') + (player.armor > 0 ? '  🛡' + Math.ceil(player.armor) : '') + (player.boostT > 0 ? '  ⚡' : '') + (player.nvgT > 0 ? '  🌙' : '') + (player.godT > 0 ? '  👑' : '') + '  ⭐' + Math.floor(sponsorPts) + ' ' + REP[repLevel()][1], bx + 100, by + 4, 14, '#fff', 'center');
       }
       // weapons bar
       const slots = ORDER.filter(k => k !== 'rpg' || rpgUnlocked), x = vw / 2 - slots.length * 38;
@@ -2780,9 +3401,13 @@
       text(sandbox ? 'Fly around and build whatever you like! Your edits are saved for this map.' : (DI.light > 0.45 ? '☀️ Day ' : '🌙 Night ') + DI.day + '   •   ' + msg + weatherLabel(), cx, 54, 15, zt >= ZONE_DELAY ? '#ffa94d' : '#ddd');
       if (!ghost) text('Eliminations: ' + player.kills, vw - 14, vh - 20, 16, '#fff', 'right');
     }
-    if (camMode !== 2) drawRadar();
+    if (camMode !== 2) { drawTags(); drawRadar(); }
     feed.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.life / 60); text(f.t, 14, 80 + i * 20, 14, '#fff', 'left'); ctx.globalAlpha = 1; });
     if (banner) { ctx.globalAlpha = Math.min(1, banner.life / 30); text(banner.t, cx, cy - 90, 30, '#ffe066'); ctx.globalAlpha = 1; }
+    if (killBanner && killBanner.life > 0) {   // a big banner for every kill
+      killBanner.life--;
+      if (director || ghostMode() || killBanner.near) { ctx.globalAlpha = Math.min(1, killBanner.life / 40); text(killBanner.style, cx, vh * 0.3, 34, '#ffe066'); text((killBanner.a ? killBanner.a + '  ➜  ' : '') + killBanner.b, cx, vh * 0.3 + 34, 22, '#ffffff'); ctx.globalAlpha = 1; }
+    }
     if (dmgReasonT > 0 && player.alive) { const bw = Math.min(vw - 40, 600); ctx.globalAlpha = Math.min(1, dmgReasonT / 30); ctx.fillStyle = 'rgba(120,0,0,.7)'; ctx.fillRect(cx - bw / 2, vh * 0.22 - 24, bw, 36); text(dmgReason, cx, vh * 0.22, 18, '#ffffff'); ctx.globalAlpha = 1; }
     if (mode === 'arena' && tick < COUNTDOWN && !peacekeeper) {
       text(String(Math.ceil((COUNTDOWN - tick) / 60)), cx, cy - 20, 90, '#ffe066');
@@ -2844,14 +3469,15 @@
       if (++unlockPoll % 60 === 0) checkUnlock();
       text(rpgUnlocked ? '🚀 Secret RPG unlocked! Press 5 in a match' : '🔒 Secret RPG: type the secret code in the box below', cx, cy + 176, 15, rpgUnlocked ? '#69db7c' : '#ddd');
       if (codeMsgT > 0) { codeMsgT--; text(codeMsg, cx, cy + 204, 18, '#ffe066'); }
-      text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins, cx, cy + 122, 15, '#ddd');
+      text('Best eliminations: ' + best.kills + '   •   Wins: ' + best.wins + '   •   🏆 ' + (best.trophies || 0), cx, cy + 122, 15, '#ddd');
       return;
     }
+    if (state === 'select') { drawSelect(cx, cy); return; }
     if (state === 'called') {
       bgGradient('#12082e', '#5a1a3a');
       text('📣 ATTENTION, TRIBUTES!', cx, cy - 90, Math.min(44, vw / 14), '#ffd8a8');
       if (uiT > 40) text('The next tribute is...', cx, cy - 30, 26);
-      if (uiT > 100) text('YOU!!! 🎉', cx, cy + 40, Math.min(72, vw / 9) + Math.sin(uiT / 4) * 4, '#ffe066');
+      if (uiT > 100) text(tributeName().toUpperCase() + ' of District ' + tributeDistrict() + '! 🎉', cx, cy + 40, Math.min(46, vw / 15) + Math.sin(uiT / 4) * 3, '#ffe066');
       if (uiT > 140) {
         text('Time for training. The judges are watching!', cx, cy + 90, 20, '#ddd');
         text('Click or press Enter', cx, cy + 130, 22, '#ffe066');
@@ -2870,6 +3496,8 @@
         text(rating >= 10 ? 'LEGENDARY! The judges are amazed!' : rating >= 7 ? 'Great shooting!' : rating >= 4 ? 'Not bad, rookie!' : 'Keep practicing, you got this!', cx, 240, 20, '#ddd');
         text('Your rewards:', cx - 170, 290, 18, '#ffa94d', 'left');
         rewardLines().forEach((l, i) => text(l, cx - 170, 316 + i * 24, 17, '#fff', 'left'));
+        text('🏋️ Training leaderboard:', cx - 170, 400, 16, '#ffa94d', 'left');
+        trainLbList.forEach((e, i) => text((i + 1) + '. ' + e.n + '  ' + e.s + ' pts  ⭐' + e.r, cx - 170, 424 + i * 20, 14, e.s === trainScore ? '#ffe066' : '#ddd', 'left'));
         text('The other tributes:', cx + 40, 290, 18, '#ffa94d', 'left');
         tributes.slice(0, 7).forEach((t, i) => text(t.name + '  ⭐ ' + t.rating, cx + 40, 316 + i * 24, 17, t.color, 'left'));
         text('Click or press Enter to enter the arena!', cx, Math.min(vh - 30, 316 + 7 * 24 + 40), 24, '#ffe066');
@@ -2885,10 +3513,11 @@
     const sx = shake > 0 ? rand(-shake, shake) : 0, sy = shake > 0 ? rand(-shake, shake) : 0;
     const bobY = player.alive ? Math.sin(bobT * 2) * 2.5 : 0;
     if (camMode !== 2) ctx.drawImage(buf, sx - 6, sy - 6 + bobY, vw + 12, vh + 12);
-    const nightA = 0.5 * (1 - (DI.light - 0.12) / 0.88);
+    const nightA = 0.5 * (1 - (DI.light - 0.12) / 0.88) * (player.nvgT > 0 ? 0.12 : 1);
     if (nightA > 0.01) { ctx.fillStyle = 'rgba(8,12,50,' + nightA + ')'; ctx.fillRect(0, 0, vw, vh); }
     drawAtmosphere();
     if (player.swim && player.alive) { ctx.fillStyle = 'rgba(40,120,210,.3)'; ctx.fillRect(0, vh * 0.58, vw, vh * 0.42); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(0, vh * 0.58, vw, 3); }   // swimming!
+    if (underT > 0) { const a = underT > 120 ? (150 - underT) / 30 : underT < 40 ? underT / 40 : 1; ctx.fillStyle = 'rgba(5,5,12,' + Math.min(1, a) + ')'; ctx.fillRect(0, 0, vw, vh); if (a > 0.6) text('🕳️ Travelling through the secret tunnels...', vw / 2, vh / 2, 22, '#d0bfff'); }
     if (player.alive && camMode === 0) drawViewmodel(sx, sy);
     drawHUD();
     if (paused) {
@@ -2898,24 +3527,7 @@
       const t = result === 'won' ? '🏆 YOU WIN! 🏆' : result === 'lost' ? '💀 You were eliminated' : '🏆 ' + winnerName + ' wins! 🏆';
       text(t, cx, cy - 130, 36, result === 'lost' ? '#ff8787' : '#ffe066');
     }
-    if (state === 'over') {
-      panel();
-      if (result === 'lost') {
-        text('💀 Eliminated!', cx, cy - 70, 52, '#ff8787');
-        text('You placed #' + place + ' of ' + fighters.length, cx, cy - 25, 24);
-        text('Eliminations: ' + player.kills + '   •   Best: ' + best.kills, cx, cy + 10, 18, '#ddd');
-        text('Press V to keep watching the rest 👀', cx, cy + 50, 20, '#a5d8ff');
-      } else if (result === 'won') {
-        text('🏆 VICTORY! 🏆', cx, cy - 70, 52, '#ffe066');
-        text('You placed #1 of ' + fighters.length, cx, cy - 25, 24);
-        text('Eliminations: ' + player.kills + '   •   Best: ' + best.kills, cx, cy + 10, 18, '#ddd');
-      } else {
-        text('🏆 ' + winnerName + ' wins! 🏆', cx, cy - 50, 48, '#ffe066');
-      }
-      text('Click or press Enter to play again', cx, cy + 90, 24, '#ffe066');
-      text('Press T to go back to training', cx, cy + 122, 17, '#ddd');
-      text('Press X or Esc to go back to the menu 🚪', cx, cy + 148, 17, '#ddd');
-    }
+    if (state === 'over') drawOver(cx, cy);
   }
 
   // ---------- main loop (fixed 60 updates per second) ----------
@@ -2926,7 +3538,7 @@
     if (d > 100) d = 100;
     uiT += d / STEP;
     if (state === 'play' && !paused) {
-      acc += d * (peacekeeper ? SPEEDS[speedIdx] : 1);
+      acc += d * (peacekeeper ? SPEEDS[speedIdx] : 1) * (slowT > 0 ? 0.35 : 1);
       if (acc > STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5)) acc = STEP * (peacekeeper ? 4 * SPEEDS[speedIdx] + 2 : 5);
       while (acc >= STEP && state === 'play') { update(); acc -= STEP; }
       ALPHA = Math.min(1, acc / STEP);
@@ -2943,7 +3555,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { start: o => startArena(o), set map(i) { mapChoice = i; }, get dirState() { return { shot: dir.shot, target: dir.target && dir.target.name, deathT: dir.deathT }; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { volcano, bombs, TOP, camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { start: o => startArena(o), set map(i) { mapChoice = i; }, get dirState() { return { shot: dir.shot, target: dir.target && dir.target.name, deathT: dir.deathT }; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { lmList, traps, corpses, volcano, bombs, TOP, camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
