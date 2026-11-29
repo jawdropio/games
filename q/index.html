@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pac-Man + Tetris</title>
+<style>
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:#000; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  body { display:flex; align-items:center; justify-content:center; }
+  .top { position:fixed; top:8px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; z-index:2; }
+  a { color:#a99ee0; text-decoration:none; font-weight:700; }
+  button { font:inherit; font-weight:800; border:0; border-radius:12px; padding:6px 12px; margin-left:6px; cursor:pointer; background:#2b2060; color:#f4f1ff; }
+  canvas { margin-top:34px; height:min(calc(100vh - 44px), calc((100vw - 16px) * 580 / 456)); aspect-ratio:456/580; touch-action:none; background:#000; }
+</style>
+</head>
+<body>
+<div class="top"><a href="../">← Arcade</a><div><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<canvas id="c"></canvas>
+<script>
+// ===== PAC-MAN =====
+const TOP = [
+  "###################",
+  "#........#........#",
+  "#o##.###.#.###.##o#",
+  "#.................#",
+  "#.##.#.#####.#.##.#",
+  "#....#...#...#....#",
+  "####.### # ###.####",
+  "####.#       #.####",
+  "####.# ##-## #.####",
+  "####.# #   # #.####",
+  "     . #   # .     "
+];
+const M = TOP.concat(TOP.slice(0, 10).reverse());
+M[12] = M[12].replace("-", "#");
+const W = 19, H = 21, C = 24, HUD = 44, FOOT = 32;
+const $ = id => document.getElementById(id);
+const cv = $("c"), g = cv.getContext("2d");
+cv.width = W * C; cv.height = HUD + H * C + FOOT;
+
+// ---------- Sound ----------
+let sound = true, ac = null;
+function tone(f, d, type, v, slide, delay) {
+  if (!sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const t = ac.currentTime + (delay || 0), o = ac.createOscillator(), gn = ac.createGain();
+    o.type = type || "square"; o.frequency.setValueAtTime(f, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f + slide), t + d);
+    gn.gain.setValueAtTime(v || 0.06, t); gn.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(gn); gn.connect(ac.destination); o.start(t); o.stop(t + d);
+  } catch (e) {}
+}
+
+// ---------- State ----------
+const UP = {x:0,y:-1}, LEFT = {x:-1,y:0}, DOWN = {x:0,y:1}, RIGHT = {x:1,y:0}, NONE = {x:0,y:0};
+const DIRS = [UP, LEFT, DOWN, RIGHT];
+const COLORS = ["#ff3b3b", "#ffb8ff", "#3be8ff", "#ffb84d"];
+const SCATTER = [[17,0],[1,0],[17,20],[1,20]];
+const SCHEDULE = [420, 1200, 420, 1200, 300, 1200, 300, Infinity];
+let dots, pac, ghosts, score = 0, hi = 0, lives = 3, level = 1, state = "title", paused = false;
+let bullets = [], firing = false, fireCd = 0, shots = 0;
+let tick = 0, readyT = 0, deathT = 0, winT = 0, modeIdx = 0, modeT = 0, chain = 0, waka = 0, nextLife = 10000;
+try { hi = +localStorage.getItem("pm_hi") || 0; } catch (e) {}
+
+const isScatter = () => modeIdx % 2 === 0;
+function open(c, r, door) {
+  c = ((c % W) + W) % W;
+  if (r < 0 || r >= H) return false;
+  const ch = M[r][c];
+  return ch !== "#" && (ch !== "-" || door);
+}
+function buildDots() {
+  dots = new Map();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (M[y][x] === ".") dots.set(y * W + x, 1);
+    else if (M[y][x] === "o") dots.set(y * W + x, 2);
+  }
+  dots.delete(17 * W + 9);
+}
+function resetActors() {
+  pac = {x: 9, y: 17, dir: LEFT, want: LEFT, anim: 0, dead: false};
+  const w = Math.max(20, 60 - level * 8);
+  ghosts = [
+    {id: 0, x: 9, y: 7, dir: LEFT, state: "active", wait: 0},
+    {id: 1, x: 9, y: 10, dir: NONE, state: "wait", wait: w},
+    {id: 2, x: 8, y: 10, dir: NONE, state: "wait", wait: w * 3},
+    {id: 3, x: 10, y: 10, dir: NONE, state: "wait", wait: w * 5}
+  ];
+  ghosts.forEach(gh => { gh.fright = 0; gh.rev = false; gh.eyesT = 0; });
+  modeIdx = 0; modeT = 0; chain = 0; bullets = []; fireCd = 0;
+}
+function startLevel() { buildDots(); resetActors(); state = "ready"; readyT = 150; tone(440, 0.15, "square", 0.06, 0, 0); tone(660, 0.15, "square", 0.06, 0, 0.15); tone(880, 0.3, "square", 0.06, 0, 0.3); }
+function newGame() { score = 0; lives = 3; level = 1; nextLife = 10000; paused = false; $("pbtn").textContent = "⏸ Pause"; startLevel(); }
+function gameOver() {
+  state = "over";
+  if (score > hi) { hi = score; try { localStorage.setItem("pm_hi", hi); } catch (e) {} }
+}
+
+// ---------- Movement (smooth, turns only at cell centers) ----------
+function advance(e, speed, decide) {
+  let rem = speed;
+  for (let guard = 0; rem > 1e-6 && guard < 8; guard++) {
+    if (Math.abs(e.x - Math.round(e.x)) < 1e-6 && Math.abs(e.y - Math.round(e.y)) < 1e-6) {
+      e.x = Math.round(e.x); e.y = Math.round(e.y); decide(e);
+      if (!e.dir.x && !e.dir.y) return;
+    }
+    let dist;
+    if (e.dir.x) dist = e.dir.x > 0 ? Math.floor(e.x + 1e-6) + 1 - e.x : e.x - (Math.ceil(e.x - 1e-6) - 1);
+    else dist = e.dir.y > 0 ? Math.floor(e.y + 1e-6) + 1 - e.y : e.y - (Math.ceil(e.y - 1e-6) - 1);
+    const m = Math.min(rem, dist);
+    e.x += e.dir.x * m; e.y += e.dir.y * m; rem -= m;
+    if (m === dist) { e.x = Math.round(e.x); e.y = Math.round(e.y); }
+    if (e.x < -0.5) e.x += W; else if (e.x >= W - 0.5) e.x -= W;
+  }
+}
+function pacDecide(e) {
+  const w = pac.want;
+  if (open(e.x + w.x, e.y + w.y, false)) e.dir = w;
+  else if (!open(e.x + e.dir.x, e.y + e.dir.y, false)) e.dir = NONE;
+}
+function target(gh) {
+  const px = Math.round(pac.x), py = Math.round(pac.y);
+  if (gh.state === "eyes") return [9, 9];
+  if (gh.state === "leaving") return [9, 7];
+  if (isScatter()) return SCATTER[gh.id];
+  if (gh.id === 0) return [px, py];
+  if (gh.id === 1) return [px + pac.dir.x * 4, py + pac.dir.y * 4];
+  if (gh.id === 2) { const vx = px + pac.dir.x * 2, vy = py + pac.dir.y * 2, b = ghosts[0]; return [vx * 2 - Math.round(b.x), vy * 2 - Math.round(b.y)]; }
+  return (px - gh.x) ** 2 + (py - gh.y) ** 2 > 64 ? [px, py] : SCATTER[3];
+}
+function ghostDecide(gh) {
+  const cx = Math.round(gh.x), cy = Math.round(gh.y);
+  if (gh.state === "leaving" && cx === 9 && cy === 7) gh.state = "active";
+  if (gh.state === "eyes" && cx === 9 && cy === 9) { gh.state = "wait"; gh.wait = 60; gh.dir = NONE; return; }
+  const door = gh.state === "leaving" || gh.state === "eyes";
+  const opts = DIRS.filter(d => open(cx + d.x, cy + d.y, door));
+  if (!opts.length) { gh.dir = NONE; return; }
+  const back = opts.find(d => d.x === -gh.dir.x && d.y === -gh.dir.y);
+  if (gh.rev && back) { gh.rev = false; gh.dir = back; return; }
+  gh.rev = false;
+  let c = opts.filter(d => d !== back); if (!c.length) c = opts;
+  if (gh.fright > 0 && gh.state === "active") { gh.dir = c[Math.floor(Math.random() * c.length)]; return; }
+  const [tx, ty] = target(gh); let best = c[0], bd = 1e9;
+  for (const d of c) { const v = (cx + d.x - tx) ** 2 + (cy + d.y - ty) ** 2; if (v < bd) { bd = v; best = d; } }
+  gh.dir = best;
+}
+
+// ---------- Update (fixed 60 per second) ----------
+function shoot() {
+  const d = (pac.dir.x || pac.dir.y) ? pac.dir : pac.want;
+  bullets.push({x: pac.x, y: pac.y, dir: d, life: 240});
+  if (++shots % 2) tone(900 + Math.random() * 300, 0.05, "sawtooth", 0.03, -600);
+}
+// heat-seeking: distance (through the maze) from every ghost we can hit
+let bMap = null;
+function buildBulletMap() {
+  bMap = new Map(); const q = [];
+  for (const gh of ghosts) {
+    if (gh.state !== "active" && gh.state !== "leaving") continue;
+    const c = ((Math.round(gh.x) % W) + W) % W, r = Math.round(gh.y), k = r * W + c;
+    if (!bMap.has(k)) { bMap.set(k, 0); q.push([c, r]); }
+  }
+  for (let i = 0; i < q.length; i++) {
+    const [x, y] = q[i], dv = bMap.get(y * W + x);
+    for (const d of DIRS) {
+      const nx = x + d.x, ny = y + d.y;
+      if (!open(nx, ny, false)) continue;
+      const c = ((nx % W) + W) % W, k = ny * W + c;
+      if (!bMap.has(k)) { bMap.set(k, dv + 1); q.push([c, ny]); }
+    }
+  }
+}
+function bulletDecide(b) {
+  const cx = ((Math.round(b.x) % W) + W) % W, cy = Math.round(b.y), here = bMap.get(cy * W + cx);
+  if (here !== undefined) {
+    let best = null, bd = here;
+    for (const d of DIRS) {
+      if (!open(cx + d.x, cy + d.y, false)) continue;
+      const v = bMap.get(cy * W + ((cx + d.x) % W + W) % W + d.y * W);
+      if (v !== undefined && v < bd) { bd = v; best = d; }
+    }
+    if (best) { b.dir = best; return; }
+  }
+  if (!open(cx + b.dir.x, cy + b.dir.y, false)) { b.dead = true; b.dir = NONE; }
+}
+function updateBullets() {
+  if (firing && fireCd <= 0) { shoot(); fireCd = 4; }
+  if (fireCd > 0) fireCd--;
+  buildBulletMap();
+  for (const b of bullets) {
+    advance(b, 0.3, bulletDecide);
+    if (--b.life <= 0) b.dead = true;
+    if (b.dead) continue;
+    for (const gh of ghosts) {
+      if ((gh.state === "active" || gh.state === "leaving") && Math.hypot(gh.x - b.x, gh.y - b.y) < 0.6) {
+        gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; score += 100; b.dead = true; tone(700, 0.2, "square", 0.07, 500); break;
+      }
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+}
+function die() {
+  state = "dying"; deathT = 0; lives--; tone(600, 0.9, "sawtooth", 0.08, -520);
+}
+function update() {
+  tick++;
+  if (state === "ready") { if (--readyT <= 0) state = "play"; return; }
+  if (state === "dying") { if (++deathT > 100) { if (lives <= 0) gameOver(); else { resetActors(); state = "ready"; readyT = 100; } } return; }
+  if (state === "win") { if (++winT > 120) { level++; startLevel(); } return; }
+  if (state !== "play") return;
+  // scatter / chase timer
+  if (++modeT >= SCHEDULE[modeIdx]) { modeT = 0; modeIdx++; ghosts.forEach(gh => { if (gh.state === "active") gh.rev = true; }); }
+  // pac-man
+  const before = pac.x + pac.y;
+  advance(pac, 0.12, pacDecide);
+  if (pac.x + pac.y !== before) pac.anim++;
+  const cx = ((Math.round(pac.x) % W) + W) % W, cy = Math.round(pac.y), k = cy * W + cx;
+  if (dots.has(k) && Math.hypot(pac.x - Math.round(pac.x), pac.y - cy) < 0.5) {
+    const t = dots.get(k); dots.delete(k);
+    if (t === 1) { score += 10; waka ^= 1; tone(waka ? 330 : 440, 0.06, "square", 0.05); }
+    else {
+      score += 50; chain = 0; tone(200, 0.4, "triangle", 0.1, 300);
+      const dur = Math.max(120, 420 - level * 40);
+      ghosts.forEach(gh => { if (gh.state === "active" || gh.state === "leaving") { gh.fright = dur; gh.rev = true; } });
+    }
+    if (!dots.size) { state = "win"; winT = 0; [0, 1, 2, 3, 4].forEach(i => tone(500 + i * 120, 0.15, "square", 0.07, 0, i * 0.09)); return; }
+  }
+  if (score >= nextLife) { nextLife += 10000; lives++; tone(900, 0.4, "triangle", 0.1, 400); }
+  updateBullets();
+  // ghosts
+  for (const gh of ghosts) {
+    if (gh.fright > 0) gh.fright--;
+    if (gh.state === "wait") { if (--gh.wait <= 0) { gh.state = "leaving"; gh.dir = UP; } continue; }
+    const tunnel = Math.round(gh.y) === 10 && (gh.x < 5 || gh.x > 13);
+    let sp = 0.1 + Math.min(level, 10) * 0.004;
+    if (gh.state === "eyes") sp = 0.2; else if (gh.fright > 0) sp = 0.06; else if (tunnel) sp = 0.055;
+    advance(gh, sp, ghostDecide);
+    if (gh.state === "eyes" && ++gh.eyesT > 900) { gh.x = 9; gh.y = 9; gh.state = "wait"; gh.wait = 30; gh.dir = NONE; gh.eyesT = 0; }
+  }
+  for (const gh of ghosts) {
+    if ((gh.state !== "active" && gh.state !== "leaving") || Math.hypot(gh.x - pac.x, gh.y - pac.y) > 0.65) continue;
+    if (gh.fright > 0) {
+      chain++; score += 100 * 2 ** chain; gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; tone(800, 0.25, "square", 0.08, 600);
+    } else { die(); return; }
+  }
+}
+
+// ---------- Drawing ----------
+let mazeImg = null, mazeColor = "";
+function renderMaze(color) {
+  mazeImg = document.createElement("canvas"); mazeImg.width = W * C; mazeImg.height = H * C; mazeColor = color;
+  const m = mazeImg.getContext("2d"); m.strokeStyle = color; m.lineWidth = 3; m.lineCap = "round";
+  const wall = (x, y) => x < 0 || x >= W || y < 0 || y >= H ? true : M[y][x] === "#";
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (M[y][x] === "-") { m.strokeStyle = "#ffb8ff"; m.beginPath(); m.moveTo(x * C, y * C + C / 2); m.lineTo(x * C + C, y * C + C / 2); m.stroke(); m.strokeStyle = color; continue; }
+    if (M[y][x] !== "#") continue;
+    const s = 3, X = x * C, Y = y * C;
+    m.beginPath();
+    if (!wall(x, y - 1)) { m.moveTo(X, Y + s); m.lineTo(X + C, Y + s); }
+    if (!wall(x, y + 1)) { m.moveTo(X, Y + C - s); m.lineTo(X + C, Y + C - s); }
+    if (!wall(x - 1, y)) { m.moveTo(X + s, Y); m.lineTo(X + s, Y + C); }
+    if (!wall(x + 1, y)) { m.moveTo(X + C - s, Y); m.lineTo(X + C - s, Y + C); }
+    m.stroke();
+  }
+}
+function txt(s, x, y, size, color, align) { g.font = "800 " + size + "px system-ui, sans-serif"; g.fillStyle = color; g.textAlign = align || "center"; g.textBaseline = "middle"; g.fillText(s, x, y); }
+function pacShape(cx, cy, r, a, mouth) {
+  g.fillStyle = "#ffe03a"; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, r, a + mouth, a + Math.PI * 2 - mouth); g.closePath(); g.fill();
+}
+function drawGhost(gh) {
+  const cx = gh.x * C + C / 2, cy = HUD + gh.y * C + C / 2, r = C * 0.46;
+  const fr = gh.fright > 0 && gh.state === "active", flash = fr && gh.fright < 100 && Math.floor(tick / 8) % 2;
+  if (gh.state !== "eyes") {
+    g.fillStyle = fr ? (flash ? "#fff" : "#2b3bff") : COLORS[gh.id];
+    g.beginPath(); g.arc(cx, cy - 1, r, Math.PI, 0); g.lineTo(cx + r, cy + r);
+    const w = (Math.floor(tick / 6) % 2) * 2;
+    for (let i = 0; i < 3; i++) { g.lineTo(cx + r - (i * 2 + 1) * r / 3, cy + r - 4 + w); g.lineTo(cx + r - (i + 1) * 2 * r / 3, cy + r); }
+    g.closePath(); g.fill();
+  }
+  if (fr) {
+    g.fillStyle = flash ? "#f33" : "#ffd0a0"; g.fillRect(cx - 5, cy - 4, 3, 3); g.fillRect(cx + 2, cy - 4, 3, 3);
+    g.strokeStyle = g.fillStyle; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx - 6, cy + 5); g.lineTo(cx - 3, cy + 2); g.lineTo(cx, cy + 5); g.lineTo(cx + 3, cy + 2); g.lineTo(cx + 6, cy + 5); g.stroke();
+  } else {
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(cx - 4, cy - 3, 3.6, 0, 7); g.arc(cx + 4, cy - 3, 3.6, 0, 7); g.fill();
+    g.fillStyle = "#1a2cff"; g.beginPath(); g.arc(cx - 4 + gh.dir.x * 1.8, cy - 3 + gh.dir.y * 1.8, 1.8, 0, 7); g.arc(cx + 4 + gh.dir.x * 1.8, cy - 3 + gh.dir.y * 1.8, 1.8, 0, 7); g.fill();
+  }
+}
+function pacDraw() {
+  g.fillStyle = "#000"; g.fillRect(0, 0, cv.width, cv.height);
+  const col = state === "win" && Math.floor(winT / 12) % 2 ? "#fff" : "#2d4bff";
+  if (!mazeImg || mazeColor !== col) renderMaze(col);
+  g.drawImage(mazeImg, 0, HUD);
+  txt("SCORE " + score, 8, 14, 16, "#fff", "left"); txt("BEST " + Math.max(hi, score), W * C - 8, 14, 16, "#ffd84d", "right"); txt("LEVEL " + level, W * C / 2, 32, 13, "#a99ee0");
+  if (dots) {
+    for (const [k, t] of dots) {
+      const x = k % W, y = Math.floor(k / W);
+      g.fillStyle = "#ffd9a8"; g.beginPath();
+      if (t === 1) g.arc(x * C + C / 2, HUD + y * C + C / 2, 2.5, 0, 7);
+      else if (Math.floor(tick / 15) % 2 === 0) g.arc(x * C + C / 2, HUD + y * C + C / 2, 7, 0, 7);
+      g.fill();
+    }
+  }
+  if (pac && state !== "title") {
+    const cx = pac.x * C + C / 2, cy = HUD + pac.y * C + C / 2, a = Math.atan2(pac.dir.y, pac.dir.x || (pac.dir.y ? 0 : -1));
+    if (state === "dying") { if (deathT < 90) pacShape(cx, cy, C * 0.48, -Math.PI / 2, Math.min(Math.PI, 0.2 + deathT * 0.035)); }
+    else { const m = (pac.dir.x || pac.dir.y) ? 0.05 + 0.3 * Math.abs(Math.sin(pac.anim * 0.35)) : 0.25; pacShape(cx, cy, C * 0.48, a, m); }
+    if (state !== "dying" && state !== "win") ghosts.forEach(drawGhost);
+    else if (state === "win") ghosts.forEach(drawGhost);
+  }
+  for (let i = 0; i < Math.max(0, lives - (state === "dying" ? 0 : 0)); i++) pacShape(18 + i * 28, HUD + H * C + 16, 9, 0, 0.3);
+  for (const b of bullets) { const bx = b.x * C + C / 2, by = HUD + b.y * C + C / 2; g.fillStyle = "#ff6b2b66"; g.beginPath(); g.arc(bx - b.dir.x * 5, by - b.dir.y * 5, 3, 0, 7); g.fill(); g.fillStyle = "#ffb84d"; g.beginPath(); g.arc(bx, by, 3.8, 0, 7); g.fill(); }
+  if (state === "ready") txt("READY!", W * C / 2, HUD + 12 * C + C / 2, 20, "#ffe03a");
+  if (state === "title" || state === "over" || paused) {
+    g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
+    if (state === "title") {
+      txt("🟡 PAC-MAN", 228, 150, 44, "#ffe03a");
+      ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo + HEAT-SEEKING bullets!", "Eat every dot to win the level", "Press M for the game menu"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
+      txt("Press Space or tap to start", 228, 450, 22, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
+    } else if (state === "over") {
+      txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + score + (score >= hi && score > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff");
+      txt("Press Space or tap to play again", 228, 355, 18, "#ffe03a");
+    } else { txt("⏸ PAUSED", 228, 290, 44, "#fff"); txt("Press P or Esc to keep going", 228, 335, 18, "#ffe03a"); }
+  }
+}
+
+// ===== TETRIS =====
+const TW = 10, TH = 20, TC = 26, TX = 16, TY = 50;
+const TSH = {
+  I: [4, [[0,1],[1,1],[2,1],[3,1]]], O: [2, [[0,0],[1,0],[0,1],[1,1]]], T: [3, [[1,0],[0,1],[1,1],[2,1]]],
+  S: [3, [[1,0],[2,0],[0,1],[1,1]]], Z: [3, [[0,0],[1,0],[1,1],[2,1]]], J: [3, [[0,0],[0,1],[1,1],[2,1]]], L: [3, [[2,0],[0,1],[1,1],[2,1]]]
+};
+const TNAMES = Object.keys(TSH);
+const TCOL = {I: "#4dd2ff", O: "#ffd84d", T: "#b36bff", S: "#5be07a", Z: "#ff6b6b", J: "#5c7cff", L: "#ff9f43"};
+const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
+let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
+let tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
+try { tHi = +localStorage.getItem("tt_hi") || 0; } catch (e) {}
+const rnd = n => Math.floor(Math.random() * n);
+function tBagNext() {
+  if (!tBag.length) { tBag = TNAMES.slice(); for (let i = tBag.length - 1; i > 0; i--) { const j = rnd(i + 1); [tBag[i], tBag[j]] = [tBag[j], tBag[i]]; } }
+  return tBag.pop();
+}
+function tMake(t) { const n = TSH[t][0]; return {t, n, cells: TSH[t][1].map(c => c.slice()), x: Math.floor((TW - n) / 2), y: t === "I" ? -1 : 0}; }
+function tFits(cells, x, y) {
+  return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !tg[Y][X]); });
+}
+function tNew() {
+  tg = Array.from({length: TH}, () => Array(TW).fill(null));
+  tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
+  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn();
+}
+function tSpawn(type) {
+  tp = tMake(type || tNext.shift()); if (!type) tNext.push(tBagNext());
+  tGrav = 0; tLock = 0; tResets = 0;
+  if (!tFits(tp.cells, tp.x, tp.y)) tOver();
+}
+function tOver() {
+  tState = "over"; tone(300, 0.8, "sawtooth", 0.08, -250);
+  if (tScore > tHi) { tHi = tScore; try { localStorage.setItem("tt_hi", tHi); } catch (e) {} }
+}
+function tGrounded() { return !tFits(tp.cells, tp.x, tp.y + 1); }
+function tTouch() { if (tGrounded() && tResets < 15) { tLock = 0; tResets++; } }
+function tMove(dx) {
+  if (tState !== "play" || paused) return;
+  if (tFits(tp.cells, tp.x + dx, tp.y)) { tp.x += dx; tTouch(); tone(260, 0.03, "square", 0.03); }
+}
+function tRotate(dir) {
+  if (tState !== "play" || paused) return;
+  const n = tp.n, nc = tp.cells.map(([x, y]) => dir > 0 ? [n - 1 - y, x] : [y, n - 1 - x]);
+  for (const [dx, dy] of [[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0],[-1,-1],[1,-1]]) {
+    if (tFits(nc, tp.x + dx, tp.y + dy)) { tp.cells = nc; tp.x += dx; tp.y += dy; tTouch(); tone(420, 0.05, "square", 0.04); return; }
+  }
+}
+function tHoldPiece() {
+  if (tState !== "play" || paused || !tCanHold) return;
+  const cur = tp.t; if (tHold) tSpawn(tHold); else tSpawn();
+  tHold = cur; tCanHold = false; tone(330, 0.08, "triangle", 0.05);
+}
+function tDrop() {
+  if (tState !== "play" || paused) return;
+  while (tFits(tp.cells, tp.x, tp.y + 1)) { tp.y++; tScore += 2; }
+  tLockPiece();
+}
+function tLockPiece() {
+  for (const [cx, cy] of tp.cells) {
+    const x = tp.x + cx, y = tp.y + cy;
+    if (y < 0) { tOver(); return; }
+    tg[y][x] = tp.t;
+  }
+  tone(120, 0.1, "triangle", 0.1, -50);
+  const full = []; for (let y = 0; y < TH; y++) if (tg[y].every(Boolean)) full.push(y);
+  if (full.length) {
+    tClear = full; tClearT = 16; tState = "clear";
+    tScore += [0, 100, 300, 500, 800][full.length] * tLevel;
+    [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
+    if (full.length === 4) { tMsg = "TETRIS!"; tMsgT = 90; }
+  } else { tCanHold = true; tSpawn(); }
+}
+// ---------- Tetris bot (looks 2 pieces ahead, super fast) ----------
+let tBot = false;
+function toggleBot() { tBot = !tBot; $("botbtn").textContent = "🤖 Bot: " + (tBot ? "ON" : "OFF"); }
+function turnCells(cells, n) { return cells.map(([cx, cy]) => [n - 1 - cy, cx]); }
+// put a piece on a board copy; returns the new board and lines cleared (or null if it doesn't fit)
+function simPlace(board, cells, x, y0) {
+  const fit = yy => cells.every(([cx, cy]) => { const X = x + cx, Y = yy + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !board[Y][X]); });
+  if (!fit(y0)) return null;
+  let y = y0; while (fit(y + 1)) y++;
+  const nb = board.map(r => r.slice());
+  for (const [cx, cy] of cells) { if (y + cy < 0) return null; nb[y + cy][x + cx] = 1; }
+  let lines = 0; const rows = nb.filter(r => { const f = r.every(Boolean); if (f) lines++; return !f; });
+  while (rows.length < TH) rows.unshift(Array(TW).fill(null));
+  return {board: rows, lines};
+}
+function boardScore(board, lines) {
+  const hs = []; let holes = 0;
+  for (let c = 0; c < TW; c++) {
+    let r = 0; while (r < TH && !board[r][c]) r++;
+    hs.push(TH - r); for (let k = r + 1; k < TH; k++) if (!board[k][c]) holes++;
+  }
+  let bump = 0; for (let c = 0; c < TW - 1; c++) bump += Math.abs(hs[c] - hs[c + 1]);
+  return -0.51 * hs.reduce((s, v) => s + v, 0) + 0.76 * lines - 0.5 * holes - 0.18 * bump;
+}
+function botPlan() {
+  const nextT = tNext[0], best = {s: -1e9, r: 0, x: tp.x};
+  let cells = tp.cells;
+  for (let r = 0; r < 4; r++) {
+    for (let x = -3; x < TW; x++) {
+      const p = simPlace(tg, cells, x, tp.y); if (!p) continue;
+      let s = boardScore(p.board, p.lines);
+      if (nextT) {
+        let nb = -1e9, nc = TSH[nextT][1];
+        for (let r2 = 0; r2 < 4; r2++) {
+          for (let x2 = -3; x2 < TW; x2++) { const q = simPlace(p.board, nc, x2, 0); if (q) nb = Math.max(nb, boardScore(q.board, q.lines)); }
+          nc = turnCells(nc, TSH[nextT][0]);
+        }
+        s = (s + nb) / 2 + (nb < -1e8 ? -1e9 : 0);
+      }
+      if (s > best.s) { best.s = s; best.r = r; best.x = x; }
+    }
+    cells = turnCells(cells, tp.n);
+  }
+  tp.plan = {r: best.r, x: best.x, turned: 0};
+}
+function botStep() {
+  if (!tp.plan) botPlan();
+  const p = tp.plan;
+  if (p.turned < p.r) { p.turned++; tRotate(1); }
+  else if (tp.x < p.x) { const ox = tp.x; tMove(1); if (tp.x === ox) tDrop(); }
+  else if (tp.x > p.x) { const ox = tp.x; tMove(-1); if (tp.x === ox) tDrop(); }
+  else tDrop();
+}
+function addLines() {
+  if (tState === "over") return;
+  tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90;
+  [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
+}
+function skipLevels() {
+  if (tState === "over") return;
+  tSkip += 10; tLevel += 10; tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600);
+}
+function tUpdate() {
+  tick++;
+  if (tBot && !paused) for (let i = 0; i < 8 && tState === "play"; i++) botStep();
+  if (tMsgT > 0) tMsgT--;
+  if (tState === "over") return;
+  if (tState === "clear") {
+    if (--tClearT <= 0) {
+      tg = tg.filter((_, y) => !tClear.includes(y)); while (tg.length < TH) tg.unshift(Array(TW).fill(null));
+      tLines += tClear.length; tClear = []; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tState = "play"; tCanHold = true; tSpawn();
+    }
+    return;
+  }
+  if (tDas.dir) { tDas.t++; if (tDas.t >= 10 && (tDas.t - 10) % 2 === 0) tMove(tDas.dir); }
+  if (++tGrav >= (tSoft ? 2 : GRAV[Math.min(tLevel - 1, GRAV.length - 1)])) {
+    tGrav = 0;
+    if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
+  }
+  if (tState !== "play") return;
+  if (tGrounded()) { if (++tLock >= 30) tLockPiece(); } else tLock = 0;
+}
+function tBlock(x, y, col, size, a) {
+  g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
+  g.fillStyle = "#ffffff55"; g.fillRect(x + 1, y + 1, size - 2, 4); g.fillRect(x + 1, y + 1, 4, size - 2);
+  g.fillStyle = "#00000055"; g.fillRect(x + 1, y + size - 5, size - 2, 4); g.globalAlpha = 1;
+}
+function tMini(t, cx, cy, s) {
+  if (!t) return; const [n, cells] = TSH[t];
+  const minX = Math.min(...cells.map(c => c[0])), maxX = Math.max(...cells.map(c => c[0])), minY = Math.min(...cells.map(c => c[1])), maxY = Math.max(...cells.map(c => c[1]));
+  const ox = cx - (maxX - minX + 1) * s / 2, oy = cy - (maxY - minY + 1) * s / 2;
+  for (const [x, y] of cells) tBlock(ox + (x - minX) * s, oy + (y - minY) * s, TCOL[t], s);
+}
+function tDraw() {
+  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
+  g.fillStyle = "#15103a"; g.fillRect(TX, TY, TW * TC, TH * TC);
+  g.strokeStyle = "#ffffff10"; g.lineWidth = 1;
+  for (let i = 0; i <= TW; i++) { g.beginPath(); g.moveTo(TX + i * TC, TY); g.lineTo(TX + i * TC, TY + TH * TC); g.stroke(); }
+  for (let i = 0; i <= TH; i++) { g.beginPath(); g.moveTo(TX, TY + i * TC); g.lineTo(TX + TW * TC, TY + i * TC); g.stroke(); }
+  g.strokeStyle = "#a99ee0"; g.lineWidth = 3; g.strokeRect(TX - 1.5, TY - 1.5, TW * TC + 3, TH * TC + 3);
+  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (tg[y][x]) tBlock(TX + x * TC, TY + y * TC, tClear.includes(y) && Math.floor(tClearT / 3) % 2 ? "#fff" : TCOL[tg[y][x]], TC);
+  if (tState !== "clear" && tState !== "over") {
+    let gy = tp.y; while (tFits(tp.cells, tp.x, gy + 1)) gy++;
+    for (const [cx, cy] of tp.cells) if (gy + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (gy + cy) * TC, TCOL[tp.t], TC, 0.25);
+    for (const [cx, cy] of tp.cells) if (tp.y + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (tp.y + cy) * TC, TCOL[tp.t], TC);
+  }
+  txt("SCORE", 8, 16, 13, "#a99ee0", "left"); txt(String(tScore), 8, 34, 18, "#fff", "left");
+  txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right");
+  const px = TX + TW * TC + 18;
+  txt("HOLD", px + 60, TY + 8, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 20, 120, 64); tMini(tHold, px + 60, TY + 52, 20);
+  txt("NEXT", px + 60, TY + 112, 14, "#a99ee0"); g.fillStyle = "#15103a"; g.fillRect(px, TY + 124, 120, 190);
+  tNext.forEach((t, i) => tMini(t, px + 60, TY + 160 + i * 58, 20));
+  txt("LEVEL", px + 60, TY + 340, 14, "#a99ee0"); txt(String(tLevel), px + 60, TY + 365, 24, "#fff");
+  txt("LINES", px + 60, TY + 400, 14, "#a99ee0"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
+  ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines"].forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#7a6fb5"));
+  if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
+  if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, 34, "#ffd84d");
+  if (tState === "over" || paused) {
+    g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
+    if (tState === "over") { txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + tScore + (tScore >= tHi && tScore > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff"); txt("Space or tap to play again  •  M = menu", 228, 355, 17, "#ffe03a"); }
+    else { txt("⏸ PAUSED", 228, 290, 44, "#fff"); txt("Press P or Esc to keep going", 228, 335, 18, "#ffe03a"); }
+  }
+}
+
+// ===== MENU =====
+let mode = "menu", menuSel = 0;
+const CARDS = [{y: 140, emoji: "🟡", name: "PAC-MAN", sub: "Heat-seeking minigun!"}, {y: 320, emoji: "🧱", name: "TETRIS", sub: "Stack, clear, repeat"}];
+function drawMenu() {
+  g.fillStyle = "#0b0720"; g.fillRect(0, 0, cv.width, cv.height);
+  txt("PICK A GAME", 228, 80, 40, "#ffe03a");
+  CARDS.forEach((c, i) => {
+    g.fillStyle = menuSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, c.y, 360, 150);
+    g.strokeStyle = menuSel === i ? "#ffe03a" : "#4a3fa0"; g.lineWidth = 4; g.strokeRect(48, c.y, 360, 150);
+    txt(c.emoji, 120, c.y + 75, 60, "#fff"); txt(c.name, 275, c.y + 62, 32, "#fff"); txt(c.sub, 275, c.y + 100, 15, "#a99ee0"); txt(String(i + 1), 68, c.y + 20, 16, "#ffe03a");
+  });
+  txt("Press 1 or 2, or tap a game", 228, 520, 18, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
+}
+function pick(i) {
+  menuSel = i; paused = false; $("pbtn").textContent = "⏸ Pause";
+  if (i === 0) { mode = "pac"; state = "title"; buildDots(); resetActors(); } else { mode = "tetris"; tNew(); }
+}
+function toMenu() { mode = "menu"; paused = false; firing = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
+
+// ---------- Input ----------
+const KEYS = {ArrowUp: UP, w: UP, ArrowLeft: LEFT, a: LEFT, ArrowDown: DOWN, s: DOWN, ArrowRight: RIGHT, d: RIGHT};
+function steer(d) {
+  if (state !== "play" && state !== "ready") return;
+  pac.want = d;
+  if (state === "play" && pac.dir.x === -d.x && pac.dir.y === -d.y) pac.dir = d;
+}
+const idle = () => mode === "menu" || (mode === "pac" ? state === "title" || state === "over" : tState === "over");
+function setPause(p) { if (idle()) return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
+addEventListener("keydown", e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (mode === "menu") {
+    if (k === "1") pick(0); else if (k === "2") pick(1);
+    else if (k === "ArrowLeft" || k === "ArrowUp") menuSel = 0; else if (k === "ArrowRight" || k === "ArrowDown") menuSel = 1;
+    else if (k === " " || k === "Enter") { e.preventDefault(); pick(menuSel); }
+    return;
+  }
+  if (k === "m") { toMenu(); return; }
+  if (k === "p" || k === "Escape") { setPause(!paused); return; }
+  if (mode === "tetris") {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
+    if (e.repeat) return;
+    if (k === "b") { toggleBot(); return; }
+    if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
+    if (paused) return;
+    if (k === "ArrowLeft" || k === "a") { tDas = {dir: -1, t: 0}; tMove(-1); }
+    else if (k === "ArrowRight" || k === "d") { tDas = {dir: 1, t: 0}; tMove(1); }
+    else if (k === "ArrowDown") tSoft = true;
+    else if (k === "s") skipLevels();
+    else if (k === "l") addLines();
+    else if (k === " " || k === "x" || k === "ArrowUp") tRotate(1);
+    else if (k === "z") tRotate(-1);
+    else if (k === "w" || k === "Enter") tDrop();
+    else if (k === "c" || k === "Shift") tHoldPiece();
+    return;
+  }
+  if (KEYS[k]) { e.preventDefault(); if (!paused) steer(KEYS[k]); return; }
+  if (k === " " || k === "Enter") { e.preventDefault(); if (state === "title" || state === "over") newGame(); else firing = true; }
+});
+addEventListener("keyup", e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (e.key === " " || e.key === "Enter") firing = false;
+  if ((k === "ArrowLeft" || k === "a") && tDas.dir === -1) tDas.dir = 0;
+  if ((k === "ArrowRight" || k === "d") && tDas.dir === 1) tDas.dir = 0;
+  if (k === "ArrowDown") tSoft = false;
+});
+addEventListener("blur", () => { firing = false; tSoft = false; tDas.dir = 0; });
+let sx = 0, sy = 0, moved = false;
+cv.addEventListener("pointerdown", e => { sx = e.clientX; sy = e.clientY; moved = false; });
+cv.addEventListener("pointermove", e => {
+  if (!(e.buttons || e.pointerType === "touch") || paused || mode === "menu") return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (mode === "tetris") {
+    const r = cv.getBoundingClientRect(), step = 26 * r.width / cv.width;
+    if (Math.abs(dx) > step && Math.abs(dx) > Math.abs(dy)) { moved = true; tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
+    else if (dy > step && dy > Math.abs(dx)) { moved = true; if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
+    else if (dy < -step * 2 && -dy > Math.abs(dx)) { moved = true; tDrop(); sx = e.clientX; sy = e.clientY; }
+    return;
+  }
+  if (Math.hypot(dx, dy) > 22) { moved = true; steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? RIGHT : LEFT) : (dy > 0 ? DOWN : UP)); sx = e.clientX; sy = e.clientY; }
+});
+cv.addEventListener("pointerup", e => {
+  if (moved) return;
+  if (mode === "menu") { const r = cv.getBoundingClientRect(); pick((e.clientY - r.top) * cv.height / r.height < 300 ? 0 : 1); return; }
+  if (mode === "tetris") { if (tState === "over") tNew(); else tRotate(1); return; }
+  if (state === "title" || state === "over") newGame();
+  else if (state === "play" && !paused) for (let i = 0; i < 3; i++) setTimeout(() => { if (state === "play" && !paused) shoot(); }, i * 70);
+});
+$("botbtn").onclick = () => { if (mode === "tetris") toggleBot(); };
+$("pbtn").onclick = () => setPause(!paused);
+$("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
+
+// ---------- Main loop ----------
+buildDots(); resetActors();
+function draw() { if (mode === "menu") drawMenu(); else if (mode === "tetris") tDraw(); else pacDraw(); }
+const STEP = 1000 / 60; let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(now - last, 250); last = now;
+  while (acc >= STEP) {
+    if (mode === "tetris") { if (!paused) tUpdate(); else tick++; }
+    else if (mode === "pac" && !paused && state !== "title" && state !== "over") update(); else tick++;
+    acc -= STEP;
+  }
+  draw(); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+
+</body>
+</html>
