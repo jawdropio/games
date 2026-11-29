@@ -81,7 +81,7 @@ function tNew() {
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
   tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
-  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); jingle();
+  paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); setTimeout(jingle, 250);
 }
 // Hard mode: every 7th level adds 1 or 2 random "coal" rows at the bottom
 function tLevelUp(old) {
@@ -111,7 +111,7 @@ function tOver() {
   if (tScore > tHi) { tHi = tScore; try { localStorage.setItem("tt_hi_" + tDiff, tHi); } catch (e) {} }
 }
 function tGrounded() { return !tFits(tp.cells, tp.x, tp.y + 1); }
-function tTouch() { if (tGrounded() && tResets < 15) { tLock = 0; tResets++; } }
+function tTouch() { if (tGrounded() && tResets < 60) { tLock = 0; tResets++; } }
 function tMove(dx) {
   if (tState !== "play" || paused) return;
   if (tFits(tp.cells, tp.x + dx, tp.y)) { tp.x += dx; tTouch(); tone(260, 0.03, "square", 0.03); }
@@ -119,7 +119,7 @@ function tMove(dx) {
 function tRotate(dir) {
   if (tState !== "play" || paused) return;
   const n = tp.n, nc = tp.cells.map(([x, y]) => dir > 0 ? [n - 1 - y, x] : [y, n - 1 - x]);
-  for (const [dx, dy] of [[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0],[-1,-1],[1,-1]]) {
+  for (const [dx, dy] of [[0,0],[-1,0],[1,0],[0,-1],[-1,-1],[1,-1],[-2,0],[2,0],[0,-2],[-1,-2],[1,-2],[-2,-1],[2,-1],[-3,0],[3,0]]) {
     if (tFits(nc, tp.x + dx, tp.y + dy)) { tp.cells = nc; tp.x += dx; tp.y += dy; tTouch(); tone(420, 0.05, "square", 0.04); return; }
   }
 }
@@ -241,7 +241,7 @@ function tUpdate() {
     for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= Math.max(tDiff === 2 ? 8 : 10, (tDiff === 2 ? 18 : 30) - Math.floor(tLevel / 2))) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) { if (++tLock >= Math.max(tDiff === 2 ? 16 : 20, (tDiff === 2 ? 28 : 36) - Math.floor(tLevel / 3))) tLockPiece(); } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
@@ -364,6 +364,11 @@ function tDraw() {
 }
 
 
+// wake the sound up on the very first touch/key, so it can't cause a stutter once the game starts
+function warmAudio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch (e) {} }
+addEventListener("keydown", warmAudio, {once: true});
+cv.addEventListener("pointerdown", warmAudio, {once: true});
+
 // ---------- Start on the level-pick screen ----------
 tState = "diff"; tDiffSel = 1;
 function toLevels() { tState = "diff"; tDiffSel = tDiff; paused = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
@@ -449,7 +454,7 @@ $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊"
 // ---------- Main loop (fixed 60 updates per second) ----------
 const STEP = 1000 / 60; let last = performance.now(), acc = 0;
 function frame(now) {
-  acc += Math.min(now - last, 250); last = now;
+  acc += Math.min(now - last, 50); last = now;   // if the phone/computer hiccups, slow down a hair instead of jumping ahead
   while (acc >= STEP) { snowStep(); if (!paused) tUpdate(); else tick++; acc -= STEP; }
   tDraw(); requestAnimationFrame(frame);
 }
