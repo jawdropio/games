@@ -203,22 +203,22 @@ function botStep() {
 }
 function addLines() {
   if (tState === "over") return;
-  const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90; tLevelUp(oldL); if (tDiff === 2 && was < 20) blizzard();
+  const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 3) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90; tLevelUp(oldL); if (tDiff === 2 && was < 20) blizzard();
   [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
 }
 function skipLevels(n) {
   n = n || 10;
   if (tState === "over") return;
-  const oldL = tLevel; tSkip += n; tLevel += n; tMsg = "LEVEL " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600); tLevelUp(oldL);
+  const oldL = tLevel; tSkip += n; tLevel += n; tMsg = "SPEED " + tLevel + "!"; tMsgT = 90; tone(600, 0.3, "triangle", 0.08, 600); tLevelUp(oldL);
 }
 // 3 difficulties: Easy is slow, Medium is normal, Hard starts faster and keeps speeding up after level 15
 function tGravity() {
   const L = tLevel - 1;
   // gentle speed-up: only a little faster each level, and it stops getting faster at a playable speed
-  const med = Math.max(12, Math.round(48 - L * 2.5));
-  if (tDiff === 0) return {t: Math.max(30, 96 - L * 4), rows: 1};
-  if (tDiff === 1) return {t: med, rows: 1};
-  return {t: Math.max(9, Math.round(med * 0.8)), rows: 1};
+  // every 3 lines it gets a little faster, and it never stops getting faster
+  if (tDiff === 0) return {t: Math.max(3, Math.round(96 * Math.pow(0.965, L))), rows: 1};
+  if (tDiff === 1) return {t: Math.max(2, Math.round(48 * Math.pow(0.94, L))), rows: 1};
+  return {t: Math.max(2, Math.round(20 * Math.pow(0.93, L))), rows: 1};  // Hard: made for pros
 }
 function startDiff(i) { tDiff = i; tNew(); }
 function tUpdate() {
@@ -230,7 +230,7 @@ function tUpdate() {
   if (tState === "clear") {
     if (--tClearT <= 0) {
       tg = tg.filter((_, y) => !tClear.includes(y)); while (tg.length < TH) tg.unshift(Array(TW).fill(null));
-      const was = tLines; tLines += tClear.length; tClear = []; if (tDiff === 2 && was < 20 && tLines >= 20) blizzard(); const oldL = tLevel; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tLevelUp(oldL); tState = "play"; tCanHold = true; tSpawn();
+      const was = tLines; tLines += tClear.length; tClear = []; if (tDiff === 2 && was < 20 && tLines >= 20) blizzard(); const oldL = tLevel; tLevel = 1 + Math.floor(tLines / 3) + tSkip; tLevelUp(oldL); tState = "play"; tCanHold = true; tSpawn();
     }
     return;
   }
@@ -241,7 +241,7 @@ function tUpdate() {
     for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= (tDiff === 2 ? 24 : 30)) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) { if (++tLock >= Math.max(tDiff === 2 ? 8 : 10, (tDiff === 2 ? 18 : 30) - Math.floor(tLevel / 2))) tLockPiece(); } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
@@ -332,13 +332,13 @@ function tDraw() {
   txt("🎅🎄🎁", 228, 24, 22, "#fff");
   txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
   const nn = nextCount();
-  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines  3 +3 levels"];
+  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 speed", "L +100 lines  3 +3 speed"];
   if (TOUCH) {
     // phone: HOLD and NEXT pieces go across the top
     box(8, 44, 70, 52); txt("🎁 HOLD", 43, 53, 10, "#ffd84d"); tMini(tHold, 43, 79, 13);
     txt("⭐ NEXT", 90 + nn * 33, 53, 10, "#ffd84d");
     for (let i = 0; i < nn; i++) { box(90 + i * 66, 44, 62, 52); tMini(tNext[i], 121 + i * 66, 79, 13); }
-    txt("LEVEL", 56, TY + 30, 12, "#ffd84d"); txt(String(tLevel), 56, TY + 52, 22, "#fff");
+    txt("SPEED", 56, TY + 30, 12, "#ffd84d"); txt(String(tLevel), 56, TY + 52, 22, "#fff");
     txt("LINES", 56, TY + 90, 12, "#ffd84d"); txt(String(tLines), 56, TY + 112, 22, "#fff");
     hints.forEach((s, i) => txt(s, 402, TY + 30 + i * 18, 10, "#9fd8c4"));
     drawTree(56, TY + TH * TC - 6); drawTree(402, TY + TH * TC - 6);
@@ -348,7 +348,7 @@ function tDraw() {
     txt("⭐ NEXT", px + 60, TY + 112, 14, "#ffd84d"); box(px, TY + 124, 120, 80);
     const sz = 20, gap = 80 / nn;
     for (let i = 0; i < nn; i++) tMini(tNext[i], px + 60, TY + 124 + gap * (i + 0.5), sz);
-    txt("LEVEL", px + 60, TY + 240, 14, "#ffd84d"); txt(String(tLevel), px + 60, TY + 265, 24, "#fff");
+    txt("SPEED", px + 60, TY + 240, 14, "#ffd84d"); txt(String(tLevel), px + 60, TY + 265, 24, "#fff");
     txt("LINES", px + 60, TY + 300, 14, "#ffd84d"); txt(String(tLines), px + 60, TY + 325, 24, "#fff");
     hints.forEach((s, i) => txt(s, px + 60, TY + 380 + i * 16, 10, "#9fd8c4"));
   }
