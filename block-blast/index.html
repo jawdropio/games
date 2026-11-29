@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Block Blast</title>
+<title>Christmas Block Blast</title>
 <style>
-  html, body { margin:0; height:100%; background:radial-gradient(circle at 50% 20%, #2a1a6e, #120b2e 70%); color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; touch-action:none; }
+  html, body { margin:0; height:100%; background:radial-gradient(circle at 50% 15%, #1f6b3a, #0b2e1a 55%, #3a0a14 100%); color:#fff8ec; font-family:system-ui, sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; touch-action:none; }
   canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
-  .btn { position:fixed; top:10px; background:#3b2a8f; color:#fff; border:2px solid #6c58d6; border-radius:12px; padding:8px 14px; font-weight:800; font-size:16px; cursor:pointer; text-decoration:none; font-family:inherit; }
-  .btn:hover { background:#4d3ab5; }
+  .btn { position:fixed; top:10px; background:#b3202f; color:#fff; border:2px solid #ffd76a; border-radius:12px; padding:8px 14px; font-weight:800; font-size:16px; cursor:pointer; text-decoration:none; font-family:inherit; }
+  .btn:hover { background:#d42a3c; }
   #back { left:10px; }
   #pause { right:10px; }
   #mute { right:100px; }
-  #overlay { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,5,30,.75); text-align:center; z-index:5; }
+  #overlay { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,30,15,.8); text-align:center; z-index:5; }
   #overlay.show { display:grid; }
   #overlay h1 { font-size:clamp(36px,8vw,64px); margin:0 0 8px; }
   #overlay p { font-size:20px; margin:6px 0 18px; }
@@ -35,7 +35,8 @@
 (() => {
 'use strict';
 const N = 8;
-const COLORS = ['#ff5d6c','#ffa24d','#ffd93d','#5be37d','#4dc9ff','#7a7dff','#c46bff','#ff6bc1'];
+const COLORS = ['#e8283c','#1fa34a','#ffc933','#4fb8ff','#ff7eb6','#c9d6e0','#0f7a3a','#ff8a2b'];
+const ICONS = {'#e8283c':'🎁','#1fa34a':'🎄','#ffc933':'⭐','#4fb8ff':'❄️','#ff7eb6':'🍬','#c9d6e0':'🔔','#0f7a3a':'🧦','#ff8a2b':'🍪'};
 const SHAPES = [
   [[1]], [[1,1]], [[1],[1]], [[1,1,1]], [[1],[1],[1]],
   [[1,1,1,1]], [[1],[1],[1],[1]], [[1,1,1,1,1]], [[1],[1],[1],[1],[1]],
@@ -55,6 +56,7 @@ let grid, tray, score, best = 0, combo, over, paused, started = false;
 let dragging = null; // {i, x, y}
 let particles = [], pops = [], flashes = [], shake = 0, shownScore = 0, banner = null;
 let muted = false;
+let snow = Array.from({length:70},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,v:0.4+Math.random()*1.1,w:Math.random()*6.28}));
 
 try { best = +localStorage.getItem('blockblast-best') || 0; } catch (e) {}
 try { muted = localStorage.getItem('blockblast-muted') === '1'; } catch (e) {}
@@ -79,7 +81,7 @@ const sfx = {
   pick: () => tone(520, 0.08, 'triangle', 0.1),
   place: () => tone(220, 0.12, 'square', 0.1, 0, 140),
   bad: () => tone(160, 0.15, 'sawtooth', 0.08, 0, 100),
-  clear: n => { for (let i = 0; i < 3 + n; i++) tone(440 * Math.pow(1.122, i * 2), 0.18, 'triangle', 0.14, i * 0.06); },
+  clear: n => { for (let i = 0; i < 3 + n; i++) { const f = 660 * Math.pow(1.122, i * 2); tone(f, 0.35, 'sine', 0.12, i * 0.07); tone(f * 2.76, 0.2, 'sine', 0.04, i * 0.07); } },
   over: () => { [400, 330, 260, 190].forEach((f, i) => tone(f, 0.3, 'sawtooth', 0.1, i * 0.18)); }
 };
 
@@ -142,7 +144,7 @@ function place(i, r, c) {
     gained += lines * 10 * lines + (combo > 1 ? combo * 10 : 0);
     sfx.clear(lines + combo);
     shake = Math.min(14, 4 + lines * 3);
-    const words = ['', 'Nice!', 'Great!', 'Awesome!', 'Amazing!', 'INCREDIBLE!', 'LEGENDARY!'];
+    const words = ['', 'Ho ho ho!', 'Jolly!', 'Merry!', 'Magical!', 'SANTA-TASTIC!', 'LEGENDARY!'];
     banner = { text: words[Math.min(lines, 6)] + (combo > 1 ? '  x' + combo + ' combo!' : ''), t: 70 };
   } else {
     combo = 0;
@@ -152,7 +154,7 @@ function place(i, r, c) {
   pops.push({ x: cx, y: cy, text: '+' + gained, t: 50 });
   // board totally empty bonus
   if (grid.every(row => row.every(v => !v))) {
-    score += 100; banner = { text: '🌟 PERFECT CLEAR +100 🌟', t: 100 };
+    score += 100; banner = { text: '🎅 PERFECT CLEAR +100 🎅', t: 100 };
   }
   if (score > best) { best = score; try { localStorage.setItem('blockblast-best', best); } catch (e) {} }
   if (tray.every(t => !t)) dealTray();
@@ -168,8 +170,8 @@ function endGame() {
   over = true; sfx.over();
   setTimeout(() => {
     if (!over) return;
-    $('ovTitle').textContent = 'Game over!';
-    $('ovText').textContent = 'Score: ' + score + '   ⭐ Best: ' + best;
+    $('ovTitle').textContent = 'Ho ho no! Game over 🎅';
+    $('ovText').textContent = 'Score: ' + score + '   🎄 Best: ' + best;
     $('ovMain').textContent = '🔄 Play again';
     $('overlay').classList.add('show');
   }, 700);
@@ -177,7 +179,7 @@ function endGame() {
 function setPaused(p) {
   if (over) return;
   paused = p; dragging = null;
-  $('ovTitle').textContent = 'Paused';
+  $('ovTitle').textContent = '🎄 Paused';
   $('ovText').textContent = 'Score: ' + score;
   $('ovMain').textContent = '▶ Keep playing';
   $('overlay').classList.toggle('show', p);
@@ -205,7 +207,7 @@ function resize() {
   cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + 3.4)));
   bx = (W - N * cell) / 2; by = topPad;
   slotW = N * cell / 3;
-  trayY = by + N * cell + cell * 0.4;
+  trayY = by + N * cell + cell * 0.55;
 }
 addEventListener('resize', resize);
 
@@ -253,6 +255,7 @@ cv.addEventListener('pointercancel', () => { dragging = null; });
 
 /* ---------- update (fixed 60/sec) ---------- */
 function update() {
+  snow.forEach(f => { f.y += f.v / H * 1.2; f.w += 0.03; f.x += Math.sin(f.w) * 0.0006; if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); } });
   if (paused) return;
   particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.t--; });
   particles = particles.filter(p => p.t > 0);
@@ -273,6 +276,7 @@ function block(x, y, s, color, alpha = 1) {
   ctx.fillStyle = color; rr(x + 1, y + 1, s - 2, s - 2, s * 0.18); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.3)'; rr(x + 1 + s * .08, y + 1 + s * .08, s - 2 - s * .16, (s - 2) * .3, s * 0.12); ctx.fill();
   ctx.fillStyle = 'rgba(0,0,0,.2)'; rr(x + 1, y + s * .78, s - 2, s * .2 - 1, s * 0.12); ctx.fill();
+  if (ICONS[color]) { ctx.font = Math.round(s * 0.5) + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ICONS[color], x + s / 2, y + s * 0.5); ctx.textBaseline = 'alphabetic'; }
   ctx.globalAlpha = 1;
 }
 function drawPiece(p, x, y, s, alpha = 1) {
@@ -285,16 +289,25 @@ function draw() {
   if (shake > 0) ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake);
 
   // HUD
+  ctx.fillStyle = 'rgba(255,255,255,.8)';
+  snow.forEach(f => { ctx.beginPath(); ctx.arc(f.x * W, f.y * H, f.r, 0, 6.283); ctx.fill(); });
   ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
   ctx.font = '900 ' + Math.min(52, cell * 0.95) + 'px system-ui, sans-serif';
   ctx.fillText(Math.round(shownScore), W / 2, 62);
-  ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = '#ffd93d';
-  ctx.fillText('⭐ Best: ' + best, W / 2, 90);
+  ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = '#ffd76a';
+  ctx.fillText('🎄 Best: ' + best, W / 2, 90);
+  if (combo > 1) {
+    const pulse = 1 + Math.sin(performance.now() / 120) * 0.06;
+    ctx.save(); ctx.translate(W / 2, by + N * cell + 4); ctx.scale(pulse, pulse);
+    ctx.font = '900 ' + Math.round(Math.min(26, cell * 0.6)) + 'px system-ui, sans-serif'; ctx.fillStyle = '#ff6a6a';
+    ctx.fillText('🔥 COMBO x' + combo + '! Keep it going!', 0, 0); ctx.restore();
+  }
 
   // board
-  ctx.fillStyle = '#1f1550'; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.fill();
+  ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 4; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.stroke();
+  ctx.fillStyle = '#0d3a20'; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.fill();
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    ctx.fillStyle = (x + y) % 2 ? '#2b1f6b' : '#261a5f';
+    ctx.fillStyle = (x + y) % 2 ? '#14522d' : '#114927';
     rr(bx + x * cell + 1, by + y * cell + 1, cell - 2, cell - 2, cell * 0.12); ctx.fill();
   }
 
