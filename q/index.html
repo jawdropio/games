@@ -20,6 +20,10 @@
   #punch { font-size:clamp(20px,4vw,30px); color:#ffd84d; min-height:1.3em; font-weight:800; }
   .row { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; justify-content:center; }
   #score { margin-top:12px; color:#a99ee0; }
+  #vids { position:fixed; inset:0; background:#120b2ef2; display:none; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:12px; }
+  #vids.on { display:flex; }
+  #vids video { max-width:94vw; max-height:60vh; border-radius:16px; background:#000; }
+  #vtitle { font-weight:800; }
   #pause { position:fixed; inset:0; background:#120b2ecc; display:none; place-items:center; font-size:40px; font-weight:800; }
   #pause.on { display:grid; }
 </style>
@@ -27,7 +31,7 @@
 <body>
 <div class="top">
   <a href="../">← Arcade</a>
-  <div><button class="small" id="auto">▶ Auto</button><button class="small" id="snd">🔊</button><button class="small" id="pbtn">⏸ Pause</button></div>
+  <div><button class="small" id="vbtn">🐶 Dog Videos</button><button class="small" id="auto">▶ Auto</button><button class="small" id="snd">🔊</button><button class="small" id="pbtn">⏸ Pause</button></div>
 </div>
 <h1>😂 Dad Joke Machine</h1>
 <div id="count"></div>
@@ -39,6 +43,7 @@
   <button id="groan">🙄 Groan</button>
 </div>
 <div id="score"></div>
+<div id="vids"><div id="vtitle"></div><video id="vid" controls playsinline></video><div class="row"><button id="vprev">⬅ Back</button><button id="vnext">Next video ➡</button><button id="vclose">✖ Close</button></div></div>
 <div id="pause"><div>⏸ Paused<div style="font-size:18px;margin-top:10px">Press P or Esc to keep going</div></div></div>
 
 <script>
@@ -196,11 +201,26 @@ $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊"
 $("pbtn").onclick = () => setPaused(!paused);
 $("pause").onclick = () => setPaused(false);
 addEventListener("keydown", e => {
-  if (e.key === "p" || e.key === "P" || e.key === "Escape") setPaused(!paused);
+  if ($("vids").classList.contains("on")) { if (e.key === "Escape") openVids(false); }
+  else if (e.key === "p" || e.key === "P" || e.key === "Escape") setPaused(!paused);
   else if (paused) return;
   else if (e.key === " " || e.key === "Enter") { e.preventDefault(); revealed ? next() : reveal(); }
   else if (e.key === "ArrowRight") next();
 });
+
+// ---------- Dog videos (files listed in assets/videos.json) ----------
+let vlist = [], vi = 0;
+try { fetch("assets/videos.json").then(r => r.json()).then(l => { vlist = l; }).catch(() => {}); } catch (e) {}
+function showVid() {
+  const v = $("vid");
+  if (!vlist.length) { v.removeAttribute("src"); v.style.display = "none"; $("vtitle").textContent = "No dog videos yet! Upload one and tell me its name. 🐶"; return; }
+  v.style.display = ""; const it = vlist[vi]; v.src = "assets/" + it.file; $("vtitle").textContent = "🐶 " + it.title + " (" + (vi + 1) + "/" + vlist.length + ")"; v.play().catch(() => {});
+}
+function openVids(on) { $("vids").classList.toggle("on", on); if (on) showVid(); else $("vid").pause(); }
+$("vbtn").onclick = () => openVids(true);
+$("vclose").onclick = () => openVids(false);
+$("vnext").onclick = () => { if (vlist.length) { vi = (vi + 1) % vlist.length; showVid(); } };
+$("vprev").onclick = () => { if (vlist.length) { vi = (vi - 1 + vlist.length) % vlist.length; showVid(); } };
 
 // ---------- Fixed 60-updates-per-second loop (runs auto-play) ----------
 const STEP = 1000 / 60; let last = performance.now(), acc = 0;
