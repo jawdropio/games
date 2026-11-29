@@ -18,6 +18,16 @@
   #overlay h1 { font-size:clamp(36px,8vw,64px); margin:0 0 8px; }
   #overlay p { font-size:20px; margin:6px 0 18px; }
   #overlay .btn { position:static; font-size:22px; padding:12px 26px; margin:4px; }
+  #picker { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,4,40,.92); z-index:6; text-align:center; overflow:auto; }
+  #picker.show { display:grid; }
+  #picker h1 { font-size:clamp(30px,6vw,48px); margin:10px 0 14px; }
+  #cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; width:min(720px,92vw); margin:0 auto 14px; }
+  .card { background:linear-gradient(160deg,#4a1fb8,#2a0f7a); border:3px solid #18d4ff; border-radius:16px; color:#fff; padding:14px 10px; cursor:pointer; font-family:inherit; }
+  .card:hover { transform:scale(1.05); border-color:#ffe600; }
+  .card b { display:block; font-size:22px; margin:4px 0; }
+  .card span { font-size:14px; opacity:.85; }
+  .card .big { font-size:34px; }
+  #pickBack { position:static; }
 </style>
 </head>
 <body>
@@ -26,6 +36,11 @@
 <button class="btn" id="mode" title="Switch mode">Mode: Classic</button>
 <button class="btn" id="mute" title="Sound (M)">🔊</button>
 <button class="btn" id="pause" title="Pause (P / Esc)">⏸ Pause</button>
+<div id="picker"><div>
+  <h1>Pick a mode</h1>
+  <div id="cards"></div>
+  <button class="btn" id="pickBack">← Back to game</button>
+</div></div>
 <div id="overlay"><div>
   <h1 id="ovTitle">Paused</h1>
   <p id="ovText"></p>
@@ -74,6 +89,28 @@ function fullBoxes(g) {
   }
   return out;
 }
+const MODE_INFO = {
+  classic: ['🎯', '8×8 board. The normal game.'],
+  sudoku: ['🧩', '9×9 board. Fill a 3×3 square to blast it!'],
+  rush: ['⏱', '90 seconds! Clears add more time.'],
+  messy: ['🌪', 'Starts with junk blocks in the way.'],
+  giant: ['🦖', 'Huge 10×10 board.']
+};
+let pickerOpen = false;
+function openPicker() {
+  pickerOpen = true; paused = true; dragging = null;
+  $('overlay').classList.remove('show');
+  $('picker').classList.add('show');
+}
+function closePicker() { pickerOpen = false; $('picker').classList.remove('show'); }
+$('cards').innerHTML = MODES.map(m => '<button class="card" data-m="' + m + '"><div class="big">' + MODE_INFO[m][0] + '</div><b>' + MODE_NAMES[m] + '</b><span>' + MODE_INFO[m][1] + '</span></button>').join('');
+$('cards').onclick = e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  mode = c.dataset.m;
+  try { localStorage.setItem('blockblast-mode', mode); } catch (err) {}
+  setModeLabel(); resize(); reset(); closePicker();
+};
+$('pickBack').onclick = () => { closePicker(); if (!over) paused = false; };
 function setModeLabel() {
   N = sizeFor(mode); $('mode').textContent = 'Mode: ' + MODE_NAMES[mode]; }
 let snow = Array.from({length:0},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,v:0.4+Math.random()*1.1,w:Math.random()*6.28}));
@@ -220,8 +257,9 @@ function loadGame(raw) {
     if (!d.tray.some(t => t && canFitAnywhere.call(null, t.shape) !== undefined)) return;
     mode = MODES.includes(d.mode) ? d.mode : 'classic'; setModeLabel();
     grid = d.grid; tray = d.tray; score = d.score | 0; shownScore = score; combo = d.combo | 0;
-    if (!tray.some(t => t && canFitAnywhere(t.shape))) reset();
-  } catch (e) { reset(); }
+    if (!tray.some(t => t && canFitAnywhere(t.shape))) { reset(); return false; }
+    return true;
+  } catch (e) { reset(); return false; }
 }
 function burst(x, y, color) {
   for (let i = 0; i < 6; i++) {
@@ -240,7 +278,7 @@ function endGame(timeUp) {
   }, 700);
 }
 function setPaused(p) {
-  if (over) return;
+  if (over || pickerOpen) return;
   paused = p; dragging = null;
   $('ovTitle').textContent = 'Paused';
   $('ovText').textContent = 'Score: ' + score;
@@ -251,18 +289,15 @@ function setPaused(p) {
 $('pause').onclick = () => setPaused(!paused);
 $('ovMain').onclick = () => { if (over) reset(); else setPaused(false); };
 $('ovRestart').onclick = reset;
-$('mode').onclick = () => {
-  mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
-  try { localStorage.setItem('blockblast-mode', mode); } catch (e) {}
-  setModeLabel(); resize(); reset();
-};
+$('mode').onclick = openPicker;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊';
   try { localStorage.setItem('blockblast-muted', muted ? '1' : '0'); } catch (e) {}
   $('mute').blur();
 };
 addEventListener('keydown', e => {
-  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPaused(!paused);
+  if (pickerOpen) { if (e.key === 'Escape') $('pickBack').click(); }
+  else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPaused(!paused);
   else if (e.key === 'm' || e.key === 'M') $('mute').click();
 });
 
@@ -483,7 +518,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 const savedRaw = (() => { try { return localStorage.getItem('blockblast-save'); } catch (e) { return null; } })();
-setModeLabel(); reset(); loadGame(savedRaw); resize();
+setModeLabel(); reset(); const resumed = loadGame(savedRaw); resize();
+if (!resumed) openPicker();
 document.addEventListener('click', e => { if (e.target && e.target.blur) e.target.blur(); });
 requestAnimationFrame(frame);
 })();
