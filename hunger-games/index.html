@@ -41,9 +41,10 @@
   let RW = 360, RH = 200, img = null, focal = 200, colCos, colSin, colTan, zbuf;
   const FOV = 1.2, EYE = 30;
   let eye = EYE;
-  const QH = [200, 280, 360, 440];
-  let zoomIdx = 0, fovCur = 1.2;   // zoom: 0 normal, 1 wide, 2 wider, 3 widest
-  const ZOOM_FOV = [1.2, 1.5, 1.8, 2.05], ZOOM_DIST = [1, 1.8, 2.8, 4], ZOOM_TOP = [1, 0.65, 0.42, 0.28];   // picture sizes: Low, Medium, High, Ultra
+  const QH = [200, 280, 360, 440];   // picture sizes: Low, Medium, High, Ultra
+  let zoomF = 0, zoomCur = 0, fovCur = 1.2;   // zoom: 0 = normal, bigger = farther away (scroll or pinch on the touchpad!)
+  const ZOOM_FOV = [1.2, 1.5, 1.8, 2.05], ZOOM_DIST = [1, 1.8, 2.8, 4];
+  const zlerp = (arr, f) => { f = Math.max(0, Math.min(arr.length - 1, f)); const i = Math.min(arr.length - 2, Math.floor(f)); return arr[i] + (arr[i + 1] - arr[i]) * (f - i); };
   const stepT = [];
   { let tt = 6; while (tt < 3000) { stepT.push(tt); tt += 1.6 + tt * 0.018; } }
   const NSTEPS = stepT.length;
@@ -425,7 +426,7 @@
     hitMarker = 0; dmgFlash = 0; shake = 0; banner = null; endTimer = 0; result = ''; winnerName = ''; paused = false; stamina = 100; tired = false;
     wasNight = false; warned = {}; lastCount = -1; pkCd = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; gEye = 80; woodMsg = 0;
     pitch = 0; kick = 0; drawT = 0; lightning = 0; thunderT = 0; pkSel = -1; pkFollow = false; speedIdx = 2; allianceOn = false;
-    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomIdx = 0;
+    waterSpots = []; floods = []; blazes = []; camMode = 0; camDist = 0; nextEvent = 1e9; ALPHA = 1; sandbox = false; buildMode = false; zoomF = 0; zoomCur = 0;
     weather = { type: 'clear', shown: 'clear', i: 0, goal: 0, next: Math.round(rand(3600, 6000)) };
     fighters = [];
     platFlag = null;
@@ -594,7 +595,7 @@
     Math.random = realRandom;
     applyEdits();
     nextGift = COUNTDOWN + 25 * 60;
-    setTimeout(() => addFeed('V = camera 🎥  •  Z = zoom out 🔭  •  mouse up/down = aim up and down'), 100);
+    setTimeout(() => addFeed('V = camera 🎥  •  scroll or pinch = zoom 🔭  •  mouse up/down = aim'), 100);
     addFeed(sandbox ? '🏗️ Build Studio! Look at the ground and click to build. Right-click deletes.' : peacekeeper ? '🛡️ You are the Peacekeeper. Keys 1-9 are your powers! (B = build)' : 'The arena is open! Last one standing wins!');
     beginPlay();
   }
@@ -665,8 +666,8 @@
     keys[k] = true;
     if (paused) return;
     if (k === 'z' || k === '-' || k === '=' || k === '+') {
-      zoomIdx = k === 'z' ? (zoomIdx + 1) % 4 : (k === '-' ? Math.min(3, zoomIdx + 1) : Math.max(0, zoomIdx - 1));
-      addFeed('🔭 Zoom: ' + ['Normal', 'Wide', 'Wider', 'Widest'][zoomIdx]);
+      zoomF = k === 'z' ? (Math.round(zoomF) + 1) % 4 : Math.max(0, Math.min(4.5, zoomF + (k === '-' ? 0.5 : -0.5)));
+      addFeed('🔭 Zoom: ' + (zoomF === 0 ? 'normal' : zoomF.toFixed(1)));
     }
     if (k === 'g') { qualityLevel = (qualityLevel + 1) % QH.length; benchDone = true; resize(); addFeed('🎞 Picture quality: ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel]); }
     if (k === 'v') { camMode = ghostMode() ? (camMode === 2 ? 0 : 2) : (camMode + 1) % 3; addFeed(['👁 First person', '🎥 Third person', '🗺️ Top view'][camMode]); }
@@ -692,7 +693,17 @@
   });
   window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; if (state === 'play' && !paused) togglePause(); });
-  window.addEventListener('wheel', e => { if (state !== 'play' || paused) return; if (buildMode) buildSel = (buildSel + (e.deltaY > 0 ? 1 : -1) + BUILD.length) % BUILD.length; else if (player.alive && !ghostMode()) cycleWeapon(e.deltaY > 0 ? 1 : -1); });
+  // scroll or pinch on the touchpad = zoom (scroll down / pinch in = zoom out). Zoom out far enough and you fly up into the top view!
+  window.addEventListener('wheel', e => {
+    if (state !== 'play' || paused) return;
+    e.preventDefault();
+    if (buildMode && !e.ctrlKey) { buildSel = (buildSel + (e.deltaY > 0 ? 1 : -1) + BUILD.length) % BUILD.length; return; }
+    const d = Math.max(-0.6, Math.min(0.6, e.deltaY * (e.ctrlKey ? 0.012 : 0.004)));
+    let nz = zoomF + d;
+    if (camMode !== 2 && nz > 3.2) { camMode = 2; nz = 3.2; addFeed('🗺️ Top view! Scroll to zoom, V to change camera'); }
+    else if (camMode === 2 && nz < -0.25) { camMode = 0; nz = 0; addFeed('👁 First person'); }
+    zoomF = Math.max(0, Math.min(4.5, nz));
+  }, { passive: false });
   document.addEventListener('pointerlockchange', () => {
     const locked = document.pointerLockElement === canvas;
     if (wasLocked && !locked && state === 'play' && !paused) togglePause();
@@ -1744,7 +1755,7 @@
     for (let i = 0; i < RW; i++) { const off = Math.atan((i + 0.5 - RW / 2) / focal); colCos[i] = Math.cos(off); colSin[i] = Math.sin(off); colTan[i] = Math.tan(off); }
   }
   function render3D() {
-    const wantFov = (camMode === 1 && player.alive) ? ZOOM_FOV[0] : ZOOM_FOV[zoomIdx];
+    const wantFov = (camMode === 1 && player.alive) ? ZOOM_FOV[0] : zlerp(ZOOM_FOV, zoomCur);
     if (Math.abs(fovCur - wantFov) > 0.002) applyFov(Math.abs(fovCur - wantFov) < 0.02 ? wantFov : fovCur + (wantFov - fovCur) * 0.25);
     camera();
     const hor = Math.round(Math.max(RH * 0.03, Math.min(RH * 0.97, RH / 2 + (pitch + kick) * RH))), k = RH / 200;
@@ -1897,7 +1908,7 @@
   function camera() {
     const px = ix(player), py = iy(player);
     if (camMode === 1 && player.alive) {
-      const maxD = 150 * ZOOM_DIST[zoomIdx];
+      const maxD = 150 * zlerp(ZOOM_DIST, zoomCur);
       let d = maxD;
       const bx = -Math.cos(player.angle), by = -Math.sin(player.angle);
       for (let st = 30; st <= maxD; st += 15) {
@@ -1905,7 +1916,7 @@
         if (solidAt(x, y) || obstacles.some(o => o.S > 60 && Math.hypot(o.x - x, o.y - y) < o.cr + 8)) { d = Math.max(25, st - 25); break; }
       }
       camDist += (d - camDist) * 0.2;
-      CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75 + zoomIdx * 35;
+      CAMX = px + bx * camDist; CAMY = py + by * camDist; eye = 75 + Math.min(3, zoomCur) * 35;
     } else {
       camDist += (0 - camDist) * 0.3;
       CAMX = px; CAMY = py; eye = ghostMode() ? gEye : (player.hidden ? 12 : player.crouch ? 18 : EYE);
@@ -1916,7 +1927,8 @@
   // the top view: like looking down at the map from the sky
   function renderTop() {
     computeDI();
-    const S = Math.min(vw, vh) / 1100 * ZOOM_TOP[zoomIdx], px = ix(player), py = iy(player), tm = performance.now() / 1000;
+    const mc = Math.max(0, Math.min(1, (zoomCur - 3) / 1.5)), wc = mode === 'arena' ? WORLD / 2 : TC;   // zoomed far out: look at the middle of the whole map
+    const S = Math.min(vw, vh) / 1100 * Math.pow(0.62, zoomCur), px = ix(player) * (1 - mc) + wc * mc, py = iy(player) * (1 - mc) + wc * mc, tm = performance.now() / 1000;
     const hw = vw / 2 / S + 100, hh = vh / 2 / S + 100;
     ctx.fillStyle = '#3a0a0a'; ctx.fillRect(0, 0, vw, vh);
     ctx.save();
@@ -1932,7 +1944,7 @@
       else if (o.kind === 'corn') { circ(o.x, o.y, 58, '#d9a31c'); circ(o.x, o.y, 36, '#f2c230'); circ(o.x, o.y, 14, '#7a4b00'); }
       else { ctx.fillStyle = '#cdbba8'; ctx.fillRect(o.x - 12, o.y - 12, 24, 24); }
     }
-    for (const c of crates) circ(c.x, c.y, c.gift ? 22 : 16, c.gift ? '#f06595' : c.kind === 'supplies' ? '#37b24d' : c.kind === 'cloak' ? '#4dabf7' : '#f59f00');
+    for (const c of crates) circ(c.x, c.y, Math.max(c.gift ? 22 : 16, 5 / S), c.gift ? '#f06595' : c.kind === 'supplies' ? '#37b24d' : c.kind === 'cloak' ? '#4dabf7' : '#f59f00');
     for (const a of apples) circ(a.x, a.y, 11, '#fa5252');
     for (const bu of bushes) { circ(bu.x, bu.y, 14, '#2f9e44'); if (bu.ready) { circ(bu.x - 4, bu.y, 3, '#e03131'); circ(bu.x + 4, bu.y + 3, 3, '#e03131'); } }
     for (const d of drops) circ(d.x, d.y, 11, '#b5651d');
@@ -1945,7 +1957,7 @@
       if (!f.alive) continue;
       const fx = ix(f), fy = iy(f);
       ctx.strokeStyle = f.isPlayer ? '#ffe066' : 'rgba(0,0,0,.6)'; ctx.lineWidth = 4;
-      circ(fx, fy, 17, f.color); ctx.stroke();
+      circ(fx, fy, Math.max(17, 6 / S), f.color); ctx.stroke();
       ctx.strokeStyle = '#222'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(f.angle) * 28, fy + Math.sin(f.angle) * 28); ctx.stroke();
       ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(fx - 18, fy - 30, 36, 5);
       ctx.fillStyle = f.hp / f.maxhp > 0.4 ? '#69db7c' : '#ff6b6b'; ctx.fillRect(fx - 18, fy - 30, 36 * f.hp / f.maxhp, 5);
@@ -2580,7 +2592,7 @@
       text('🌋 HUNGER GAMES 🌋', cx, cy - 130, Math.min(56, vw / 12));
       text('Be the last one standing in the arena!', cx, cy - 90, 20, '#ffd8a8');
       text('W A S D = move   •   Mouse = look (up = aim higher)   •   Click = shoot   •   Shift = sprint', cx, cy - 40, 17);
-      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  B = build  •  Z = zoom out  •  G = quality', cx, cy - 14, 15);
+      text('1-5 or Q = weapon  •  C = sneak  •  H = hide in a bush  •  E = eat / wood  •  F = campfire  •  V = camera  •  B = build  •  Scroll / pinch = zoom  •  G = quality', cx, cy - 14, 15);
       text('Keep 💧 water, 🍖 food and 🌡 warmth up. Walk up to 🍓 berries / 🍎 apples / 🍗 meat and press E to eat!', cx, cy + 12, 17);
       text('Grab supplies at the Cornucopia 🏺 but watch out for the red wall closing in!', cx, cy + 38, 17, '#ffa94d');
       text('Click or press Enter to start', cx, cy + 90, 26, '#ffe066');
@@ -2619,6 +2631,7 @@
       return;
     }
     // playing (or game over screen over the last view)
+    zoomCur += (zoomF - zoomCur) * 0.18; if (Math.abs(zoomF - zoomCur) < 0.002) zoomCur = zoomF;
     if (camMode === 2) renderTop(); else render3D();
     ctx.imageSmoothingEnabled = true;
     try { ctx.imageSmoothingQuality = 'high'; } catch (e) {}
@@ -2682,7 +2695,7 @@
     }
     requestAnimationFrame(frame);
   }
-  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
+  window.HG_DEBUG = { get pitch() { return pitch; }, set pitch(v) { pitch = v; }, surfH, groundH, get st() { return state; }, get px32() { return [T32, RW, RH]; }, get info() { return { camMode, zoomF, zoomCur, feed, buildPos, kindAtDbg: (x, y) => kindAt(x, y), tick, mode, player, fighters, bushes, scenery, bullets, animals, obstacles, crates, edits, buildMode, sandbox, qualityLevel, RW, RH, NSTEPS }; } };   // (only used for testing)
   requestAnimationFrame(frame);
 })();
 </script>
