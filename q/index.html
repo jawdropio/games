@@ -78,7 +78,7 @@ function jingle() { [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659
 function blizzard() {}
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
-let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tMsg = "", tMsgT = 0;
+let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tFinger = false, tMsg = "", tMsgT = 0;
 let tDiff = 1, tDiffSel = 1, tSwtbT = 0;
 const rnd = n => Math.floor(Math.random() * n);
 function tBagNext() {
@@ -254,7 +254,11 @@ function tUpdate() {
     for (let i = 0; i < (tSoft ? 1 : gv.rows); i++) if (!tGrounded()) { tp.y++; if (tSoft) tScore++; }
   }
   if (tState !== "play") return;
-  if (tGrounded()) { if (++tLock >= Math.max(tDiff === 2 ? 16 : 20, (tDiff === 2 ? 28 : 36) - Math.floor(tLevel / 3))) tLockPiece(); } else tLock = 0;
+  if (tGrounded()) {
+    const LD = Math.max(tDiff === 2 ? 16 : 20, (tDiff === 2 ? 28 : 36) - Math.floor(tLevel / 3));
+    if (tFinger) tLock = Math.min(tLock + 1, LD - 1);   // while your finger is on the screen the piece never locks, so you can still slide it
+    else if (++tLock >= LD) tLockPiece();
+  } else tLock = 0;
 }
 function tBlock(x, y, col, size, a) {
   g.globalAlpha = a || 1; g.fillStyle = col; g.fillRect(x + 1, y + 1, size - 2, size - 2);
@@ -435,10 +439,10 @@ addEventListener("keyup", e => {
   if (k === "ArrowDown") tSoft = false;
 });
 addEventListener("blur", () => { tSoft = false; tDas.dir = 0; });
-let sx = 0, sy = 0, moved = false, startY = 0, startT = 0, lpTimer = 0, longDone = false;
+let sx = 0, sy = 0, moved = false, startX = 0, startY = 0, startT = 0, lpTimer = 0, longDone = false, maxD = 0;
 const clearLP = () => { clearTimeout(lpTimer); lpTimer = 0; };
 cv.addEventListener("pointerdown", e => {
-  sx = e.clientX; sy = e.clientY; startY = e.clientY; startT = performance.now(); moved = false; longDone = false;
+  sx = e.clientX; sy = e.clientY; startX = e.clientX; startY = e.clientY; startT = performance.now(); moved = false; longDone = false; maxD = 0; tFinger = tState === "play";
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   clearLP();
   // holding a finger still = swap (hold) the piece
@@ -446,24 +450,30 @@ cv.addEventListener("pointerdown", e => {
 });
 cv.addEventListener("pointermove", e => {
   if (!(e.buttons || e.pointerType === "touch") || paused) return;
-  const dx = e.clientX - sx, dy = e.clientY - sy;
-  const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.9;
-  if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) { moved = true; clearLP(); tMove(dx > 0 ? 1 : -1); sx = e.clientX; sy = e.clientY; }
-  else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
+  maxD = Math.max(maxD, Math.hypot(e.clientX - startX, e.clientY - startY));
+  if (maxD > 12) clearLP();   // you're dragging, so it's not a "hold still" swap
+  let dx = e.clientX - sx, dy = e.clientY - sy;
+  const r = cv.getBoundingClientRect(), step = TC * r.width / cv.width * 0.8;
+  if (Math.abs(dx) > step && Math.abs(dx) >= Math.abs(dy)) {
+    moved = true; clearLP();
+    while (Math.abs(dx) > step) { const s = Math.sign(dx); tMove(s); dx -= s * step; sx += s * step; }   // slide as many columns as your finger moved
+    sy = e.clientY;
+  } else if (dy > step && dy > Math.abs(dx)) { moved = true; clearLP(); if (tState === "play" && !tGrounded()) { tp.y++; tScore++; } sx = e.clientX; sy = e.clientY; }
 });
 cv.addEventListener("pointerup", e => {
-  clearLP();
+  clearLP(); tFinger = false;
   if (moved && tState === "play" && !paused) {
     // a quick flick down = drop the piece all the way
     const dt = Math.max(1, performance.now() - startT), tot = e.clientY - startY;
-    if (tot > 40 && tot / dt > 0.6) tDrop();
+    if (tot > 45 && tot / dt > 0.6 && Math.abs(e.clientX - startX) < tot * 0.6) tDrop();   // only a mostly-straight-down flick
     return;
   }
   if (moved || longDone) return;
+  if (maxD > 12) return;   // a wobbly finger is not a tap
   if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
   else if (tState === "over") tNew(); else tRotate(1);
 });
-cv.addEventListener("pointercancel", clearLP);
+cv.addEventListener("pointercancel", () => { clearLP(); tFinger = false; });
 // no pinch-zoom, double-tap zoom or page wiggle on phones
 ["gesturestart", "gesturechange", "gestureend", "dblclick", "contextmenu"].forEach(n => document.addEventListener(n, e => e.preventDefault(), {passive: false}));
 document.addEventListener("touchmove", e => e.preventDefault(), {passive: false});
