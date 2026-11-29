@@ -59,7 +59,11 @@ let dragging = null; // {i, x, y}
 let particles = [], pops = [], flashes = [], shake = 0, shownScore = 0, banner = null;
 let muted = false;
 let mode = 'classic';
-try { if (localStorage.getItem('blockblast-mode') === 'sudoku') mode = 'sudoku'; } catch (e) {}
+const MODES = ['classic', 'sudoku', 'rush', 'messy', 'giant'];
+const MODE_NAMES = { classic: 'Classic', sudoku: 'Sudoku', rush: 'Rush', messy: 'Messy', giant: 'Giant' };
+const sizeFor = m => m === 'sudoku' ? 9 : m === 'giant' ? 10 : 8;
+let timeLeft = 5400, timerOn = false;
+try { const m = localStorage.getItem('blockblast-mode'); if (MODES.includes(m)) mode = m; } catch (e) {}
 function fullBoxes(g) {
   const out = [];
   if (mode !== 'sudoku') return out;
@@ -71,7 +75,7 @@ function fullBoxes(g) {
   return out;
 }
 function setModeLabel() {
-  N = mode === 'sudoku' ? 9 : 8; $('mode').textContent = 'Mode: ' + (mode === 'sudoku' ? 'Sudoku' : 'Classic'); }
+  N = sizeFor(mode); $('mode').textContent = 'Mode: ' + MODE_NAMES[mode]; }
 let snow = Array.from({length:0},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,v:0.4+Math.random()*1.1,w:Math.random()*6.28}));
 
 try { best = +localStorage.getItem('blockblast-best') || 0; } catch (e) {}
@@ -145,6 +149,10 @@ function reset() {
   grid = Array.from({ length: N }, () => Array(N).fill(null));
   score = 0; shownScore = 0; combo = 0; over = false; paused = false; dragging = null;
   particles = []; pops = []; flashes = []; banner = null; shake = 0;
+  timeLeft = 5400; timerOn = false;
+  if (mode === 'messy') {
+    for (let k = 0; k < 14; k++) grid[Math.floor(Math.random() * N)][Math.floor(Math.random() * N)] = COLORS[Math.floor(Math.random() * COLORS.length)];
+  }
   dealTray();
   $('overlay').classList.remove('show');
   try { localStorage.removeItem('blockblast-save'); } catch (e) {}
@@ -179,6 +187,7 @@ function place(i, r, c) {
       grid[y][x] = null;
     });
     gained += lines * 10 * lines + (combo > 1 ? combo * 10 : 0);
+    if (mode === 'rush') timeLeft = Math.min(9000, timeLeft + lines * 120);
     sfx.clear(lines + combo);
     shake = Math.min(14, 4 + lines * 3);
     const words = ['', 'NICE', 'DOUBLE', 'TRIPLE', 'QUAD', 'MEGA', 'INSANE'];
@@ -200,16 +209,16 @@ function place(i, r, c) {
 }
 function saveGame() {
   try {
-    if (over) localStorage.removeItem('blockblast-save');
+    if (over || mode === 'rush') localStorage.removeItem('blockblast-save');
     else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo, mode }));
   } catch (e) {}
 }
-function loadGame() {
+function loadGame(raw) {
   try {
-    const d = JSON.parse(localStorage.getItem('blockblast-save') || 'null');
-    if (!d || d.grid.length !== (d.mode === 'sudoku' ? 9 : 8) || d.grid.some(r => r.length !== d.grid.length) || d.tray.length !== 3) return;
+    const d = JSON.parse(raw || 'null');
+    if (!d || d.grid.length !== sizeFor(d.mode) || d.grid.some(r => r.length !== d.grid.length) || d.tray.length !== 3) return;
     if (!d.tray.some(t => t && canFitAnywhere.call(null, t.shape) !== undefined)) return;
-    mode = d.mode === 'sudoku' ? 'sudoku' : 'classic'; setModeLabel();
+    mode = MODES.includes(d.mode) ? d.mode : 'classic'; setModeLabel();
     grid = d.grid; tray = d.tray; score = d.score | 0; shownScore = score; combo = d.combo | 0;
     if (!tray.some(t => t && canFitAnywhere(t.shape))) reset();
   } catch (e) { reset(); }
@@ -220,11 +229,11 @@ function burst(x, y, color) {
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, t: 30 + Math.random() * 20, c: color, s: 3 + Math.random() * 5 });
   }
 }
-function endGame() {
+function endGame(timeUp) {
   over = true; sfx.over();
   setTimeout(() => {
     if (!over) return;
-    $('ovTitle').textContent = 'Game Over';
+    $('ovTitle').textContent = timeUp === true ? "Time's Up!" : 'Game Over';
     $('ovText').textContent = 'Score: ' + score + '   Best: ' + best;
     $('ovMain').textContent = '🔄 Play again';
     $('overlay').classList.add('show');
@@ -243,7 +252,7 @@ $('pause').onclick = () => setPaused(!paused);
 $('ovMain').onclick = () => { if (over) reset(); else setPaused(false); };
 $('ovRestart').onclick = reset;
 $('mode').onclick = () => {
-  mode = mode === 'sudoku' ? 'classic' : 'sudoku';
+  mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
   try { localStorage.setItem('blockblast-mode', mode); } catch (e) {}
   setModeLabel(); resize(); reset();
 };
@@ -303,6 +312,7 @@ cv.addEventListener('pointerdown', e => {
     const s = slotRect(i);
     if (x >= s.x && x <= s.x + s.w && y >= s.y - cell * 0.3 && y <= s.y + s.h + cell * 0.3) {
       dragging = { i, x, y, id: e.pointerId };
+      timerOn = true;
       cv.setPointerCapture(e.pointerId);
       sfx.pick();
       return;
@@ -325,6 +335,7 @@ cv.addEventListener('pointercancel', () => { dragging = null; });
 function update() {
   snow.forEach(f => { f.y += f.v / H * 1.2; f.w += 0.03; f.x += Math.sin(f.w) * 0.0006; if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); } });
   if (paused) return;
+  if (mode === 'rush' && timerOn && !over && --timeLeft <= 0) { timeLeft = 0; dragging = null; endGame(true); }
   particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.t--; });
   particles = particles.filter(p => p.t > 0);
   pops.forEach(p => { p.y -= 0.8; p.t--; });
@@ -363,7 +374,7 @@ function draw() {
   ctx.font = '900 ' + Math.min(52, cell * 0.95) + 'px system-ui, sans-serif';
   ctx.fillText(Math.round(shownScore), W / 2, 62);
   ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = '#ffe600';
-  ctx.fillText('BEST ' + best, W / 2, 90);
+  ctx.fillText('BEST ' + best + (mode === 'rush' ? '    ⏱ ' + Math.ceil(timeLeft / 60) + 's' : ''), W / 2, 90);
   if (combo > 1) {
     const pulse = 1 + Math.sin(performance.now() / 120) * 0.06;
     ctx.save(); ctx.translate(W / 2, by + N * cell + 4); ctx.scale(pulse, pulse);
@@ -471,7 +482,8 @@ function frame(now) {
   draw();
   requestAnimationFrame(frame);
 }
-setModeLabel(); reset(); loadGame(); resize();
+const savedRaw = (() => { try { return localStorage.getItem('blockblast-save'); } catch (e) { return null; } })();
+setModeLabel(); reset(); loadGame(savedRaw); resize();
 document.addEventListener('click', e => { if (e.target && e.target.blur) e.target.blur(); });
 requestAnimationFrame(frame);
 })();
