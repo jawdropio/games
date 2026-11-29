@@ -78,14 +78,14 @@ function jingle() { [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659
 function blizzard() {}
 const GRAV = [48, 43, 38, 33, 28, 23, 18, 13, 8, 6, 5, 4, 3, 2, 1];
 let tg, tp, tNext, tBag, tHold, tCanHold, tScore = 0, tLines = 0, tLevel = 1, tState = "play", tHi = 0, tGrav = 0, tLock = 0, tResets = 0;
-let tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tFinger = false, tMsg = "", tMsgT = 0;
+let tCombo = 0, tGarbage = 0, tSkip = 0, tClear = [], tClearT = 0, tDas = {dir: 0, t: 0}, tSoft = false, tFinger = false, tMsg = "", tMsgT = 0;
 let tDiff = 1, tDiffSel = 1, tSwtbT = 0;
 const rnd = n => Math.floor(Math.random() * n);
 function tBagNext() {
   if (!tBag.length) { tBag = TNAMES.slice(); for (let i = tBag.length - 1; i > 0; i--) { const j = rnd(i + 1); [tBag[i], tBag[j]] = [tBag[j], tBag[i]]; } }
   return tBag.pop();
 }
-function tMake(t) { const n = TSH[t][0]; return {t, n, cells: TSH[t][1].map(c => c.slice()), x: Math.floor((TW - n) / 2), y: t === "I" ? -1 : 0}; }
+function tMake(t) { const n = TSH[t][0]; return {t, n, r: 0, cells: TSH[t][1].map(c => c.slice()), x: Math.floor((TW - n) / 2), y: t === "I" ? -1 : 0}; }
 function tFits(cells, x, y) {
   return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !tg[Y][X]); });
 }
@@ -93,7 +93,7 @@ function tNew() {
   try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
-  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  tScore = 0; tLines = 0; tLevel = 1; tSkip = 0; tGarbage = 0; tCombo = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
   paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); setTimeout(jingle, 250);
 }
 // Hard mode: every 7th level adds 1 or 2 random "coal" rows at the bottom
@@ -129,11 +129,20 @@ function tMove(dx) {
   if (tState !== "play" || paused) return;
   if (tFits(tp.cells, tp.x + dx, tp.y)) { tp.x += dx; tTouch(); tone(260, 0.03, "square", 0.03); }
 }
+// Real Tetris rotation (the "Super Rotation System" wall kicks). States: 0 = spawn, 1 = right, 2 = upside down, 3 = left
+const KICK_JLSTZ = {"01": [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]], "10": [[0,0],[1,0],[1,-1],[0,2],[1,2]], "12": [[0,0],[1,0],[1,-1],[0,2],[1,2]], "21": [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+  "23": [[0,0],[1,0],[1,1],[0,-2],[1,-2]], "32": [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]], "30": [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]], "03": [[0,0],[1,0],[1,1],[0,-2],[1,-2]]};
+const KICK_I = {"01": [[0,0],[-2,0],[1,0],[-2,-1],[1,2]], "10": [[0,0],[2,0],[-1,0],[2,1],[-1,-2]], "12": [[0,0],[-1,0],[2,0],[-1,2],[2,-1]], "21": [[0,0],[1,0],[-2,0],[1,-2],[-2,1]],
+  "23": [[0,0],[2,0],[-1,0],[2,1],[-1,-2]], "32": [[0,0],[-2,0],[1,0],[-2,-1],[1,2]], "30": [[0,0],[1,0],[-2,0],[1,-2],[-2,1]], "03": [[0,0],[-1,0],[2,0],[-1,2],[2,-1]]};
+const KICK_EXTRA = [[0,0],[-1,0],[1,0],[0,-1],[-1,-1],[1,-1],[-2,0],[2,0],[0,-2],[-1,-2],[1,-2],[-3,0],[3,0]];   // extra wiggle room so a piece rarely gets stuck
 function tRotate(dir) {
   if (tState !== "play" || paused) return;
-  const n = tp.n, nc = tp.cells.map(([x, y]) => dir > 0 ? [n - 1 - y, x] : [y, n - 1 - x]);
-  for (const [dx, dy] of [[0,0],[-1,0],[1,0],[0,-1],[-1,-1],[1,-1],[-2,0],[2,0],[0,-2],[-1,-2],[1,-2],[-2,-1],[2,-1],[-3,0],[3,0]]) {
-    if (tFits(nc, tp.x + dx, tp.y + dy)) { tp.cells = nc; tp.x += dx; tp.y += dy; tTouch(); tone(420, 0.05, "square", 0.04); return; }
+  const n = tp.n, from = tp.r || 0, to = (from + (dir > 0 ? 1 : 3)) % 4;
+  const nc = tp.cells.map(([x, y]) => dir > 0 ? [n - 1 - y, x] : [y, n - 1 - x]);
+  const table = tp.t === "I" ? KICK_I : KICK_JLSTZ;
+  const tries = tp.t === "O" ? [[0, 0]] : table[from + "" + to].map(([dx, dyUp]) => [dx, -dyUp]).concat(KICK_EXTRA);
+  for (const [dx, dy] of tries) {
+    if (tFits(nc, tp.x + dx, tp.y + dy)) { tp.cells = nc; tp.r = to; tp.x += dx; tp.y += dy; tTouch(); tone(420, 0.05, "square", 0.04); return; }
   }
 }
 function tHoldPiece() {
@@ -158,8 +167,9 @@ function tLockPiece() {
     tClear = full; tClearT = 16; tState = "clear";
     tScore += [0, 100, 300, 500, 800][full.length] * tLevel * (tDiff === 2 ? 2 : 1);
     [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
-    tMsg = ["", "Jingle!", "Jingle bells!", "Merry!!", "HO HO HO! 🎅"][full.length]; tMsgT = 70;
-  } else { tCanHold = true; tSpawn(); }
+    tCombo++; if (tCombo > 1) tScore += 50 * (tCombo - 1) * tLevel;   // combo bonus for clearing lines back-to-back
+    tMsg = ["", "Jingle!", "Jingle bells!", "Merry!!", "HO HO HO! 🎅"][full.length] + (tCombo > 1 ? " x" + tCombo : ""); tMsgT = 70;
+  } else { tCombo = 0; tCanHold = true; tSpawn(); }
 }
 // ---------- Tetris bot (looks 2 pieces ahead, super fast) ----------
 let tBot = false;
