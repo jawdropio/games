@@ -150,20 +150,52 @@ function ghostDecide(gh) {
 // ---------- Update (fixed 60 per second) ----------
 function shoot() {
   const d = (pac.dir.x || pac.dir.y) ? pac.dir : pac.want;
-  bullets.push({x: pac.x, y: pac.y, dx: d.x, dy: d.y});
+  bullets.push({x: pac.x, y: pac.y, dir: d, life: 240});
   if (++shots % 2) tone(900 + Math.random() * 300, 0.05, "sawtooth", 0.03, -600);
+}
+// heat-seeking: distance (through the maze) from every ghost we can hit
+let bMap = null;
+function buildBulletMap() {
+  bMap = new Map(); const q = [];
+  for (const gh of ghosts) {
+    if (gh.state !== "active" && gh.state !== "leaving") continue;
+    const c = ((Math.round(gh.x) % W) + W) % W, r = Math.round(gh.y), k = r * W + c;
+    if (!bMap.has(k)) { bMap.set(k, 0); q.push([c, r]); }
+  }
+  for (let i = 0; i < q.length; i++) {
+    const [x, y] = q[i], dv = bMap.get(y * W + x);
+    for (const d of DIRS) {
+      const nx = x + d.x, ny = y + d.y;
+      if (!open(nx, ny, false)) continue;
+      const c = ((nx % W) + W) % W, k = ny * W + c;
+      if (!bMap.has(k)) { bMap.set(k, dv + 1); q.push([c, ny]); }
+    }
+  }
+}
+function bulletDecide(b) {
+  const cx = ((Math.round(b.x) % W) + W) % W, cy = Math.round(b.y), here = bMap.get(cy * W + cx);
+  if (here !== undefined) {
+    let best = null, bd = here;
+    for (const d of DIRS) {
+      if (!open(cx + d.x, cy + d.y, false)) continue;
+      const v = bMap.get(cy * W + ((cx + d.x) % W + W) % W + d.y * W);
+      if (v !== undefined && v < bd) { bd = v; best = d; }
+    }
+    if (best) { b.dir = best; return; }
+  }
+  if (!open(cx + b.dir.x, cy + b.dir.y, false)) { b.dead = true; b.dir = NONE; }
 }
 function updateBullets() {
   if (firing && fireCd <= 0) { shoot(); fireCd = 4; }
   if (fireCd > 0) fireCd--;
+  buildBulletMap();
   for (const b of bullets) {
-    for (let s = 0; s < 3 && !b.dead; s++) {
-      b.x += b.dx * 0.15; b.y += b.dy * 0.15;
-      if (!open(Math.round(b.x), Math.round(b.y), false)) { b.dead = true; break; }
-      for (const gh of ghosts) {
-        if ((gh.state === "active" || gh.state === "leaving") && Math.hypot(gh.x - b.x, gh.y - b.y) < 0.6) {
-          gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; score += 100; b.dead = true; tone(700, 0.2, "square", 0.07, 500); break;
-        }
+    advance(b, 0.3, bulletDecide);
+    if (--b.life <= 0) b.dead = true;
+    if (b.dead) continue;
+    for (const gh of ghosts) {
+      if ((gh.state === "active" || gh.state === "leaving") && Math.hypot(gh.x - b.x, gh.y - b.y) < 0.6) {
+        gh.state = "eyes"; gh.fright = 0; gh.eyesT = 0; score += 100; b.dead = true; tone(700, 0.2, "square", 0.07, 500); break;
       }
     }
   }
@@ -278,13 +310,13 @@ function draw() {
     else if (state === "win") ghosts.forEach(drawGhost);
   }
   for (let i = 0; i < Math.max(0, lives - (state === "dying" ? 0 : 0)); i++) pacShape(18 + i * 28, HUD + H * C + 16, 9, 0, 0.3);
-  g.fillStyle = "#ffb84d"; for (const b of bullets) { g.beginPath(); g.arc(b.x * C + C / 2, HUD + b.y * C + C / 2, 3.5, 0, 7); g.fill(); }
+  for (const b of bullets) { const bx = b.x * C + C / 2, by = HUD + b.y * C + C / 2; g.fillStyle = "#ff6b2b66"; g.beginPath(); g.arc(bx - b.dir.x * 5, by - b.dir.y * 5, 3, 0, 7); g.fill(); g.fillStyle = "#ffb84d"; g.beginPath(); g.arc(bx, by, 3.8, 0, 7); g.fill(); }
   if (state === "ready") txt("READY!", W * C / 2, HUD + 12 * C + C / 2, 20, "#ffe03a");
   if (state === "title" || state === "over" || paused) {
     g.fillStyle = "#000c"; g.fillRect(0, 0, cv.width, cv.height);
     if (state === "title") {
       txt("🟡 PAC-MAN", 228, 150, 44, "#ffe03a");
-      ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo, shoot the ghosts!", "Eat every dot to win the level", "Big flashing dots scare ghosts too"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
+      ["Arrow keys / WASD / swipe to move", "Hold SPACE (or tap) = MINIGUN! 🔫", "Infinite ammo + HEAT-SEEKING bullets!", "Eat every dot to win the level", "Big flashing dots scare ghosts too"].forEach((s, i) => txt(s, 228, 235 + i * 34, 17, "#fff"));
       txt("Press Space or tap to start", 228, 450, 22, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
     } else if (state === "over") {
       txt("GAME OVER", 228, 250, 44, "#ff4b4b"); txt("Score " + score + (score >= hi && score > 0 ? "  🏆 NEW BEST!" : ""), 228, 305, 22, "#fff");
