@@ -83,9 +83,11 @@
     bow:   { name: 'Bow',       icon: '🏹', dmg: 28, speed: 13, cd: 40, life: 90,  count: 1, spread: 0,    col: '#ffd8a8', size: 5 },
     knives:{ name: 'Knives',    icon: '🔪', dmg: 9,  speed: 10, cd: 34, life: 55,  count: 3, spread: 0.26, col: '#e9ecef', size: 6 },
     boom:  { name: 'Boom Pop',  icon: '💥', dmg: 45, speed: 7,  cd: 70, life: 80,  count: 1, spread: 0,    col: '#ff922b', size: 12, explode: 75 },
+    blaster: { name: 'Blaster', icon: '🔫', dmg: 120, speed: 17, cd: 4, life: 200, count: 1, spread: 0.012, col: '#4dffea', size: 9, explode: 55, safe: true },
     rpg:   { name: 'RPG',       icon: '🚀', dmg: 220, speed: 13, cd: 7, life: 260, count: 1, spread: 0.05, col: '#aab2a0', size: 12, explode: 210, homing: true, turn: 0.17, range: 2600, cone: 3.0 }
   };
-  const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg'];
+  const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg', 'blaster'];
+  const weaponOpen = k => k === 'rpg' ? rpgUnlocked : k === 'blaster' ? opKit : true;
   const AMMO_PACK = { bow: 10, knives: 12, boom: 4 };
   const REASON = { mutt: '🐺 Mutts are attacking! Fight back or hide!', trap: '🪤 You stepped on a trap!', lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing! Make a campfire (E then F) or find a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
   const CAUSE = { mutt: 'was hunted by a mutt 🐺', trap: 'stepped on a trap 🪤', lava: 'fell into the lava! 🔥', hunger: 'starved 🍖', thirst: 'ran out of water 💧', cold: 'froze ❄️', boar: 'was charged by a boar 🐗', blast: 'was caught in a volcano blast 🌋', fire: 'was caught in a wildfire 🔥', wall: 'was caught by the red wall 🔴' };
@@ -119,7 +121,8 @@
   function saveBest() { try { localStorage.setItem('hunger-games-best', JSON.stringify(best)); } catch (e) {} }
 
   // The NEWS page remembers which coin codes you used. Using the big coin code there unlocks the RPG here.
-  let rpgUnlocked = false, unlockPoll = 0;
+  let rpgUnlocked = false, unlockPoll = 0, opKit = false;
+  try { opKit = localStorage.getItem('hunger-games-opkit') === '1'; } catch (e) {}
   function checkUnlock() {
     let news = false, own = false;
     try { const done = JSON.parse(localStorage.getItem('dailyjaw-coins-claimed') || '[]'); news = Array.isArray(done) && done.indexOf(1908337233) >= 0; } catch (e) {}
@@ -136,6 +139,10 @@
       try { localStorage.setItem('hunger-games-rpg', '1'); } catch (e) {}
       checkUnlock(); initAudio(); sfx.ding();
       codeMsg = '🚀 Code accepted! The RPG is unlocked. Press 5 in a match.';
+    } else if (v === 'hii') {
+      try { localStorage.setItem('hunger-games-opkit', '1'); } catch (e) {}
+      opKit = true; initAudio(); sfx.ding();
+      codeMsg = '👑 OP KIT unlocked! Mythic armor, potions and the Blaster (key 6) come with you into every match!';
     } else codeMsg = v ? '🤔 That is not a code. Try again!' : '';
     codeMsgT = 300;
   }
@@ -622,7 +629,7 @@
   function makeFighter(x, y, isPlayer, name, color, rate) {
     const hp = isPlayer ? 100 : 110 + rate * 7;
     return { x, y, lx: x, ly: y, gz: 0, r: 16, hp, maxhp: hp, angle: 0, isPlayer, name, color, alive: true, rating: rate || 0,
-      cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0, rpg: 0 }, cd: 0, flash: 0, kills: 0,
+      cur: 'sling', ammo: { sling: Infinity, bow: 0, knives: 0, boom: 0, rpg: 0, blaster: 0 }, cd: 0, flash: 0, kills: 0,
       hidden: false, swim: false, armor: 0, boostT: 0, nvgT: 0, godT: 0, dmgBoostT: 0, pack: 1, hot: 0, idleT: 0, hideT: 0, ambushT: 0, ambushCool: 0, hunger: 100, thirst: 100, warmth: 100, cloak: 0, wood: 0, mag: 6, reload: 0, crouch: false, noiseT: 0, need: '', tgt: null, tgtT: 0, ally: null, stepAcc: 0, wade: false,
       tx: x, ty: y, wander: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, px: x, py: y, stuckT: 0, noChase: 0,
       aimJit: Math.max(0.2, 0.65 - (rate || 0) * 0.04) };
@@ -716,7 +723,7 @@
     buildTrainTerrain();
     player = makeFighter(TC, TC + 60, true, 'You', tributeColor(), 0);
     player.angle = -Math.PI / 2;
-    ORDER.forEach(k => { player.ammo[k] = (k === 'rpg' && !rpgUnlocked) ? 0 : Infinity; });
+    ORDER.forEach(k => { player.ammo[k] = weaponOpen(k) ? Infinity : 0; });
     fighters.push(player);
     genTrainObstacles(7, 480, 150);
     for (let i = 0; i < 12; i++) targets.push(makeTarget(i >= 7));
@@ -814,7 +821,7 @@
       player = makeFighter(corn.x, corn.y + 260, true, 'Peacekeeper', '#ffffff', 0);
       player.alive = false; player.angle = -Math.PI / 2;
     } else {
-      if (armorPick > 0 && (player.armorLv || 0) < armorPick) setArmor(player, armorPick);
+      applyLoadout(player);
       if (rating >= 5) player.ammo.bow += 8;
       if (rating >= 8) player.ammo.knives += 10;
       if (rating >= 10) { player.ammo.boom += 3; player.maxhp = 120; player.hp = 120; }
@@ -1016,39 +1023,136 @@
     text('Enter = play again   •   T = training' + (lost ? '   •   V = keep watching' : '') + '   •   X or Esc = menu', cx, y1 + 84, 15, '#dddddd');
   }
 
-  // the ARMORY: pick your armor before you go into the arena (better training rating = better armor unlocked)
-  let armorPick = 0; const ARM_NEED = [0, 1, 4, 7, 10];
-  function startArmory() { state = 'armory'; uiT = 0; paused = false; armorPick = Math.min(armorPick, ARM_NEED.filter(n => n <= rating).length - 1); if (armorPick < 1) armorPick = 1; unlockMouse(); }
-  function armoryCard(i) { const w = Math.min(150, (vw - 40) / 5 - 8), g = 8, x0 = vw / 2 - (5 * w + 4 * g) / 2; return { x: x0 + i * (w + g), y: vh / 2 - 90, w, h: 210 }; }
-  function armoryClick(px, py) {
-    for (let i = 0; i < 5; i++) { const c = armoryCard(i); if (px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) { if (rating >= ARM_NEED[i]) armorPick = i; else addFeed('🔒 Train better to unlock that armor!'); return; } }
-    if (py > vh - 80) advance();
+  // ---------- the ARMORY shop (200 coins), the inventory and the OP kit ----------
+  let coins = 200, loadout = { armor: 0 }, shopRow = 0, invOpen = false, inv = { heal: 0, speed: 0, warm: 0, spare: [] };
+  const SHOP = [
+    { id: 'a1', name: 'Leather armor', icon: '🟫', cost: 30, armor: 1 }, { id: 'a2', name: 'Iron armor', icon: '⬜', cost: 60, armor: 2 },
+    { id: 'a3', name: 'Gold armor', icon: '🟨', cost: 100, armor: 3 }, { id: 'a4', name: 'Diamond armor', icon: '🟦', cost: 150, armor: 4 },
+    { id: 'heal', name: 'Healing potion', icon: '🧪', cost: 25, max: 5 }, { id: 'speed', name: 'Speed potion', icon: '⚡', cost: 30, max: 3 },
+    { id: 'warm', name: 'Warmth potion', icon: '🔥', cost: 25, max: 5 }, { id: 'cloak', name: 'Warm cloak', icon: '🧥', cost: 35, max: 1 },
+    { id: 'bow', name: 'Bow + 10 arrows', icon: '🏹', cost: 40, max: 3 }, { id: 'knives', name: 'Throwing knives (12)', icon: '🔪', cost: 35, max: 3 },
+    { id: 'boom', name: 'Boom Pops (4)', icon: '💥', cost: 55, max: 3 }, { id: 'pack', name: 'Bigger backpack', icon: '🎒', cost: 50, max: 2 }
+  ];
+  const shopCount = it => it.armor ? (loadout.armor === it.armor ? 1 : 0) : (loadout[it.id] || 0);
+  const shopPrice = id => (SHOP.find(i => i.id === 'a' + id) || {}).cost || 0;
+  function shopBuy(it) {
+    if (it.armor) { if (loadout.armor === it.armor) return; const back = loadout.armor ? shopPrice(loadout.armor) : 0; if (coins + back < it.cost) { sfx.hurt(); return; } coins += back - it.cost; loadout.armor = it.armor; sfx.pick(); return; }
+    if (shopCount(it) >= it.max || coins < it.cost) { sfx.hurt(); return; }
+    coins -= it.cost; loadout[it.id] = shopCount(it) + 1; sfx.pick();
+  }
+  function shopSell(it) {
+    if (it.armor) { if (loadout.armor === it.armor) { coins += it.cost; loadout.armor = 0; } return; }
+    if (shopCount(it) > 0) { coins += it.cost; loadout[it.id]--; }
+  }
+  function startArmory() { state = 'armory'; uiT = 0; paused = false; coins = 200; loadout = { armor: 0 }; shopRow = 0; unlockMouse(); }
+  function shopGeom() { const n = SHOP.length + 1, rh = Math.max(24, Math.min(38, (vh - 190) / n)); return { rh, x: vw / 2 - 290, w: 580, y0: 124 }; }
+  function armoryClick(px, py, right) {
+    const g = shopGeom(), i = Math.floor((py - g.y0) / g.rh);
+    if (i < 0 || i > SHOP.length || px < g.x || px > g.x + g.w) return;
+    shopRow = i;
+    if (i === SHOP.length) { advance(); return; }
+    if (right || px > g.x + g.w - 100 && px < g.x + g.w - 60) shopSell(SHOP[i]); else shopBuy(SHOP[i]);
+  }
+  function shopKey(k) {
+    if (k === 'arrowup' || k === 'w') shopRow = (shopRow + SHOP.length) % (SHOP.length + 1);
+    if (k === 'arrowdown' || k === 's') shopRow = (shopRow + 1) % (SHOP.length + 1);
+    if (k === 'arrowleft' || k === 'a' || k === 'backspace') { if (shopRow < SHOP.length) shopSell(SHOP[shopRow]); }
+    if (k === 'arrowright' || k === 'd' || k === 'enter' || k === ' ') { if (shopRow === SHOP.length) { if (k === 'enter' || k === ' ') advance(); } else shopBuy(SHOP[shopRow]); }
   }
   function drawArmory(cx, cy) {
     bgGradient('#161a2e', '#3a3a52');
-    text('🛡️ THE ARMORY', cx, 56, Math.min(40, vw / 14), '#ffd8a8');
-    text('Pick your armor for the arena!  Your training rating: ' + rating + ' / 12', cx, 92, 17, '#ddd');
-    for (let i = 0; i < 5; i++) {
-      const c = armoryCard(i), open = rating >= ARM_NEED[i], A = ARMORS[i], col = A ? A.col : '#868e96', on = armorPick === i;
-      ctx.fillStyle = on ? 'rgba(255,224,102,.25)' : 'rgba(0,0,0,.35)'; ctx.fillRect(c.x, c.y, c.w, c.h);
-      ctx.strokeStyle = on ? '#ffe066' : 'rgba(255,255,255,.2)'; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(c.x, c.y, c.w, c.h);
-      const mx = c.x + c.w / 2;
-      ctx.globalAlpha = open ? 1 : 0.3;
-      if (A) {   // a little knight in this armor
-        ctx.fillStyle = '#3b3b4f'; ctx.fillRect(mx - 14, c.y + 118, 10, 26); ctx.fillRect(mx + 4, c.y + 118, 10, 26);
-        ctx.fillStyle = tributeColor(); ctx.fillRect(mx - 22, c.y + 72, 44, 50);
-        ctx.fillStyle = col; ctx.fillRect(mx - 16, c.y + 76, 32, 26); ctx.fillRect(mx - 28, c.y + 70, 14, 12); ctx.fillRect(mx + 14, c.y + 70, 14, 12);
-        ctx.fillStyle = '#ffd8b0'; ctx.beginPath(); ctx.arc(mx, c.y + 56, 15, 0, 7); ctx.fill();
-        if (i >= 2) { ctx.fillStyle = col; ctx.fillRect(mx - 16, c.y + 38, 32, 14); }
-        if (i >= 4) { ctx.fillStyle = '#fff'; ctx.fillRect(mx - 3, c.y + 78, 6, 22); }
-      } else text('🚫', mx, c.y + 90, 40);
-      ctx.globalAlpha = 1;
-      text(A ? A.name : 'No armor', mx, c.y + 20, 17, col);
-      text(A ? A.cap + ' protection' : 'Run fast', mx, c.y + 162, 13, '#ddd');
-      text(open ? (on ? '✔ PICKED' : 'Press ' + (i + 1)) : '🔒 rating ' + ARM_NEED[i], mx, c.y + 188, 14, open ? (on ? '#ffe066' : '#adb5bd') : '#ff8787');
+    text('🛡️ THE ARMORY', cx, 46, Math.min(38, vw / 14), '#ffd8a8');
+    text('🪙 ' + coins + ' coins left   •   spend them wisely: armor AND loadout cost coins!', cx, 82, 18, coins > 0 ? '#ffe066' : '#ff8787');
+    const g = shopGeom();
+    SHOP.forEach((it, i) => {
+      const y = g.y0 + i * g.rh, on = shopRow === i, n = shopCount(it);
+      ctx.fillStyle = on ? 'rgba(255,224,102,.25)' : 'rgba(0,0,0,.35)'; ctx.fillRect(g.x, y, g.w, g.rh - 3);
+      if (on) { ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2; ctx.strokeRect(g.x, y, g.w, g.rh - 3); }
+      const ac = it.armor ? ARMORS[it.armor].col : '#fff', can = it.armor ? (coins + (loadout.armor ? shopPrice(loadout.armor) : 0) >= it.cost) : coins >= it.cost;
+      text(it.icon + ' ' + it.name, g.x + 12, y + g.rh / 2 + 1, 17, n ? ac : '#e9ecef', 'left');
+      text('🪙 ' + it.cost, g.x + g.w - 190, y + g.rh / 2 + 1, 16, can || n ? '#ffe066' : '#868e96', 'left');
+      text('−', g.x + g.w - 80, y + g.rh / 2 + 1, 22, n ? '#ff8787' : '#555');
+      text(it.armor ? (n ? '✔' : '') : n + '/' + it.max, g.x + g.w - 40, y + g.rh / 2 + 1, 16, '#fff');
+    });
+    const y = g.y0 + SHOP.length * g.rh;
+    ctx.fillStyle = shopRow === SHOP.length ? 'rgba(105,219,124,.45)' : 'rgba(105,219,124,.2)'; ctx.fillRect(g.x, y, g.w, g.rh - 3);
+    text('▶ ENTER THE ARENA', cx, y + g.rh / 2, 20, '#d3f9d8');
+    text(opKit ? '👑 OP KIT is active: Mythic armor, extra potions and the Blaster come free!' : '↑ ↓ choose  •  Enter / click = buy  •  ← / Backspace / click − = sell back', cx, vh - 18, 14, opKit ? '#da77f2' : '#ccc');
+  }
+  function applyLoadout(p) {
+    inv = { heal: 0, speed: 0, warm: 0, spare: [] };
+    const L = loadout || {};
+    if (L.armor && (p.armorLv || 0) < L.armor) setArmor(p, L.armor);
+    inv.heal += L.heal || 0; inv.speed += L.speed || 0; inv.warm += L.warm || 0;
+    if (L.cloak) { p.cloak = 10800; p.warmth = 100; }
+    p.ammo.bow += 10 * (L.bow || 0); p.ammo.knives += 12 * (L.knives || 0); p.ammo.boom += 4 * (L.boom || 0);
+    p.pack = Math.min(3, 1 + (L.pack || 0));
+    if (opKit) { setArmor(p, 5); inv.heal += 6; inv.speed += 4; inv.warm += 4; p.ammo.blaster = Infinity; p.cur = 'blaster'; addFeed('👑 OP KIT: Mythic armor, potions and the Blaster (key 6)!'); }
+    if ((L.heal || L.speed || L.warm || inv.spare.length) && !opKit) addFeed('🎒 Press I for your inventory. R = heal, T = speed, Y = warmth potion.');
+  }
+  const spareCap = () => 2 * ((player && player.pack) || 1);
+  function drink(kind) {
+    if (!player || !player.alive || state !== 'play') return;
+    if (!inv[kind]) { addFeed('You have no ' + { heal: 'healing', speed: 'speed', warm: 'warmth' }[kind] + ' potions.'); return; }
+    if (kind === 'heal') { if (player.hp >= player.maxhp - 1) { addFeed('❤ You are already healthy!'); return; } player.hp = Math.min(player.maxhp, player.hp + 70); addFeed('🧪 Glug glug! +70 health'); }
+    else if (kind === 'speed') { player.boostT = 1800; addFeed('⚡ Speed boost!'); }
+    else { player.warmth = 100; player.cloak = Math.max(player.cloak, 3600); addFeed('🔥 Toasty warm!'); }
+    inv[kind]--; sfx.pick();
+  }
+  function toggleInv() {
+    if (state !== 'play' || !player || !player.alive || mode !== 'arena' || peacekeeper || director) return;
+    invOpen = !invOpen; paused = invOpen;
+    if (invOpen) unlockMouse(); else lockMouse();
+  }
+  function invGeom() { const w = 540, h = 440; return { x: vw / 2 - w / 2, y: Math.max(8, vh / 2 - h / 2), w, h }; }
+  function invSlots() {
+    const out = [];
+    [['heal', '🧪', 'Healing potion', 'R'], ['speed', '⚡', 'Speed potion', 'T'], ['warm', '🔥', 'Warmth potion', 'Y']].forEach(p => { if (inv[p[0]] > 0) out.push({ kind: p[0], icon: p[1], n: inv[p[0]], tip: p[2] + ' — click to drink (' + p[3] + ')' }); });
+    inv.spare.forEach((lv, i) => out.push({ kind: 'spare', i, lv, icon: '🛡', col: ARMORS[lv].col, n: 1, tip: ARMORS[lv].name + ' armor in storage — click to wear it' }));
+    return out;
+  }
+  function invCell(i) { const g = invGeom(), c = i % 9, r = Math.floor(i / 9); return { x: g.x + 30 + c * 56, y: g.y + 176 + r * 56, s: 50 }; }
+  function invClick(px, py) {
+    const g = invGeom();
+    if (px < g.x || px > g.x + g.w || py < g.y || py > g.y + g.h) { toggleInv(); return; }
+    const slots = invSlots();
+    for (let i = 0; i < 27; i++) {
+      const c = invCell(i); if (px < c.x || px > c.x + c.s || py < c.y || py > c.y + c.s) continue;
+      const sl = slots[i]; if (!sl) return;
+      if (sl.kind === 'spare') { const cur = player.armor > 0 ? (player.armorLv || 1) : 0; inv.spare.splice(sl.i, 1); setArmor(player, sl.lv); if (cur) inv.spare.push(cur); sfx.pick(); }
+      else { paused = false; const h0 = player.hp; drink(sl.kind); paused = true; }
+      return;
     }
-    text('◀ ▶ or 1-5 = choose   •   better training = better armor   •   Cornucopia & Armory have more!', cx, vh - 100, 14, '#ccc');
-    text('Click here or press Enter to enter the arena', cx, vh - 40, 24, '#ffe066');
+    const hb = ORDER.filter(weaponOpen);
+    hb.forEach((k, i) => { const x = g.x + 30 + i * 62, y = g.y + g.h - 84; if (px >= x && px <= x + 56 && py >= y && py <= y + 56 && player.ammo[k] > 0) player.cur = k; });
+  }
+  function drawInventory(cx, cy) {
+    panel();
+    const g = invGeom(), slots = invSlots();
+    ctx.fillStyle = '#2b2b3b'; ctx.fillRect(g.x, g.y, g.w, g.h); ctx.strokeStyle = '#8b8ba7'; ctx.lineWidth = 4; ctx.strokeRect(g.x, g.y, g.w, g.h);
+    text('🎒 INVENTORY', g.x + g.w / 2, g.y + 28, 24, '#ffe066');
+    // armor slot (like Minecraft's armor slots)
+    const A = player.armor > 0 ? ARMORS[player.armorLv || 1] : null;
+    ctx.fillStyle = '#1b1b27'; ctx.fillRect(g.x + 30, g.y + 52, 74, 90); ctx.strokeStyle = A ? A.col : '#555'; ctx.lineWidth = 3; ctx.strokeRect(g.x + 30, g.y + 52, 74, 90);
+    if (A) { ctx.fillStyle = tributeColor(); ctx.fillRect(g.x + 52, g.y + 82, 30, 36); ctx.fillStyle = A.col; ctx.fillRect(g.x + 56, g.y + 86, 22, 16); ctx.fillRect(g.x + 46, g.y + 80, 10, 8); ctx.fillRect(g.x + 78, g.y + 80, 10, 8); ctx.fillStyle = '#ffd8b0'; ctx.beginPath(); ctx.arc(g.x + 67, g.y + 72, 10, 0, 7); ctx.fill(); if ((player.armorLv || 1) >= 2) { ctx.fillStyle = A.col; ctx.fillRect(g.x + 57, g.y + 60, 20, 8); } }
+    text(A ? A.name + ' armor' : 'No armor', g.x + 125, g.y + 76, 18, A ? A.col : '#aaa', 'left');
+    text(A ? 'Protection left: ' + Math.ceil(player.armor) + ' / ' + A.cap : 'Find armor at the Cornucopia or the Armory!', g.x + 125, g.y + 102, 14, '#ddd', 'left');
+    text('❤ ' + Math.ceil(player.hp) + '   🌡 ' + Math.ceil(player.warmth) + '   🍖 ' + Math.ceil(player.hunger) + '   💧 ' + Math.ceil(player.thirst), g.x + 125, g.y + 128, 14, '#ddd', 'left');
+    text('STORAGE (backpack ' + (player.pack || 1) + ': room for ' + spareCap() + ' spare armors)', g.x + 30, g.y + 164, 13, '#adb5bd', 'left');
+    let tip = '';
+    for (let i = 0; i < 27; i++) {
+      const c = invCell(i), sl = slots[i], hov = mousePx >= c.x && mousePx <= c.x + c.s && mousePy >= c.y && mousePy <= c.y + c.s;
+      ctx.fillStyle = hov ? '#4a4a63' : '#1b1b27'; ctx.fillRect(c.x, c.y, c.s, c.s); ctx.strokeStyle = sl && sl.col ? sl.col : '#555'; ctx.lineWidth = 2; ctx.strokeRect(c.x, c.y, c.s, c.s);
+      if (sl) { text(sl.icon, c.x + c.s / 2, c.y + c.s / 2 + 2, 26, sl.col || '#fff'); text(sl.kind === 'spare' ? ARMORS[sl.lv].name : 'x' + sl.n, c.x + c.s / 2, c.y + c.s - 7, 11, '#fff'); if (hov) tip = sl.tip; }
+    }
+    text('HOTBAR (click to hold a weapon)', g.x + 30, g.y + g.h - 98, 13, '#adb5bd', 'left');
+    ORDER.filter(weaponOpen).forEach((k, i) => {
+      const x = g.x + 30 + i * 62, y = g.y + g.h - 84, sel = player.cur === k;
+      ctx.fillStyle = sel ? 'rgba(255,212,59,.7)' : '#1b1b27'; ctx.fillRect(x, y, 56, 56); ctx.strokeStyle = sel ? '#ffe066' : '#555'; ctx.lineWidth = 2; ctx.strokeRect(x, y, 56, 56);
+      ctx.globalAlpha = player.ammo[k] > 0 ? 1 : 0.3; text(WEAPONS[k].icon, x + 28, y + 26, 24, '#000'); ctx.globalAlpha = 1;
+      text(player.ammo[k] === Infinity ? '∞' : String(player.ammo[k]), x + 28, y + 47, 12, sel ? '#000' : '#fff');
+    });
+    text(tip || 'I or Esc = close   •   R heal   T speed   Y warmth (in the game)', g.x + g.w / 2, g.y + g.h - 12, 14, tip ? '#ffe066' : '#adb5bd');
   }
   function startCalled() { state = 'called'; uiT = 0; paused = false; unlockMouse(); }
   function startTraining() { setupTraining(); }
@@ -1067,7 +1171,7 @@
     else if (state === 'called') { if (uiT > 30) startTraining(); }
     else if (state === 'rating') { if (uiT > 100) startArmory(); }
     else if (state === 'armory') { if (uiT > 10) startArena(); }
-    else if (state === 'over') startArena();
+    else if (state === 'over') { if (director) startArena({ director: true }); else startArmory(); }
   }
 
   function addFeed(t) { feed.push({ t, life: 360 }); if (feed.length > 5) feed.shift(); }
@@ -1093,14 +1197,12 @@
     if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Enter') submitCode(); return; }   // typing in the code box
     const k = e.key.toLowerCase();
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab'].includes(k)) e.preventDefault();
+    if (invOpen) { if (k === 'i' || k === 'escape' || k === 'e') toggleInv(); return; }
     if (k === 'p') { if (state === 'play') { togglePause(); if (!paused) lockMouse(); } return; }
     if (k === 'escape') { if (state === 'play' && !paused) togglePause(); else if (state === 'over' || state === 'called' || state === 'rating' || state === 'select' || state === 'armory') quitToTitle(); return; }
     if (k === 'x' && (state === 'over' || (state === 'play' && paused))) { quitToTitle(); return; }
     if (state !== 'play') {
-      if (state === 'armory') {
-        let n = armorPick; if (/^[1-5]$/.test(k)) n = +k - 1; if (k === 'arrowright' || k === 'd') n++; if (k === 'arrowleft' || k === 'a') n--;
-        n = Math.max(0, Math.min(4, n)); if (rating >= ARM_NEED[n]) armorPick = n;
-      }
+      if (state === 'armory') shopKey(k);
       if (state === 'select') {
         const nD = tribute.district;
         if (k === 'arrowright' || k === 'd') tribute.district = nD % 13 + 1;
@@ -1111,7 +1213,7 @@
         if (k === 'l') tribute.legend = (tribute.legend + 1) % LEGENDS.length;
         if (k === 'r') { tribute.district = 1 + Math.floor(Math.random() * 13); tribute.outfit = Math.floor(Math.random() * OUTFITS.length); tribute.name = TNAMES[Math.floor(Math.random() * TNAMES.length)]; tribute.legend = 0; }
       }
-      if (k === 'enter' || k === ' ') advance();
+      if ((k === 'enter' || k === ' ') && state !== 'armory') advance();
       if (k === 't' && state === 'over') startTraining();
       if (k === 'v' && state === 'over' && result === 'lost') { watching = true; state = 'play'; result = ''; endTimer = 0; lockMouse(); }
       return;
@@ -1139,8 +1241,9 @@
       return;
     }
     if (!player.alive) { if (k === 'tab') pkCycle(); if (k === 'w' || k === 'a' || k === 's' || k === 'd') pkFollow = false; return; }
-    if (k >= '1' && k <= '5') selectWeapon(ORDER[+k - 1]);
+    if (k >= '1' && k <= '6') selectWeapon(ORDER[+k - 1]);
     if (k === 'q') cycleWeapon(1);
+    if (mode === 'arena' && !peacekeeper) { if (k === 'i') toggleInv(); if (k === 'r') drink('heal'); if (k === 't') drink('speed'); if (k === 'y') drink('warm'); }
     if (k === 'e' && mode === 'arena') { if (!enterNearby() && !eatNearby()) gatherWood(); }
     if (k === 'f' && mode === 'arena') buildFire();
     if (k === 'h' && mode === 'arena') toggleHide();
@@ -1178,8 +1281,9 @@
 
   canvas.addEventListener('pointerdown', e => {
     initAudio(); mousePx = e.clientX; mousePy = e.clientY;
-    if (state === 'armory') { armoryClick(e.clientX, e.clientY); return; }
+    if (state === 'armory') { armoryClick(e.clientX, e.clientY, e.button === 2); return; }
     if (state !== 'play') { advance(); return; }
+    if (invOpen) { invClick(e.clientX, e.clientY); return; }
     if (paused) { togglePause(); lockMouse(); return; }
     if (e.pointerType === 'mouse') { usingTouch = false; lockMouse(); if (buildMode) { buildClick(e.button === 2); return; } mouse.down = true; return; }
     usingTouch = true;
@@ -1221,7 +1325,7 @@
   document.getElementById('pauseBtn').addEventListener('click', e => { e.currentTarget.blur(); togglePause(); if (!paused) lockMouse(); });
   // leave the game and go back to the title screen
   function quitToTitle() {
-    state = 'title'; paused = false; peacekeeper = false; watching = false; sandbox = false; buildMode = false; director = false;
+    state = 'title'; paused = false; invOpen = false; peacekeeper = false; watching = false; sandbox = false; buildMode = false; director = false;
     for (const k in keys) keys[k] = false;
     mouse.down = false; touch.moveId = null; touch.lookId = null; touch.fireId = null;
     document.getElementById('pauseBtn').textContent = '⏸ Pause';
@@ -1233,13 +1337,14 @@
 
   function selectWeapon(k) {
     if (k === 'rpg' && !rpgUnlocked) { addFeed('🔒 The RPG is locked. Type the secret code in the box on the title screen.'); return; }
+    if (k === 'blaster' && !opKit) { addFeed('🔒 The Blaster is locked. It comes with a secret code!'); return; }
     if (player.ammo[k] > 0) player.cur = k;
   }
   function cycleWeapon(d) {
     let i = ORDER.indexOf(player.cur);
     for (let n = 0; n < ORDER.length; n++) {
       i = (i + d + ORDER.length) % ORDER.length;
-      if (player.ammo[ORDER[i]] > 0 && (ORDER[i] !== 'rpg' || rpgUnlocked)) { player.cur = ORDER[i]; return; }
+      if (player.ammo[ORDER[i]] > 0 && weaponOpen(ORDER[i])) { player.cur = ORDER[i]; return; }
     }
   }
 
@@ -2168,7 +2273,7 @@
     let near = false;
     for (const fr of fires) if (Math.hypot(fr.x - f.x, fr.y - f.y) < 170) { near = true; break; }
     if (f.isPlayer && !near) for (const o of obstacles) if (o.shelter && Math.abs(o.x - f.x) < 90 && Math.abs(o.y - f.y) < 90) { near = true; break; }   // a shelter keeps you warm
-    let cold = (kd === K.SNOW || (curWinter && kd !== K.WATER)) ? 0.016 + 0.012 * night : (night > 0.5 ? 0.004 : 0);
+    let cold = (kd === K.SNOW || (curWinter && kd !== K.WATER)) ? 0.016 + 0.026 * night : 0.016 * night;
     cold += 0.008 * rn + 0.008 * sn;                                     // wet and snowy weather is cold
     if (near) f.warmth = Math.min(100, f.warmth + 0.3);
     else if (cold > 0) f.warmth = Math.max(0, f.warmth - cold * (f.cloak > 0 ? 0.15 : 1) * (f.isPlayer ? 1 : 0.25));
@@ -2186,7 +2291,7 @@
   }
 
   // ---------- items ----------
-  const ARMORS = [null, { name: 'Leather', col: '#a0673a', cap: 40, ab: 0.45 }, { name: 'Iron', col: '#ced4da', cap: 60, ab: 0.55 }, { name: 'Gold', col: '#ffd43b', cap: 80, ab: 0.65 }, { name: 'Diamond', col: '#3bc9db', cap: 100, ab: 0.8 }];
+  const ARMORS = [null, { name: 'Leather', col: '#a0673a', cap: 40, ab: 0.45 }, { name: 'Iron', col: '#ced4da', cap: 60, ab: 0.55 }, { name: 'Gold', col: '#ffd43b', cap: 80, ab: 0.65 }, { name: 'Diamond', col: '#3bc9db', cap: 100, ab: 0.8 }, { name: 'Mythic', col: '#c77dff', cap: 200, ab: 0.9 }];
   function setArmor(f, lv) { f.armorLv = lv; f.armor = lv ? ARMORS[lv].cap : 0; }
   function crateLv(c) { if (!c.lv) { const r = Math.random(); c.lv = r < 0.45 ? 1 : r < 0.75 ? 2 : r < 0.93 ? 3 : 4; } return c.lv; }
   const CRATE_COL = { supplies: ['#37b24d', '#8ce99a'], cloak: ['#4dabf7', '#a5d8ff'], armor: ['#4c6ef5', '#bac8ff'], potion: ['#e03131', '#ffa8a8'], boost: ['#fab005', '#fff3bf'], nvg: ['#2f9e44', '#b2f2bb'], backpack: ['#8d5524', '#d9a066'], treasure: ['#e8b92f', '#fff1a8'], legendary: ['#9c36b5', '#eebefa'] };
@@ -2199,9 +2304,9 @@
     switch (kind) {
       case 'supplies': f.hunger = Math.min(100, f.hunger + 35); f.thirst = Math.min(100, f.thirst + 35); f.hp = Math.min(f.maxhp, f.hp + 20); return '🎒 Supplies (food and water)';
       case 'cloak': f.cloak = 3600; f.warmth = 100; return '🧥 Warm cloak';
-      case 'armor': { lv = lv || crateLv({}); const have = f.armor > 0 ? (f.armorLv || 1) : 0; if (lv > have) { setArmor(f, lv); return '🛡 ' + ARMORS[lv].name + ' armor (new level!)'; } f.armor = ARMORS[have].cap; return '🛡 ' + ARMORS[have].name + ' armor repaired (you already have it or better)'; }
-      case 'potion': f.hp = Math.min(f.maxhp, f.hp + 60); return '🧪 Healing potion';
-      case 'boost': f.boostT = 1500; return '⚡ Speed boost';
+      case 'armor': { lv = lv || crateLv({}); const have = f.armor > 0 ? (f.armorLv || 1) : 0; if (f.isPlayer && lv <= have && inv.spare.length < spareCap()) { inv.spare.push(lv); return '🛡 ' + ARMORS[lv].name + ' armor (stored in your inventory, press I)'; } if (lv > have) { if (f.isPlayer && have > 0 && inv.spare.length < spareCap()) inv.spare.push(have); setArmor(f, lv); return '🛡 ' + ARMORS[lv].name + ' armor (new level!)'; } f.armor = ARMORS[have].cap; return '🛡 ' + ARMORS[have].name + ' armor repaired (you already have it or better)'; }
+      case 'potion': if (f.isPlayer) { inv.heal++; return '🧪 Healing potion (saved! press R to drink)'; } f.hp = Math.min(f.maxhp, f.hp + 60); return '🧪 Healing potion';
+      case 'boost': if (f.isPlayer) { inv.speed++; return '⚡ Speed potion (saved! press T to drink)'; } f.boostT = 1500; return '⚡ Speed boost';
       case 'nvg': f.nvgT = 5400; return '🌙 Night vision';
       case 'backpack': f.pack = Math.min(3, (f.pack || 1) + 1); return '🎒 ' + ['', 'Small', 'Medium', 'Giant'][f.pack] + ' backpack';
       case 'treasure': f.hp = f.maxhp; setArmor(f, 4); f.pack = Math.min(3, (f.pack || 1) + 1); f.ammo.bow += 20; f.ammo.knives += 20; f.ammo.boom += 8; return '💎 RARE TREASURE';
@@ -2359,7 +2464,7 @@
         }
       }
       if (dead) {
-        if (w.explode) explode(bl.x, bl.y, bl.owner, bl.dmg, w.explode, undefined, !!w.homing);
+        if (w.explode) explode(bl.x, bl.y, bl.owner, bl.dmg, w.explode, undefined, !!(w.homing || w.safe));
         else spark(bl.x, bl.y, '#ffffff', 2, 1.5, 6, 3);
         bullets.splice(i, 1);
       }
@@ -3331,6 +3436,9 @@
       ctx.fillStyle = '#e9ecef'; ctx.beginPath(); ctx.moveTo(-18, -70); ctx.lineTo(18, -70); ctx.lineTo(8, -230); ctx.lineTo(-4, -245); ctx.fill();
       ctx.strokeStyle = '#adb5bd'; ctx.lineWidth = 3; ctx.stroke();
       hand(0, -50);
+    } else if (player.cur === 'blaster') {
+      ctx.fillStyle = '#1b2a33'; ctx.fillRect(-26, -200, 52, 190); ctx.fillStyle = '#4dffea'; ctx.fillRect(-8, -200, 16, 150); ctx.fillStyle = '#c77dff'; ctx.fillRect(-30, -120, 60, 14); ctx.fillStyle = '#0b1318'; ctx.fillRect(-12, -30, 24, 44);
+      hand(0, -40);
     } else if (player.cur === 'rpg') {
       ctx.fillStyle = '#4a5240'; ctx.fillRect(-46, -215, 92, 195);
       ctx.fillStyle = '#2f3528'; ctx.fillRect(-46, -215, 92, 20); ctx.fillRect(-46, -60, 92, 14);
@@ -3463,10 +3571,10 @@
       ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx, by - 22, 190, 10);
       ctx.fillStyle = tired ? '#ff922b' : '#ffe066'; ctx.fillRect(bx + 2, by - 20, 186 * stamina / 100, 6);
       if (mode === 'arena') {
-        text('🎒' + (player.pack || 1) + '  🪵 ' + player.wood + (player.cloak > 0 ? '  🧥' : '') + (player.armor > 0 ? '  🛡' + ARMORS[player.armorLv || 1].name + ' ' + Math.ceil(player.armor) : '') + (player.boostT > 0 ? '  ⚡' : '') + (player.nvgT > 0 ? '  🌙' : '') + (player.godT > 0 ? '  👑' : '') + '  ⭐' + Math.floor(sponsorPts) + ' ' + REP[repLevel()][1], bx + 100, by + 4, 14, '#fff', 'center');
+        text('🎒' + (player.pack || 1) + '  🪵 ' + player.wood + (player.cloak > 0 ? '  🧥' : '') + (player.armor > 0 ? '  🛡' + ARMORS[player.armorLv || 1].name + ' ' + Math.ceil(player.armor) : '') + (player.boostT > 0 ? '  ⚡' : '') + (player.nvgT > 0 ? '  🌙' : '') + (player.godT > 0 ? '  👑' : '') + (inv.heal ? '  🧪' + inv.heal + '(R)' : '') + (inv.speed ? '  ⚡' + inv.speed + '(T)' : '') + (inv.warm ? '  🔥' + inv.warm + '(Y)' : '') + '  ⭐' + Math.floor(sponsorPts) + ' ' + REP[repLevel()][1], bx + 100, by + 4, 14, '#fff', 'center');
       }
       // weapons bar
-      const slots = ORDER.filter(k => k !== 'rpg' || rpgUnlocked), x = vw / 2 - slots.length * 38;
+      const slots = ORDER.filter(weaponOpen), x = vw / 2 - slots.length * 38;
       slots.forEach((k, i) => {
         const have = player.ammo[k] > 0, sel = player.cur === k;
         ctx.fillStyle = sel ? 'rgba(255,212,59,.85)' : 'rgba(0,0,0,.55)';
@@ -3475,7 +3583,7 @@
         text(WEAPONS[k].icon, x + i * 76 + 35, vh - 36, 22, '#000');
         text(player.ammo[k] === Infinity ? '∞' : String(player.ammo[k]), x + i * 76 + 35, vh - 18, 13, sel ? '#000' : '#fff');
         ctx.globalAlpha = 1;
-        text(String(i + 1), x + i * 76 + 8, vh - 49, 11, sel ? '#000' : '#aaa');
+        text(String(ORDER.indexOf(k) + 1), x + i * 76 + 8, vh - 49, 11, sel ? '#000' : '#aaa');
       });
     } else {
       drawTributeList();
@@ -3630,7 +3738,8 @@
     if (underT > 0) { const a = underT > 120 ? (150 - underT) / 30 : underT < 40 ? underT / 40 : 1; ctx.fillStyle = 'rgba(5,5,12,' + Math.min(1, a) + ')'; ctx.fillRect(0, 0, vw, vh); if (a > 0.6) text('🕳️ Travelling through the secret tunnels...', vw / 2, vh / 2, 22, '#d0bfff'); }
     if (player.alive && camMode === 0) drawViewmodel(sx, sy);
     drawHUD();
-    if (paused) {
+    if (invOpen) drawInventory(cx, cy);
+    else if (paused) {
       panel(); text('⏸ PAUSED', cx, cy - 10, 48); text('Press P or click to keep playing', cx, cy + 30, 18, '#ddd'); text('Press X to exit to the menu 🚪', cx, cy + 62, 18, '#ffa94d');
     }
     if (result && state === 'play' && !paused) {
