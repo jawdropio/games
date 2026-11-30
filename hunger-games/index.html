@@ -89,7 +89,7 @@
   const ORDER = ['sling', 'bow', 'knives', 'boom', 'rpg', 'blaster'];
   const weaponOpen = k => k === 'rpg' ? rpgUnlocked : k === 'blaster' ? opKit : true;
   const AMMO_PACK = { bow: 10, knives: 12, boom: 4 };
-  const REASON = { mutt: '🐺 Mutts are attacking! Fight back or hide!', trap: '🪤 You stepped on a trap!', lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing! Make a campfire (E then F) or find a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
+  const REASON = { mutt: '🐺 Mutts are attacking! Fight back or hide!', trap: '🪤 You stepped on a trap!', lava: '🔥 You are standing in LAVA! Get out!', wall: '🔴 You are outside the red wall! Run back inside!', hunger: '🍖 You are starving! Walk up to food and press E', thirst: '💧 You need water! Stand in a lake to drink', cold: '🥶 You are freezing at night! You are slow and getting hurt. Make a campfire (E then F), drink a warmth potion (Y) or wear a cloak', fire: '🔥 Wildfire! Run away from the flames!', boar: '🐗 A boar is attacking you!', blast: '💥 Boom!' };
   const CAUSE = { mutt: 'was hunted by a mutt 🐺', trap: 'stepped on a trap 🪤', lava: 'fell into the lava! 🔥', hunger: 'starved 🍖', thirst: 'ran out of water 💧', cold: 'froze ❄️', boar: 'was charged by a boar 🐗', blast: 'was caught in a volcano blast 🌋', fire: 'was caught in a wildfire 🔥', wall: 'was caught by the red wall 🔴' };
 
   // ---------- state ----------
@@ -1684,6 +1684,7 @@
     switch (weather.shown) { case 'rain': return 1 - 0.35 * i; case 'storm': return 1 - 0.5 * i; case 'fog': return 1 - 0.9 * i; case 'snow': return 1 - 0.45 * i; default: return 1; }
   }
   function weatherLabel() { return weather.shown === 'clear' || weather.i < 0.05 ? '' : '   •   ' + WNAMES[weather.shown]; }
+  const nightChill = f => f.warmth < 60 && DI.light < 0.45 && mode === 'arena' && !sandbox;   // cold night: slow and hurting
   function updateWeather() {
     if (mode !== 'arena' || sandbox) { weather.i = 0; weather.shown = 'clear'; return; }
     if (tick >= weather.next) {
@@ -2009,6 +2010,7 @@
     f.swim = kd === K.WATER && groundH(f.x, f.y) < -10;       // deep water: you swim (slow and tiring)
     if (f.swim) { if (f.swimmer) speed *= 1.0; else { speed *= 0.55; stamina = Math.max(0, stamina - 0.9); if (stamina <= 0) tired = true; } }
     else if (kd === K.WATER) speed *= 0.7; else if (kd === K.SNOW) speed *= 0.9;
+    if (nightChill(f)) speed *= 0.45;
     if (f.hp < 30) speed *= 0.8;      // limping when hurt
     if (tired) speed *= 0.75;
     if (f.boostT > 0) speed *= 1.35;
@@ -2216,7 +2218,7 @@
     if (Math.hypot(dx, dy) < 0.01) moving = false;
     if (moving) {
       const st = steer(f, dx, dy);
-      moveFighter(f, st[0], st[1], (kd === K.WATER ? 1.3 : 2.0) * (f.boostT > 0 ? 1.25 : 1) * (f.speedMul || 1));
+      moveFighter(f, st[0], st[1], (kd === K.WATER ? 1.3 : 2.0) * (f.boostT > 0 ? 1.25 : 1) * (f.speedMul || 1) * (nightChill(f) ? 0.45 : 1));
     }
     f.stepAcc += Math.hypot(f.x - ox, f.y - oy);
     if (f.stepAcc > 85) { f.stepAcc = 0; const d = dist(f, player); if (d < 450) stepSound(kd, (1 - d / 450) * 0.8); }
@@ -2282,12 +2284,13 @@
     if (f.hunger <= 0) hurt(f, 0.03, null, 'hunger');
     if (f.thirst <= 0) hurt(f, 0.03, null, 'thirst');
     if (f.warmth <= 0) hurt(f, 0.035, null, 'cold');
+    else if (nightChill(f)) hurt(f, 0.012 + 0.03 * (1 - f.warmth / 60), null, 'cold');   // at night, below 60 warmth you slowly start dying
     if (f.hunger > 50 && f.thirst > 50 && f.warmth > 50 && f.hp < f.maxhp && f.alive) f.hp = Math.min(f.maxhp, f.hp + 0.02);
     if (!f.isPlayer) return;
     const warn = (key, low, msg) => { if (low && !warned[key]) { warned[key] = 1; addFeed(msg); } if (!low) warned[key] = 0; };
     warn('thirsty', f.thirst < 25, '💧 You are thirsty! Find water!');
     warn('hungry', f.hunger < 25, '🍖 You are hungry! Walk up to 🍓 berries, 🍎 apples or 🍗 meat and press E to eat!');
-    warn('cold', f.warmth < 30, '❄️ You are freezing! Make a campfire (E then F)!');
+    warn('cold', f.warmth < 30 || nightChill(f), '❄️ You are freezing! Make a campfire (E then F)!');
   }
 
   // ---------- items ----------
