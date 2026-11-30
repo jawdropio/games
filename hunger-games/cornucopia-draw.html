@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUNGER GAMES — Draw the Cornucopia</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#120b2e;color:#f4f1ff;font-family:system-ui,sans-serif;user-select:none}
+#app{display:flex;height:100%}#side{width:250px;flex:none;overflow-y:auto;padding:10px;background:#1d1445;border-right:2px solid #3a2a7a}
+#main{flex:1;display:grid;place-items:center;padding:8px;touch-action:none}
+canvas{background:#000;border:3px solid #3a2a7a;border-radius:8px;cursor:crosshair;touch-action:none;image-rendering:pixelated}
+a.link{display:inline-block;color:#fff;background:rgba(255,255,255,.12);padding:5px 9px;border-radius:8px;text-decoration:none;font-weight:700;font-size:13px;margin:0 4px 4px 0}
+h1{font-size:18px;margin:6px 0}h2{font-size:13px;margin:12px 0 5px;color:#ffd8a8;text-transform:uppercase}
+button{font:inherit;font-size:14px;font-weight:700;color:#fff;background:#3a2a7a;border:2px solid transparent;border-radius:8px;padding:7px 6px;cursor:pointer}
+button:hover{background:#4b38a0}button.on{border-color:#ffe066;background:#5a43c0}
+#pal{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}#pal button{height:36px}
+.row{display:flex;gap:5px;margin-top:5px}.row button{flex:1}
+textarea{width:100%;height:90px;margin-top:5px;background:#0e0826;color:#9fb;border:2px solid #3a2a7a;border-radius:8px;font-size:10px}
+#msg{margin-top:8px;font-size:13px;color:#ffe066;min-height:36px}small{color:#a99ee0}
+@media(max-width:700px){#app{flex-direction:column}#side{width:100%;height:42%}}
+</style></head><body>
+<div id="app"><div id="side">
+<a class="link" href="../">← Arcade</a><a class="link" href="./">🎮 Game</a>
+<h1>🏆 Draw the Cornucopia</h1>
+<small>Draw it from the SIDE. Pick a color, then click or drag!</small>
+<h2>Colors</h2><div id="pal"></div>
+<h2>Tools</h2>
+<div class="row"><button id="pen" class="on">✏️ Pen</button><button id="era">🧽 Eraser</button></div>
+<div class="row"><button id="big">⬛ Big brush</button><button id="undo">↩ Undo</button></div>
+<div class="row"><button id="clear">🧹 Clear</button></div>
+<h2>Show me!</h2>
+<div class="row"><button id="show">📋 Show code</button></div>
+<textarea id="code" readonly placeholder="Press Show code, copy it, and paste it in the chat for me!"></textarea>
+<div id="msg"></div>
+</div><div id="main"><canvas id="c" width="640" height="640"></canvas></div></div>
+<script>
+(function(){
+  const N=64, COLS=['#000000','#ffffff','#e2b234','#fff1a8','#c0392b','#f08c00','#37b24d','#1c7ed6','#4dabf7','#8d5524','#868e96','#e64980'];
+  const CH='0123456789ab';
+  const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+  let g=new Uint8Array(N*N), cur=2, erase=false, big=false, drawing=false, hist=[];
+  const pal=document.getElementById('pal');
+  COLS.forEach((c,i)=>{const b=document.createElement('button');b.style.background=c;b.onclick=()=>{cur=i;erase=false;sel();};pal.appendChild(b);});
+  function sel(){[...pal.children].forEach((b,i)=>b.style.outline=(i===cur&&!erase)?'3px solid #ffe066':'none');
+    document.getElementById('pen').classList.toggle('on',!erase);document.getElementById('era').classList.toggle('on',erase);
+    document.getElementById('big').classList.toggle('on',big);}
+  function draw(){const S=cv.width/N;ctx.clearRect(0,0,cv.width,cv.height);
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){const v=g[y*N+x];ctx.fillStyle=COLS[v];ctx.fillRect(x*S,y*S,S,S);}
+    ctx.strokeStyle='rgba(255,255,255,.07)';ctx.beginPath();for(let i=0;i<=N;i+=8){ctx.moveTo(i*S,0);ctx.lineTo(i*S,cv.height);ctx.moveTo(0,i*S);ctx.lineTo(cv.width,i*S);}ctx.stroke();}
+  function put(e){const r=cv.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)/r.width*N),y=Math.floor((e.clientY-r.top)/r.height*N),k=big?2:1;
+    for(let dy=0;dy<k;dy++)for(let dx=0;dx<k;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<N&&yy<N)g[yy*N+xx]=erase?0:cur;}draw();}
+  cv.addEventListener('pointerdown',e=>{hist.push(g.slice());if(hist.length>30)hist.shift();drawing=true;try{cv.setPointerCapture(e.pointerId);}catch(_){}put(e);});
+  cv.addEventListener('pointermove',e=>{if(drawing)put(e);});
+  const stop=()=>{drawing=false;};cv.addEventListener('pointerup',stop);cv.addEventListener('pointercancel',stop);cv.addEventListener('lostpointercapture',stop);
+  function fit(){const s=Math.max(200,Math.min(innerWidth<700?innerWidth-30:innerWidth-290,innerHeight<700&&innerWidth<700?innerHeight*0.5:innerHeight-30));cv.style.width=cv.style.height=s+'px';}
+  addEventListener('resize',fit);fit();
+  document.getElementById('pen').onclick=()=>{erase=false;sel();};
+  document.getElementById('era').onclick=()=>{erase=true;sel();};
+  document.getElementById('big').onclick=()=>{big=!big;sel();};
+  document.getElementById('undo').onclick=()=>{if(hist.length){g=hist.pop();draw();}};
+  document.getElementById('clear').onclick=()=>{hist.push(g.slice());g=new Uint8Array(N*N);draw();};
+  document.getElementById('show').onclick=()=>{let rows=[];for(let y=0;y<N;y++){let s='';for(let x=0;x<N;x++)s+=CH[g[y*N+x]];rows.push(s);}
+    const t=document.getElementById('code');t.value='CORNUCOPIA\n'+rows.join('\n');t.select();
+    try{document.execCommand('copy');document.getElementById('msg').textContent='Copied! Paste it in the chat for me 🎉';}catch(_){document.getElementById('msg').textContent='Select all the code and copy it, then paste it in the chat!';}};
+  sel();draw();
+})();
+</script></body></html>

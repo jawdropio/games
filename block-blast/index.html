@@ -12,18 +12,35 @@
   #back { left:10px; }
   #pause { right:10px; }
   #mute { right:100px; }
+  #mode { left:130px; }
   #overlay { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,4,40,.8); text-align:center; z-index:5; }
   #overlay.show { display:grid; }
   #overlay h1 { font-size:clamp(36px,8vw,64px); margin:0 0 8px; }
   #overlay p { font-size:20px; margin:6px 0 18px; }
   #overlay .btn { position:static; font-size:22px; padding:12px 26px; margin:4px; }
+  #picker { position:fixed; inset:0; display:none; place-items:center; background:rgba(10,4,40,.92); z-index:6; text-align:center; overflow:auto; }
+  #picker.show { display:grid; }
+  #picker h1 { font-size:clamp(30px,6vw,48px); margin:10px 0 14px; }
+  #cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; width:min(720px,92vw); margin:0 auto 14px; }
+  .card { background:linear-gradient(160deg,#4a1fb8,#2a0f7a); border:3px solid #18d4ff; border-radius:16px; color:#fff; padding:14px 10px; cursor:pointer; font-family:inherit; }
+  .card:hover { transform:scale(1.05); border-color:#ffe600; }
+  .card b { display:block; font-size:22px; margin:4px 0; }
+  .card span { font-size:14px; opacity:.85; }
+  .card .big { font-size:34px; }
+  #pickBack { position:static; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <a class="btn" id="back" href="../">← Arcade</a>
+<button class="btn" id="mode" title="Switch mode">Mode: Classic</button>
 <button class="btn" id="mute" title="Sound (M)">🔊</button>
 <button class="btn" id="pause" title="Pause (P / Esc)">⏸ Pause</button>
+<div id="picker"><div>
+  <h1>Pick a mode</h1>
+  <div id="cards"></div>
+  <button class="btn" id="pickBack">← Back to game</button>
+</div></div>
 <div id="overlay"><div>
   <h1 id="ovTitle">Paused</h1>
   <p id="ovText"></p>
@@ -34,7 +51,7 @@
 <script>
 (() => {
 'use strict';
-const N = 8;
+let N = 8;
 const COLORS = ['#ff2d6f','#ff9500','#ffe600','#2eea6b','#18d4ff','#4d6bff','#b84dff','#ff5cf0'];
 const ICONS = {};
 const SHAPES = [
@@ -56,6 +73,47 @@ let grid, tray, score, best = 0, combo, over, paused, started = false;
 let dragging = null; // {i, x, y}
 let particles = [], pops = [], flashes = [], shake = 0, shownScore = 0, banner = null;
 let muted = false;
+let mode = 'classic';
+const isPhone = Math.min(screen.width, screen.height) < 700;
+const MODES = ['classic', 'sudoku', 'rush', 'messy'];
+const MODE_NAMES = { classic: 'Classic', sudoku: 'Sudoku', rush: 'Rush', messy: 'Messy', giant: 'Giant' };
+const sizeFor = m => m === 'sudoku' ? 9 : m === 'giant' ? 50 : 8;
+let trayH = 0, timeLeft = 5400, timerOn = false;
+try { const m = localStorage.getItem('blockblast-mode'); if (MODES.includes(m)) mode = m; } catch (e) {}
+function fullBoxes(g) {
+  const out = [];
+  if (mode !== 'sudoku') return out;
+  for (let br = 0; br < 3; br++) for (let bc = 0; bc < 3; bc++) {
+    let full = true;
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (!g[br * 3 + y][bc * 3 + x]) full = false;
+    if (full) out.push([br, bc]);
+  }
+  return out;
+}
+const MODE_INFO = {
+  classic: ['🎯', '8×8 board. The normal game.'],
+  sudoku: ['🧩', '9×9 board. Fill a 3×3 square to blast it!'],
+  rush: ['⏱', '90 seconds! Clears add more time.'],
+  messy: ['🌪', 'Starts with junk blocks in the way.'],
+  giant: ['🦖', 'Gigantic 50×50 board. iPad & computer only.']
+};
+let pickerOpen = false;
+function openPicker() {
+  pickerOpen = true; paused = true; dragging = null;
+  $('overlay').classList.remove('show');
+  $('picker').classList.add('show');
+}
+function closePicker() { pickerOpen = false; $('picker').classList.remove('show'); }
+$('cards').innerHTML = MODES.map(m => '<button class="card" data-m="' + m + '"><div class="big">' + MODE_INFO[m][0] + '</div><b>' + MODE_NAMES[m] + '</b><span>' + MODE_INFO[m][1] + '</span></button>').join('');
+$('cards').onclick = e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  mode = c.dataset.m;
+  try { localStorage.setItem('blockblast-mode', mode); } catch (err) {}
+  setModeLabel(); resize(); reset(); closePicker();
+};
+$('pickBack').onclick = () => { closePicker(); if (!over) paused = false; };
+function setModeLabel() {
+  N = sizeFor(mode); $('mode').textContent = 'Mode: ' + MODE_NAMES[mode]; }
 let snow = Array.from({length:0},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*3,v:0.4+Math.random()*1.1,w:Math.random()*6.28}));
 
 try { best = +localStorage.getItem('blockblast-best') || 0; } catch (e) {}
@@ -86,14 +144,30 @@ const sfx = {
 };
 
 /* ---------- game ---------- */
-const WEIGHTS = SHAPES.map(sh => { const n = cellCount(sh); return n <= 4 ? 3 : n === 5 ? 2 : 1; });
-const WSUM = WEIGHTS.reduce((a, b) => a + b, 0);
+const rect = (w, h) => Array.from({ length: h }, () => Array(w).fill(1));
+const thickL = n => Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => (x < 3 || y >= n - 3) ? 1 : 0));
+const thickT = n => Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => (y < 3 || (x >= (n - 3) >> 1 && x < ((n - 3) >> 1) + 3)) ? 1 : 0));
+const BIG = [rect(6, 6), rect(8, 8), rect(5, 12), rect(12, 5), rect(3, 10), rect(10, 3), rect(4, 16), rect(16, 4),
+  rect(7, 7), thickL(8), thickL(12)];
+const lShape = n => Array.from({ length: n }, (_, y) => Array.from({ length: n }, (_, x) => (x === 0 || y === n - 1) ? 1 : 0));
+const HUGE = [rect(3, 15), rect(15, 3), rect(3, 25), rect(25, 3), rect(3, 35), rect(35, 3), rect(3, 50), rect(50, 3),
+  rect(12, 12), rect(15, 15), thickL(20), thickL(30), thickT(25)];
 function newPiece() {
-  let r = Math.random() * WSUM, k = 0;
-  while (k < SHAPES.length - 1 && (r -= WEIGHTS[k]) > 0) k++;
-  return { shape: SHAPES[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
+  let list, w;
+  list = SHAPES;
+  w = list.map(sh => (n => n <= 4 ? 3 : n === 5 ? 2 : 1)(cellCount(sh)));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0;
+  while (k < list.length - 1 && (r -= w[k]) > 0) k++;
+  return { shape: list[k], color: COLORS[Math.floor(Math.random() * COLORS.length)] };
 }
 function clearsLine(shape) { // can this piece finish a row or column somewhere?
+  let minEmpty = N;
+  for (let k = 0; k < N; k++) {
+    let re = 0, ce = 0;
+    for (let j = 0; j < N; j++) { if (!grid[k][j]) re++; if (!grid[j][k]) ce++; }
+    minEmpty = Math.min(minEmpty, re, ce);
+  }
+  if (minEmpty > Math.max(shape.length, shape[0].length)) return false;
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
     if (!canPlace(shape, r, c)) continue;
     const t = grid.map(row => row.slice());
@@ -104,7 +178,7 @@ function clearsLine(shape) { // can this piece finish a row or column somewhere?
 }
 function dealTray() {
   let best = null;
-  for (let tries = 0; tries < 80; tries++) {
+  for (let tries = 0; tries < (N > 12 ? 10 : 80); tries++) {
     const t = [newPiece(), newPiece(), newPiece()];
     const fit = t.filter(p => canFitAnywhere(p.shape)).length;
     if (fit === 3 && t.some(p => clearsLine(p.shape))) { best = t; break; }
@@ -129,6 +203,10 @@ function reset() {
   grid = Array.from({ length: N }, () => Array(N).fill(null));
   score = 0; shownScore = 0; combo = 0; over = false; paused = false; dragging = null;
   particles = []; pops = []; flashes = []; banner = null; shake = 0;
+  timeLeft = 5400; timerOn = false;
+  if (mode === 'messy') {
+    for (let k = 0; k < 14; k++) grid[Math.floor(Math.random() * N)][Math.floor(Math.random() * N)] = COLORS[Math.floor(Math.random() * COLORS.length)];
+  }
   dealTray();
   $('overlay').classList.remove('show');
   try { localStorage.removeItem('blockblast-save'); } catch (e) {}
@@ -147,13 +225,15 @@ function place(i, r, c) {
     if (grid[k].every(v => v)) rows.push(k);
     if (grid.every(row => row[k])) cols.push(k);
   }
-  const lines = rows.length + cols.length;
+  const boxes = fullBoxes(grid);
+  const lines = rows.length + cols.length + boxes.length;
   const cx = bx + (c + p.shape[0].length / 2) * cell, cy = by + (r + p.shape.length / 2) * cell;
   if (lines) {
     combo++;
     const toClear = new Set();
     rows.forEach(y => { for (let x = 0; x < N; x++) toClear.add(y * N + x); });
     cols.forEach(x => { for (let y = 0; y < N; y++) toClear.add(y * N + x); });
+    boxes.forEach(([br, bc]) => { for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) toClear.add((br * 3 + y) * N + bc * 3 + x); });
     toClear.forEach(k => {
       const y = Math.floor(k / N), x = k % N;
       burst(bx + (x + .5) * cell, by + (y + .5) * cell, grid[y][x]);
@@ -161,6 +241,7 @@ function place(i, r, c) {
       grid[y][x] = null;
     });
     gained += lines * 10 * lines + (combo > 1 ? combo * 10 : 0);
+    if (mode === 'rush') timeLeft = Math.min(9000, timeLeft + lines * 120);
     sfx.clear(lines + combo);
     shake = Math.min(14, 4 + lines * 3);
     const words = ['', 'NICE', 'DOUBLE', 'TRIPLE', 'QUAD', 'MEGA', 'INSANE'];
@@ -182,18 +263,20 @@ function place(i, r, c) {
 }
 function saveGame() {
   try {
-    if (over) localStorage.removeItem('blockblast-save');
-    else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo }));
+    if (over || mode === 'rush') localStorage.removeItem('blockblast-save');
+    else localStorage.setItem('blockblast-save', JSON.stringify({ grid, tray, score, combo, mode }));
   } catch (e) {}
 }
-function loadGame() {
+function loadGame(raw) {
   try {
-    const d = JSON.parse(localStorage.getItem('blockblast-save') || 'null');
-    if (!d || d.grid.length !== N || d.grid.some(r => r.length !== N) || d.tray.length !== 3) return;
+    const d = JSON.parse(raw || 'null');
+    if (!d || d.grid.length !== sizeFor(d.mode) || d.grid.some(r => r.length !== d.grid.length) || d.tray.length !== 3) return;
     if (!d.tray.some(t => t && canFitAnywhere.call(null, t.shape) !== undefined)) return;
+    mode = MODES.includes(d.mode) ? d.mode : 'classic'; setModeLabel();
     grid = d.grid; tray = d.tray; score = d.score | 0; shownScore = score; combo = d.combo | 0;
-    if (!tray.some(t => t && canFitAnywhere(t.shape))) reset();
-  } catch (e) { reset(); }
+    if (!tray.some(t => t && canFitAnywhere(t.shape))) { reset(); return false; }
+    return true;
+  } catch (e) { reset(); return false; }
 }
 function burst(x, y, color) {
   for (let i = 0; i < 6; i++) {
@@ -201,18 +284,18 @@ function burst(x, y, color) {
     particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, t: 30 + Math.random() * 20, c: color, s: 3 + Math.random() * 5 });
   }
 }
-function endGame() {
+function endGame(timeUp) {
   over = true; sfx.over();
   setTimeout(() => {
     if (!over) return;
-    $('ovTitle').textContent = 'Game Over';
+    $('ovTitle').textContent = timeUp === true ? "Time's Up!" : 'Game Over';
     $('ovText').textContent = 'Score: ' + score + '   Best: ' + best;
     $('ovMain').textContent = '🔄 Play again';
     $('overlay').classList.add('show');
   }, 700);
 }
 function setPaused(p) {
-  if (over) return;
+  if (over || pickerOpen) return;
   paused = p; dragging = null;
   $('ovTitle').textContent = 'Paused';
   $('ovText').textContent = 'Score: ' + score;
@@ -223,13 +306,15 @@ function setPaused(p) {
 $('pause').onclick = () => setPaused(!paused);
 $('ovMain').onclick = () => { if (over) reset(); else setPaused(false); };
 $('ovRestart').onclick = reset;
+$('mode').onclick = openPicker;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊';
   try { localStorage.setItem('blockblast-muted', muted ? '1' : '0'); } catch (e) {}
   $('mute').blur();
 };
 addEventListener('keydown', e => {
-  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPaused(!paused);
+  if (pickerOpen) { if (e.key === 'Escape') $('pickBack').click(); }
+  else if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPaused(!paused);
   else if (e.key === 'm' || e.key === 'M') $('mute').click();
 });
 
@@ -239,17 +324,20 @@ function resize() {
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const topPad = 110, bottomPad = 16;
-  cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + 3.4)));
+  if (N > 12) { trayH = 90; cell = Math.max(6, Math.min((W - 24) / N, (H - topPad - bottomPad - trayH - 12) / N)); }
+  else { trayH = 0; cell = Math.max(16, Math.min((W - 24) / N, (H - topPad - bottomPad) / (N + 3.4))); }
   bx = (W - N * cell) / 2; by = topPad;
   slotW = N * cell / 3;
-  trayY = by + N * cell + cell * 0.55;
+  trayY = by + N * cell + (N > 12 ? 10 : cell * 0.55);
 }
 addEventListener('resize', resize);
 
 /* ---------- input ---------- */
-function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: cell * 3 }; }
+function slotRect(i) { return { x: bx + i * slotW, y: trayY, w: slotW, h: N > 12 ? trayH : cell * 3 }; }
 function trayScale(p) { // shrink so the piece fits its slot
   const w = p.shape[0].length, h = p.shape.length;
+  const big = N > 12;
+  if (big) return Math.min(cell, (slotW * 0.85) / w, (trayH * 0.9) / h);
   return Math.min(cell * 0.62, (slotW * 0.85) / w, (cell * 2.8) / h);
 }
 function dragScale() { return cell; }
@@ -279,6 +367,7 @@ cv.addEventListener('pointerdown', e => {
     const s = slotRect(i);
     if (x >= s.x && x <= s.x + s.w && y >= s.y - cell * 0.3 && y <= s.y + s.h + cell * 0.3) {
       dragging = { i, x, y, id: e.pointerId };
+      timerOn = true;
       cv.setPointerCapture(e.pointerId);
       sfx.pick();
       return;
@@ -301,6 +390,7 @@ cv.addEventListener('pointercancel', () => { dragging = null; });
 function update() {
   snow.forEach(f => { f.y += f.v / H * 1.2; f.w += 0.03; f.x += Math.sin(f.w) * 0.0006; if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); } });
   if (paused) return;
+  if (mode === 'rush' && timerOn && !over && --timeLeft <= 0) { timeLeft = 0; dragging = null; endGame(true); }
   particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.18; p.t--; });
   particles = particles.filter(p => p.t > 0);
   pops.forEach(p => { p.y -= 0.8; p.t--; });
@@ -339,7 +429,7 @@ function draw() {
   ctx.font = '900 ' + Math.min(52, cell * 0.95) + 'px system-ui, sans-serif';
   ctx.fillText(Math.round(shownScore), W / 2, 62);
   ctx.font = '700 16px system-ui, sans-serif'; ctx.fillStyle = '#ffe600';
-  ctx.fillText('BEST ' + best, W / 2, 90);
+  ctx.fillText('BEST ' + best + (mode === 'rush' ? '    ⏱ ' + Math.ceil(timeLeft / 60) + 's' : ''), W / 2, 90);
   if (combo > 1) {
     const pulse = 1 + Math.sin(performance.now() / 120) * 0.06;
     ctx.save(); ctx.translate(W / 2, by + N * cell + 4); ctx.scale(pulse, pulse);
@@ -351,8 +441,16 @@ function draw() {
   ctx.strokeStyle = '#18d4ff'; ctx.shadowColor = '#18d4ff'; ctx.shadowBlur = 16; ctx.lineWidth = 3; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.stroke(); ctx.shadowBlur = 0;
   ctx.fillStyle = '#150a3d'; rr(bx - 6, by - 6, N * cell + 12, N * cell + 12, 14); ctx.fill();
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    ctx.fillStyle = (x + y) % 2 ? '#22126a' : '#1d0f5a';
+    ctx.fillStyle = mode === 'sudoku' ? (((x / 3 | 0) + (y / 3 | 0)) % 2 ? '#34209a' : '#170b45') : (x + y) % 2 ? '#22126a' : '#1d0f5a';
     rr(bx + x * cell + 1, by + y * cell + 1, cell - 2, cell - 2, cell * 0.12); ctx.fill();
+  }
+
+  if (mode === 'sudoku') {
+    ctx.strokeStyle = '#18d4ff'; ctx.lineWidth = 2;
+    for (let k = 1; k < 3; k++) {
+      ctx.beginPath(); ctx.moveTo(bx + k * 3 * cell, by); ctx.lineTo(bx + k * 3 * cell, by + N * cell);
+      ctx.moveTo(bx, by + k * 3 * cell); ctx.lineTo(bx + N * cell, by + k * 3 * cell); ctx.stroke();
+    }
   }
 
   // ghost preview + would-clear highlight
@@ -368,6 +466,7 @@ function draw() {
         if (tmp[k].every(v => v)) { rr(bx, by + k * cell, N * cell, cell, 6); ctx.fill(); }
         if (tmp.every(row => row[k])) { rr(bx + k * cell, by, cell, N * cell, 6); ctx.fill(); }
       }
+      fullBoxes(tmp).forEach(([br, bc]) => { rr(bx + bc * 3 * cell, by + br * 3 * cell, 3 * cell, 3 * cell, 6); ctx.fill(); });
       drawPiece(p, bx + t.c * cell, by + t.r * cell, cell, 0.45);
     }
   }
@@ -438,7 +537,9 @@ function frame(now) {
   draw();
   requestAnimationFrame(frame);
 }
-reset(); loadGame(); resize();
+const savedRaw = (() => { try { return localStorage.getItem('blockblast-save'); } catch (e) { return null; } })();
+setModeLabel(); reset(); const resumed = loadGame(savedRaw); resize();
+if (!resumed) openPicker();
 document.addEventListener('click', e => { if (e.target && e.target.blur) e.target.blur(); });
 requestAnimationFrame(frame);
 })();
