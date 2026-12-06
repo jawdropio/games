@@ -25,6 +25,17 @@
   #qtyin { font-size:32px; font-weight:800; text-align:center; width:160px; margin:0 auto; border-radius:10px; border:3px solid #ffd23f; padding:6px; }
   #qtybox .row { display:flex; gap:10px; justify-content:center; }
   #qtybox button { font-size:18px; font-weight:700; padding:10px 18px; border-radius:10px; border:0; cursor:pointer; }
+  #qtybox.check { background:#fffbe6; color:#2b2b2b; border:4px solid #2e7d32; box-shadow:0 0 0 6px #fffbe6, 0 10px 40px #000a; width:min(580px,92vw); text-align:left; }
+  #qtybox.check #qtytitle { font-family:'Courier New',monospace; }
+  #qtybox.check .bank { font-weight:900; letter-spacing:2px; color:#2e7d32; border-bottom:3px double #2e7d32; padding-bottom:6px; margin-bottom:6px; text-align:center; }
+  #qtybox.check .payto { font-size:22px; margin:6px 0; }
+  #qtybox.check #qtyin { border-color:#2e7d32; background:#fff; color:#111; margin:0; width:100%; box-sizing:border-box; }
+  #qtybox.check .sign { font-family:'Brush Script MT','Segoe Script',cursive; font-size:28px; color:#1a3d8f; }
+  #qtybox.check #qtymax { text-align:center; }
+  #giftships { display:none; flex-wrap:wrap; gap:8px; justify-content:center; border-top:2px dashed #2e7d32; padding-top:8px; }
+  #giftships .lbl { width:100%; font-size:16px; font-weight:800; text-align:center; color:#2e7d32; }
+  #qtybox #giftships button { font-size:17px; padding:8px 12px; background:#d7ecd8; border:2px solid #2e7d32; }
+  #giftnote { font-size:16px; font-weight:800; text-align:center; min-height:20px; color:#c62828; }
   #qtyquick button { font-size:16px !important; padding:6px 12px !important; background:#ffd23f; }
   #qtyok { background:#4cff6a; } #qtyno { background:#ff7a7a; }
   #shopbox .hint { text-align:center; color:#b9b3e8; font-size:14px; }
@@ -68,7 +79,7 @@
 </div>
 <div id="fleetpanel"><span id="fleettxt"></span><button id="fleetall">☑ Select all</button><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
 <div id="shop"><div id="shopbox"></div></div>
-<div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div id="qtyquick" class="row" style="display:none;flex-wrap:wrap"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
+<div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div id="qtyquick" class="row" style="display:none;flex-wrap:wrap"></div><div id="giftships"></div><div id="giftnote"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
 <div id="paused">⏸ Paused</div>
 <div id="over"><div><div id="overtxt"></div><button id="again">Play again</button></div></div>
 <script>
@@ -178,7 +189,7 @@ function updateUI() {
   const fb = document.getElementById('fleetbtn');
   fb.disabled = phase !== 'pick' || fleet || fleetPick || over || botTurn || !alive(turn).length;
   fb.textContent = '🚢 Move fleet 🪙' + fmtK(1000 * alive(turn).length);
-  document.getElementById('giftbtn').disabled = !(phase === 'roll' || phase === 'pick') || over || botTurn || fleetPick || coins[turn] < 1000;
+  document.getElementById('giftbtn').disabled = !(phase === 'roll' || phase === 'pick') || over || botTurn || fleetPick || coins[turn] < 1000 && !alive(turn).length;
   if (over) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
@@ -196,12 +207,14 @@ function askQty(i) {
   let max = Math.floor(coins[turn] / cost);
   if (mv) max = Math.min(max, MAXLV - moveLv[turn]);
   else if (!exp && !gift) max = Math.min(max, slots[turn] - alive(turn).length, 200);
-  if (max < 1) { return; }
+  if (max < 1 && !gift) { return; }
   qtyFor = i; qtyMax = max;
-  document.getElementById('qtytitle').textContent = 'How many ' + (mv ? '⚡ speed upgrades (x2 each)' : exp ? 'expansions' : TYPES[i].icon + ' ' + TYPES[i].name + 's') + '? (🪙' + fmtK(cost) + ' each)';
+  document.getElementById('qtytitle').textContent = 'How many ' + (mv ? '⚡ speed upgrades (x2 each)' : exp ? 'expansions' : gift ? 'k' : TYPES[i].icon + ' ' + TYPES[i].name + 's') + '? (🪙' + fmtK(cost) + ' each)';
   document.getElementById('qtymax').textContent = 'You can buy up to ' + max;
   document.getElementById('qtyok').textContent = 'Buy';
   document.getElementById('qtyquick').style.display = 'none';
+  document.getElementById('giftships').style.display = 'none'; document.getElementById('giftnote').textContent = '';
+  document.getElementById('qtybox').classList.remove('check');
   if (gift) { // gifting: type how many k (or tap a quick button)
     const have = coins[turn] / 1000, q = document.getElementById('qtyquick'), box = document.getElementById('qtyin');
     q.style.display = 'flex'; q.innerHTML = ''; box.step = 'any'; box.min = 0.001;
@@ -210,12 +223,46 @@ function askQty(i) {
       const b = document.createElement('button'); b.textContent = t;
       b.onclick = () => { box.value = +v.toFixed(3); box.select(); }; q.appendChild(b);
     });
-    document.getElementById('qtytitle').textContent = '🎁 How much do you want to gift to ' + TEAM[1 - turn].name + '? (type it in k)';
-    document.getElementById('qtymax').textContent = 'You have ' + fmtK(coins[turn]);
+    document.getElementById('qtybox').classList.add('check'); // looks like a check!
+    document.getElementById('qtytitle').innerHTML = '<div class="bank">🏦 MISLE MADNES BANK</div><div class="payto">PAY TO: <u>' + TEAM[1 - turn].name + '</u></div><div>AMOUNT (type it in k):</div>';
+    document.getElementById('qtymax').innerHTML = 'You have ' + fmtK(coins[turn]) + '<br><span class="sign">Signed: ' + TEAM[turn].name + ' ✍️</span>';
+    renderGiftShips();
     document.getElementById('qtyok').textContent = 'Gift 🎁';
   }
   const inp = document.getElementById('qtyin'); if (!gift) { inp.step = 1; inp.min = 1; } inp.max = max; inp.value = gift ? 10 : 1;
   document.getElementById('qty').style.display = 'grid'; inp.focus(); inp.select();
+}
+// ---- gifting boats ----
+function spawnSpot(team, T) {
+  const dock = team === 0 ? LAND : COLS - LAND - 1, dir = team === 0 ? 1 : -1, bw = T.w || 1, bh = T.h || 1;
+  const rows = [...Array(ROWS).keys()].sort((a, b) => Math.abs(a - ROWS / 2) - Math.abs(b - ROWS / 2));
+  for (let k = 0; k < WATER; k++) {
+    const col = dock + dir * k - (team === 1 ? bw - 1 : 0), r = rows.find(r => freeSpot(col, r, bw, bh));
+    if (r !== undefined) return { col, r };
+  }
+  return null;
+}
+function giveShip(sh) {
+  const to = 1 - turn, T = TYPES[sh.type], note = document.getElementById('giftnote');
+  if (sh.hp <= 0 || sh.team !== turn) return;
+  if (alive(to).length >= slots[to]) { note.textContent = TEAM[to].name + ' has no free ship slots!'; return; }
+  const spot = spawnSpot(to, T);
+  if (!spot) { note.textContent = 'No room at ' + TEAM[to].name + "'s dock!"; return; }
+  sh.team = to; sh.gx = sh.x = spot.col; sh.gy = sh.y = spot.r; sh.acted = false; sh.surfaced = false;
+  sfx(700, .25); say('🎁 ' + TEAM[turn].name + ' gave a ' + T.name + ' to ' + TEAM[to].name + '!');
+  note.style.color = '#2e7d32'; note.textContent = '🎁 Gave a ' + T.name + '!';
+  renderGiftShips(); updateUI();
+}
+function renderGiftShips() {
+  const box = document.getElementById('giftships'), groups = new Map();
+  box.style.display = 'flex'; box.innerHTML = '';
+  for (const sh of alive(turn)) { if (!groups.has(sh.type)) groups.set(sh.type, []); groups.get(sh.type).push(sh); }
+  const lbl = document.createElement('div'); lbl.className = 'lbl';
+  lbl.textContent = groups.size ? '🎁 Or gift a boat (tap one):' : '(you have no boats to gift)'; box.appendChild(lbl);
+  for (const [k, list] of groups) {
+    const b = document.createElement('button'); b.textContent = TYPES[k].icon + ' ' + TYPES[k].name + ' ×' + list.length;
+    b.onclick = () => giveShip(list[0]); box.appendChild(b);
+  }
 }
 function giveMoney(amt) {
   amt = Math.min(amt, coins[turn]);
