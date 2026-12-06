@@ -267,12 +267,18 @@ function spawnSpot(team, T) {
 function giveShip(sh) {
   const to = 1 - turn, T = TYPES[sh.type], note = document.getElementById('giftnote');
   if (sh.hp <= 0 || sh.team !== turn) return;
-  if (alive(to).length >= slots[to]) { note.textContent = TEAM[to].name + ' has no free ship slots!'; return; }
+  note.style.color = '#c62828';
   const spot = spawnSpot(to, T);
   if (!spot) { note.textContent = 'No room at ' + TEAM[to].name + "'s dock!"; return; }
+  let paid = 0; // they are out of slots? you can pay for more: 5k for every 3 slots
+  if (alive(to).length >= slots[to]) {
+    const ex = Math.ceil((alive(to).length - slots[to] + 1) / 3); paid = 5000 * ex;
+    if (coins[turn] < paid) { note.textContent = TEAM[to].name + ' has no free slots! You need 🪙' + fmtK(paid) + ' to buy them more.'; return; }
+    coins[turn] -= paid; slots[to] += 3 * ex;
+  }
   sh.team = to; sh.gx = sh.x = spot.col; sh.gy = sh.y = spot.r; sh.acted = false; sh.surfaced = false;
-  sfx(700, .25); say('🎁 ' + TEAM[turn].name + ' gave a ' + T.name + ' to ' + TEAM[to].name + '!');
-  note.style.color = '#2e7d32'; note.textContent = '🎁 Gave a ' + T.name + '!';
+  sfx(700, .25); say('🎁 ' + TEAM[turn].name + ' gave a ' + T.name + ' to ' + TEAM[to].name + '!' + (paid ? ' (paid 🪙' + fmtK(paid) + ' for their extra slots)' : ''));
+  note.style.color = '#2e7d32'; note.textContent = '🎁 Gave a ' + T.name + '!' + (paid ? ' Paid 🪙' + fmtK(paid) + ' for their extra slots.' : '');
   renderGiftShips(); updateUI();
 }
 function renderGiftShips() {
@@ -280,7 +286,7 @@ function renderGiftShips() {
   box.style.display = 'flex'; box.innerHTML = '';
   for (const sh of alive(turn)) { if (!groups.has(sh.type)) groups.set(sh.type, []); groups.get(sh.type).push(sh); }
   const lbl = document.createElement('div'); lbl.className = 'lbl';
-  lbl.textContent = groups.size ? '🎁 Or gift a boat (tap one):' : '(you have no boats to gift)'; box.appendChild(lbl);
+  lbl.textContent = groups.size ? '🎁 Or gift a boat (tap one). If they are out of slots, you pay 5k for 3 more:' : '(you have no boats to gift)'; box.appendChild(lbl);
   for (const [k, list] of groups) {
     const b = document.createElement('button'); b.textContent = TYPES[k].icon + ' ' + TYPES[k].name + ' ×' + list.length;
     b.onclick = () => giveShip(list[0]); box.appendChild(b);
