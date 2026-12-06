@@ -79,6 +79,8 @@
   <button id="skip">⏭ Skip turn</button>
   <button id="fleetbtn">🚢 Move fleet</button>
   <button id="giftbtn">🎁 Gift</button>
+  <button id="onlinebtn">🔗 Play online</button>
+  <button id="scorebtn">🏆 Top 10</button>
   
 </div>
 <div id="fleetpanel"><span id="fleettxt"></span><button id="fleetall">☑ Select all</button><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
@@ -86,6 +88,7 @@
 <div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div id="qtyquick" class="row" style="display:none;flex-wrap:wrap"></div><div id="giftships"></div><div id="giftnote"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
 <div id="paused">⏸ Paused</div>
 <div id="over"><div><div id="overtxt"></div><button id="again">Play again</button></div></div>
+<script src="../lib/jaw.js"></script>
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const LAND = 2, WATER = 30, COLS = LAND + WATER + LAND, ROWS = 12;   // 30 water squares between the lands
@@ -106,11 +109,11 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), ghostDead = new Set(), krMode = false, krShip = null, krQueue = [], krPlan = [], krBudget = 0, krIdx = 0, krStage = '', krTimer = 0, moveLv = [0, 0], floats = [], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let online = null, shipSeq = 0, lastMsg = '', guestMsgSeen = null, guestKey = '', scoreShown = false, botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), ghostDead = new Set(), krMode = false, krShip = null, krQueue = [], krPlan = [], krBudget = 0, krIdx = 0, krStage = '', krTimer = 0, moveLv = [0, 0], floats = [], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
-  ships = []; slots = [3, 3]; moveLv = [0, 0]; floats = []; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0; krMode = false; krQueue = []; krPlan = [];
+  ships = []; shipSeq = 0; scoreShown = false; slots = [3, 3]; moveLv = [0, 0]; floats = []; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0; krMode = false; krQueue = []; krPlan = [];
   document.getElementById('fleetpanel').style.display = 'none';
   TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
@@ -141,7 +144,9 @@ const isLandCell = c => c < LAND || c >= COLS - LAND;
 const shipAt = (c, r) => ships.find(s => s.hp > 0 && !ghostDead.has(s) && c >= s.gx && c < s.gx + (TYPES[s.type].w || 1) && r >= s.gy && r < s.gy + (TYPES[s.type].h || 1));
 const dist = (a, b) => Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy);
 // Subs stay underwater (hidden from the other player) until they attack
-const visible = e => e.hp > 0 && (!TYPES[e.type].sub || e.team === turn || e.surfaced);
+const myTeam = () => online && !online.isHost ? 1 : 0;           // online: the host is Player 1, the guest is Player 2
+const locked = () => online ? turn !== myTeam() : botOn && turn === 1; // not your turn = your buttons are off
+const visible = e => e.hp > 0 && (!TYPES[e.type].sub || e.team === (online ? myTeam() : turn) || e.surfaced);
 const isEnemyLand = (c, team) => team === 0 ? c >= COLS - LAND : c < LAND; // the whole enemy island counts
 const enemyShipAt = (c, r, team) => { const o = shipAt(c, r); return o && o.team !== team; };
 // ships can be bigger than 1 square (w x h squares, anchor = top-left square)
@@ -187,9 +192,9 @@ function fmtK(n) { if (!isFinite(n)) return '∞'; return (n / 1000).toLocaleStr
 const dockCol = team => team === 0 ? COLS - LAND : LAND - 1; // the enemy shore: reach it to win 5000 coins
 const alive = p => ships.filter(s => s.team === p && s.hp > 0);
 
-function say(m) { document.getElementById('msg').textContent = m; }
+function say(m) { lastMsg = m; document.getElementById('msg').textContent = m; }
 function updateUI() {
-  const botTurn = botOn && turn === 1, over = winner !== null;
+  const botTurn = locked(), over = winner !== null;
   document.getElementById('roll').disabled = phase !== 'roll' || over || botTurn;
   document.getElementById('shopbtn').disabled = phase !== 'roll' || over || botTurn;
   document.getElementById('skip').disabled = phase !== 'pick' || fleetPick || over || botTurn;
@@ -206,7 +211,7 @@ function updateUI() {
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
 function closeShop() { shopEl.style.display = 'none'; }
-function openShop() { if (phase !== 'roll' || paused || winner !== null || botOn && turn === 1) return; renderShop(); shopEl.style.display = 'grid'; }
+function openShop() { if (phase !== 'roll' || paused || winner !== null || locked()) return; renderShop(); shopEl.style.display = 'grid'; }
 // ---- type-a-number buying ----
 let qtyFor = null, qtyMax = 1;
 function askQty(i) {
@@ -293,7 +298,7 @@ function giveMoney(amt) {
   if (shopEl.style.display === 'grid') renderShop();
   updateUI();
 }
-function openGift() { if (paused || winner !== null || fleetPick || botOn && turn === 1 || !(phase === 'roll' || phase === 'pick')) return; askQty(-3); }
+function openGift() { if (paused || winner !== null || fleetPick || locked() || !(phase === 'roll' || phase === 'pick')) return; askQty(-3); }
 function qtyHide() { document.getElementById('qty').style.display = 'none'; }
 function qtyGo() {
   const n = Math.max(1, Math.min(qtyMax, Math.floor(+document.getElementById('qtyin').value) || 1));
@@ -355,13 +360,13 @@ function buy(i) {
   for (let k = 0; k < WATER; k++) { col = dock + dir * k - (turn === 1 ? bw - 1 : 0); r = rows.find(r => freeSpot(col, r, bw, bh)); if (r !== undefined) break; }
   if (r === undefined) { say('The sea is totally full!'); return; }
   coins[turn] -= T.cost;
-  ships.push({ team: turn, type: i, hp: T.hp, gx: col, gy: r, x: col, y: r });
+  ships.push({ id: ++shipSeq, team: turn, type: i, hp: T.hp, gx: col, gy: r, x: col, y: r });
   sfx(700, .15); say('Bought a ' + T.name + '! 🛒'); renderShop();
 }
 
 // Move fleet: press the button, click the ships you want, see the price, then cash out or cancel
 function startFleet() {
-  if (phase !== 'pick' || fleet || fleetPick || paused || botOn && turn === 1) return;
+  if (phase !== 'pick' || fleet || fleetPick || paused || locked()) return;
   if (!alive(turn).length) return;
   fleetPick = true; selected = null; reach = null; attackable = []; fleetSet.clear();
   fleetUI(); updateUI();
@@ -458,7 +463,7 @@ function botAct() {
 }
 
 function roll(fromBot) {
-  if (phase !== 'roll' || paused || winner !== null || botOn && turn === 1 && !fromBot) return;
+  if (phase !== 'roll' || paused || winner !== null || locked() && !fromBot) return;
   phase = 'rolling'; busy = 45; rolled = 1 + Math.floor(Math.random() * 6);
   updateUI();
 }
@@ -503,6 +508,7 @@ function update() { // exactly 60 times per second
   for (const f of floats) { f.y -= 0.015; f.life--; }
   floats = floats.filter(f => f.life > 0);
   for (const s of ships) { s.x += (s.gx - s.x) * 0.15; s.y += (s.gy - s.y) * 0.15; }
+  if (online && !online.isHost) return; // guests only watch what the host sends
   if (phase === 'rolling') {
     if (t % 4 === 0) { dieShown = 1 + Math.floor(Math.random() * 6); sfx(300 + dieShown * 40, .04); }
     if (--busy <= 0) { dieShown = rolled; phase = 'pick'; sfx(800, .2); updateUI(); }
@@ -511,18 +517,26 @@ function update() { // exactly 60 times per second
       if (fleet && alive(turn).some(x => !x.acted)) { phase = 'pick'; updateUI(); } else endTurn();
     }
   }
+  if (online && online.isHost && t % 3 === 0) sendSnap(); // 20 times a second
   if (botOn && turn === 1 && winner === null) botStep();
 }
 
+function showWinner() {
+  document.getElementById('overtxt').innerHTML = '🏆 ' + TEAM[winner].name + ' wins!<br>All enemy ships sunk!';
+  document.getElementById('over').style.display = 'grid';
+  const again = document.getElementById('again'); again.disabled = !!online && !online.isHost; again.textContent = again.disabled ? 'Waiting for the host…' : 'Play again';
+  if (winner === myTeam() && !scoreShown && window.Jaw) { // the winner gets on the top 10: score = coins left, in k
+    scoreShown = true; const sc = Math.max(1, Math.round(coins[winner] / 1000));
+    setTimeout(() => { Promise.resolve().then(() => Jaw.scores.show(sc)).catch(() => {}); }, 1200);
+  }
+}
 function endTurn() {
   selected = null; reach = null; attackable = [];
   moveLv[turn] = 0; // ⚡ speed only lasts for the turn you buy it
   fleet = false; fleetPick = false; fleetSet.clear(); fleetUI(); for (const sh of ships) sh.acted = false;
   for (const sh of ships) if (sh.docked) sh.hp = 0; // ships that reached the enemy shore are done
   if (alive(1 - turn).length === 0 && coins[1 - turn] <= 0) {
-    winner = turn; phase = 'over'; updateUI();
-    document.getElementById('overtxt').innerHTML = '🏆 ' + TEAM[turn].name + ' wins!<br>All enemy ships sunk!';
-    document.getElementById('over').style.display = 'grid';
+    winner = turn; phase = 'over'; updateUI(); showWinner();
     say(''); return;
   }
   turn = 1 - turn; focusCam(turn === 0 ? 0 : COLS, true); phase = 'roll'; rolled = 0; updateUI();
@@ -616,10 +630,14 @@ function buyTiny(i, n) { // tiny boats: fill the stacks at your dock first (50,0
 }
 
 function click(e) {
-  if (paused || phase !== 'pick' || botOn && turn === 1) return;
+  if (paused || phase !== 'pick' || locked()) return;
   const r = cv.getBoundingClientRect();
   const c = Math.floor((e.clientX - r.left - ox) / cell), row = Math.floor((e.clientY - r.top - oy) / cell);
   if (c < 0 || row < 0 || c >= COLS || row >= ROWS) return;
+  if (online && !online.isHost && !fleetPick) { online.link.send({ t: 'click', c, row }); return; } // the host runs the real game
+  clickCell(c, row);
+}
+function clickCell(c, row) {
   let hit = shipAt(c, row);
   if (hit && !visible(hit)) hit = null; // can't click a hidden sub
   if (fleetPick) { if (hit && hit.team === turn) fleetSel(hit); return; }
@@ -800,6 +818,7 @@ function frame(now) {
 }
 
 function setPause(p) {
+  if (p && online) { say('No pause in online games!'); return; }
   paused = p;
   document.getElementById('paused').style.display = p ? 'grid' : 'none';
   document.getElementById('pause').textContent = p ? '▶ Play' : '⏸ Pause';
@@ -808,14 +827,16 @@ document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = () => roll();
 document.getElementById('fleetbtn').onclick = startFleet;
 document.getElementById('giftbtn').onclick = openGift;
-document.getElementById('fleetgo').onclick = fleetCash;
+document.getElementById('fleetgo').onclick = () => fleetCash();
 document.getElementById('fleetall').onclick = fleetAll;
 document.getElementById('fleetno').onclick = fleetCancel;
 document.getElementById('camL').onclick = () => camT -= 5;
 document.getElementById('camR').onclick = () => camT += 5;
 addEventListener('wheel', e => { camT += Math.sign(e.deltaY || e.deltaX) * 2; });
 document.getElementById('shopbtn').onclick = openShop;
-document.getElementById('skip').onclick = () => { if (phase === 'pick' && !paused && !(botOn && turn === 1)) endTurn(); };
+document.getElementById('skip').onclick = () => {
+  if (phase === 'pick' && !paused && !locked() && !fleetPick) { if (online && !online.isHost) online.link.send({ t: 'skip' }); else endTurn(); }
+};
 document.getElementById('again').onclick = newGame;
 addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') { // typing a number: don't trigger game keys
@@ -840,6 +861,95 @@ function sfx(freq, dur, type) {
     o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
   } catch (e) {}
 }
+
+// ================= 🔗 PLAY ONLINE =================
+// The HOST computer runs the real game (Player 1). The GUEST (Player 2) sends what they do, and the host sends the board back.
+const ORIG = { roll, buy, buyExpansion, giveMoney, giveShip, fleetCash };
+function snapshot() {
+  const hidden = x => TYPES[x.type].sub && x.team === 0 && !x.surfaced; // the guest can't see the host's hidden subs
+  const mine = turn === 1; // only show the selected ship and glowing squares while it is the guest's turn
+  const flat = []; if (mine && reach) for (const [k, d] of reach) { const [c, r] = k.split(',').map(Number); flat.push(c, r, d); }
+  return { s: 1, coins, slots, turn, phase, rolled, dieShown, winner, fleet, msg: lastMsg,
+    ships: ships.filter(x => x.hp > 0 && !hidden(x)).map(x => [x.id, x.team, x.type, x.hp, x.gx, x.gy, x.acted ? 1 : 0, x.surfaced ? 1 : 0]),
+    sel: mine && selected ? selected.id : null, reach: flat, att: mine ? attackable.map(a => a.id) : [],
+    floats: floats.map(f => [f.x, f.y, f.text, f.life]) };
+}
+function sendSnap() { try { online.link.send(snapshot()); } catch (e) {} }
+function applySnap(m) { // guest: copy what the host says
+  const old = new Map(ships.map(x => [x.id, x])), prevTurn = turn, prevWinner = winner;
+  ships = m.ships.map(a => { const o = old.get(a[0]) || { id: a[0], x: a[4], y: a[5] }; o.team = a[1]; o.type = a[2]; o.hp = a[3]; o.gx = a[4]; o.gy = a[5]; o.acted = !!a[6]; o.surfaced = !!a[7]; return o; });
+  floats = m.floats.map(f => ({ x: f[0], y: f[1], text: f[2], life: f[3] }));
+  const key = JSON.stringify([m.coins, m.slots, m.ships.length]), shopChanged = key !== guestKey; guestKey = key;
+  coins = m.coins; slots = m.slots; turn = m.turn; phase = m.phase; rolled = m.rolled; dieShown = m.dieShown; fleet = m.fleet; winner = m.winner;
+  selected = ships.find(x => x.id === m.sel) || null;
+  reach = null; if (m.reach.length) { reach = new Map(); for (let i = 0; i < m.reach.length; i += 3) reach.set(m.reach[i] + ',' + m.reach[i + 1], m.reach[i + 2]); }
+  attackable = m.att.map(id => ships.find(x => x.id === id)).filter(Boolean);
+  if (turn !== prevTurn) focusCam(turn === 0 ? 0 : COLS, true);
+  if (m.msg !== guestMsgSeen) { guestMsgSeen = m.msg; document.getElementById('msg').textContent = m.msg; }
+  if (winner !== null && prevWinner === null) showWinner();
+  if (winner === null && prevWinner !== null) { document.getElementById('over').style.display = 'none'; scoreShown = false; }
+  if (shopChanged && shopEl.style.display === 'grid') renderShop();
+  updateUI();
+}
+function hostCmd(m) { // host: the guest asked for something
+  if (!online || !online.isHost || !m || winner !== null || turn !== 1) return;
+  const canGift = phase === 'roll' || phase === 'pick';
+  if (m.t === 'roll') roll(true);
+  else if (m.t === 'click' && phase === 'pick') clickCell(m.c | 0, m.row | 0);
+  else if (m.t === 'skip' && phase === 'pick') endTurn();
+  else if (m.t === 'buy' && phase === 'roll' && TYPES[m.i | 0]) buy(m.i | 0);
+  else if (m.t === 'exp' && phase === 'roll') buyExpansion(Math.max(1, Math.min(m.n | 0 || 1, 1000)));
+  else if (m.t === 'fleet' && phase === 'pick' && !fleet) {
+    fleetSet.clear(); for (const id of m.ids || []) { const sh = ships.find(x => x.id === id && x.team === 1 && x.hp > 0); if (sh) fleetSet.add(sh); }
+    fleetCash();
+  }
+  else if (m.t === 'gm' && canGift) giveMoney(Number(m.amt) || 0);
+  else if (m.t === 'gs' && canGift) { const sh = ships.find(x => x.id === m.id); if (sh) giveShip(sh); }
+}
+function enableGuestMode() { // guest: these buttons ask the host instead of doing it here
+  const L = online.link;
+  roll = () => { if (phase === 'roll' && !locked()) L.send({ t: 'roll' }); };
+  buy = i => { if (!locked()) L.send({ t: 'buy', i }); };
+  buyExpansion = (n = 1) => { if (!locked()) L.send({ t: 'exp', n }); };
+  giveMoney = amt => { L.send({ t: 'gm', amt }); };
+  giveShip = sh => { L.send({ t: 'gs', id: sh.id }); };
+  fleetCash = () => {
+    const ids = [...fleetSet].map(x => x.id);
+    if (!ids.length || coins[turn] < 1000 * ids.length) return;
+    L.send({ t: 'fleet', ids }); fleetPick = false; fleetSet.clear(); fleetUI(); updateUI();
+  };
+}
+function leaveOnline(hostLeft) {
+  try { online.link.close(); } catch (e) {}
+  online = null; botOn = true;
+  ({ roll, buy, buyExpansion, giveMoney, giveShip, fleetCash } = ORIG);
+  document.getElementById('onlinebtn').textContent = '🔗 Play online'; document.getElementById('onlinebtn').disabled = false;
+  if (hostLeft) { newGame(); say('The host left. A new game against the 🤖 Bot started!'); }
+  else { TEAM[1].name = '🤖 Bot'; updateUI(); say('😢 Your friend left. The 🤖 Bot took over!'); }
+}
+async function playOnline() {
+  if (online) return;
+  if (!window.Jaw) { say('Online play needs the internet!'); return; }
+  let link = null;
+  try { link = await Jaw.link.lobby({ players: 2 }); } catch (e) { say('Could not start: ' + e.message); return; }
+  if (!link) return; // cancelled
+  online = { link, isHost: link.isHost }; botOn = false; closeShop(); qtyHide();
+  document.getElementById('onlinebtn').textContent = '🔗 Online ✓'; document.getElementById('onlinebtn').disabled = true;
+  newGame();
+  if (online.isHost) {
+    link.on('message', hostCmd);
+    link.on('leave', () => leaveOnline(false));
+    say('You are Player 1 (yellow). Your friend is Player 2 (red)!');
+  } else {
+    enableGuestMode();
+    link.on('message', m => { if (m && m.s) applySnap(m); });
+    link.on('close', () => leaveOnline(true));
+    guestMsgSeen = null; say('You are Player 2 (red). Waiting for the host…');
+  }
+}
+document.getElementById('onlinebtn').onclick = playOnline;
+document.getElementById('scorebtn').onclick = () => { try { Jaw.scores.showBoard(); } catch (e) { say('The scoreboard needs the internet!'); } };
+try { Jaw.init({ game: 'misle-madnes' }); } catch (e) {}
 
 newGame();
 requestAnimationFrame(frame);
