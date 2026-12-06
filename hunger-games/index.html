@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="../lib/ipad.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>HUNGER GAMES</title>
 <style>
@@ -12,6 +13,7 @@
   #titleBtns select { max-width:230px; } #titleBtns input { font-size:18px; padding:9px 12px; border-radius:12px; border:3px solid #ffe066; background:#1d1445; color:#fff; width:150px; font-family:inherit; } #titleBtns a, #titleBtns button, #titleBtns select { color:#fff; background:#5a43c0; border:3px solid #ffe066; padding:10px 18px; border-radius:12px; text-decoration:none; font-weight:800; font-size:20px; cursor:pointer; font-family:inherit; }
   #exitBtn { position:fixed; top:12px; right:112px; z-index:5; display:none; font-size:16px; font-weight:700; color:#fff; background:rgba(120,20,20,.6); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
   #pauseBtn { position:fixed; top:12px; right:12px; z-index:5; font-size:16px; font-weight:700; color:#fff; background:rgba(0,0,0,.45); border:0; border-radius:10px; padding:6px 12px; cursor:pointer; }
+  @media (pointer:coarse) { #pauseBtn, #exitBtn { font-size:18px; padding:12px 16px; min-height:44px; } #exitBtn { right:128px; } #arcade { padding:12px 14px; } #titleBtns button, #titleBtns select, #titleBtns input { min-height:48px; } }
 </style>
 </head>
 <body>
@@ -1289,7 +1291,7 @@
     usingTouch = true;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     const fx = vw - 80, fy = vh - 110;
-    if (Math.hypot(e.clientX - fx, e.clientY - fy) < 60 && touch.fireId === null) { touch.fireId = e.pointerId; }
+    if (Math.hypot(e.clientX - fx, e.clientY - fy) < 60 && touch.fireId === null) { touch.fireId = e.pointerId; if (buildMode) buildClick(false); }   // in build mode the FIRE button places things
     else if (e.clientX < vw / 2 && touch.moveId === null) { touch.moveId = e.pointerId; touch.mox = e.clientX; touch.moy = e.clientY; touch.mx = 0; touch.my = 0; }
     else if (touch.lookId === null) { touch.lookId = e.pointerId; touch.lx = e.clientX; touch.ly = e.clientY; }
   });
@@ -1332,6 +1334,32 @@
     unlockMouse();
   }
   exitBtn.addEventListener('click', e => { e.currentTarget.blur(); quitToTitle(); });
+
+  // ---------- iPad on-screen buttons (touch screens only; they send the same keys as the keyboard) ----------
+  if (window.IPad && IPad.isTouch) {
+    const B = (label, key) => ({ label, key });
+    const lift = p => { const r = document.querySelectorAll('[data-ipad-pad]'); r[r.length - 1].style.bottom = '170px'; return p; };   // keep clear of the FIRE button
+    const menuPad = IPad.pad({ dpad: 'arrows', size: 56, buttons: [B('✔', 'Enter'), B('N', 'n'), B('L', 'l'), B('🎲', 'r'), B('🏋️', 't'), B('👁', 'v'), B('✖', 'x')] });
+    const playPad = lift(IPad.pad({ size: 48, buttons: [B('E', 'e'), B('⇄', 'q'), B('🎒', 'i'), B('🧪', 'r'), B('⚡', 't'), B('🔥', 'y'), B('F', 'f'), B('H', 'h'), B('👁', 'v'), B('🔭', 'z'), B('U', 'u'), B('🏗', 'b')] }));
+    const buildPad = lift(IPad.pad({ size: 48, buttons: [B('◀', '['), B('▶', ']'), B('🏗', 'b'), B('E', 'e'), B('👁', 'v'), B('🔭', 'z')] }));
+    const pkPad = lift(IPad.pad({ size: 44, buttons: [B('1', '1'), B('2', '2'), B('3', '3'), B('4', '4'), B('5', '5'), B('6', '6'), B('7', '7'), B('8', '8'), B('9', '9'), B('⇥', 'Tab'), B('⏪', '['), B('⏩', ']'), B('👁', 'v'), B('🔭', 'z')] }));
+    const specPad = lift(IPad.pad({ size: 48, buttons: [B('⇥', 'Tab'), B('👁', 'v'), B('🔭', 'z')] }));
+    const all = [menuPad, playPad, buildPad, pkPad, specPad];
+    let shown = null;
+    const setPad = p => { if (p === shown) return; shown = p; for (const q of all) if (q !== p) q.hide(); if (p) p.show(); };
+    setInterval(() => {
+      let want = null;
+      if (state === 'select' || state === 'over' || state === 'armory') want = menuPad;
+      else if (state === 'play' && !invOpen) {
+        if (peacekeeper) want = pkPad;
+        else if (director || watching || !player || !player.alive) want = specPad;
+        else if (buildMode) want = buildPad;
+        else want = playPad;
+      }
+      setPad(want);
+    }, 150);
+    all.forEach(q => q.hide());
+  }
   document.getElementById('pkBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ peacekeeper: true }); });
   document.getElementById('watchBtn').addEventListener('click', () => { initAudio(); if (!tributes.length) makeTributes(); startArena({ director: true }); });
 
