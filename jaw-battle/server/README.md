@@ -18,4 +18,6 @@ Each player gets a secret token that stays inside their own browser, so nobody c
 ## Routes
 - `POST /players/jaw-battle` `{name}` -> `{name, token}`  (409 if the nickname is taken)
 - `POST /claim` `{name, token}` -> `{gifts:[{coins?, skin?, gun?, note?}]}` (and clears them)
-- `GET /admin/players` and `POST /admin/gift` need the header `Authorization: Bearer <ADMIN_TOKEN>`
+- `GET /board` (anyone) = the rank board. `POST /claim` also takes `earned` (points the player earned by playing).
+- Ranks: every 5000 points is one rank (Silver, Gold, Platinum, Diamond). `POST /admin/points` `{name, points}` moves someone up or down.
+- `GET /admin/players`, `POST /admin/points` and `POST /admin/gift` need the header `Authorization: Bearer <ADMIN_TOKEN>`

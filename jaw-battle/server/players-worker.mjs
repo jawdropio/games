@@ -4,6 +4,10 @@
 // Needs: a KV namespace bound as JAW_KV, and a secret called ADMIN_TOKEN (see README.md). Never put the token in the game files.
 const OK_NAME = /^[A-Za-z0-9 ]{3,16}$/;
 const keyOf = n => n.toLowerCase().replace(/ /g, '');
+// ranks: every 5000 points = one rank up (Silver is the lowest, Diamond the best)
+const TIERS = ['Silver', 'Gold', 'Platinum', 'Diamond'];
+const tierOf = pts => TIERS[Math.max(0, Math.min(TIERS.length - 1, Math.floor(pts / 5000)))];
+const total = p => Math.max(0, (p.earned || 0) + (p.bonus || 0));
 
 function cors(h = {}) { return { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', ...h }; }
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: cors({ 'Content-Type': 'application/json' }) });
@@ -32,7 +36,7 @@ export default {
       const k = 'p:' + keyOf(name), old = await kv.get(k, 'json');
       if (old) return err(409, 'That nickname is taken. Pick another!');
       const token = crypto.randomUUID() + crypto.randomUUID().slice(0, 8), now = Date.now();
-      await kv.put(k, JSON.stringify({ name, token, created: now, seen: now }));
+      await kv.put(k, JSON.stringify({ name, token, created: now, seen: now, earned: 0, bonus: 0 }));
       return json({ name, token });
     }
     // a player's game asks "did the boss send me anything?" (needs their secret token)
@@ -40,18 +44,37 @@ export default {
       const b = await body(request); if (!b) return err(400, 'bad request');
       const k = 'p:' + keyOf(String(b.name || '')), p = await kv.get(k, 'json');
       if (!p || !safeEqual(p.token, b.token)) return err(403, 'unknown player');
-      p.seen = Date.now(); await kv.put(k, JSON.stringify(p));
+      p.seen = Date.now();
+      const e = Math.floor(+b.earned); if (Number.isFinite(e) && e > (p.earned || 0)) { p.earned = Math.min(e, 5000000); await kv.delete('board'); } // points the player earned by playing (never goes down)
+      await kv.put(k, JSON.stringify(p));
       const gk = 'g:' + keyOf(p.name), gifts = (await kv.get(gk, 'json')) || [];
       if (gifts.length) await kv.delete(gk);
-      return json({ gifts });
+      return json({ gifts, bonus: p.bonus || 0, points: total(p), tier: tierOf(total(p)) });
+    }
+    // the rank board: everyone who has played, best first (anyone can look)
+    if (request.method === 'GET' && path === '/board') {
+      const cached = await kv.get('board', 'json');
+      if (cached && Date.now() - cached.t < 30000) return json({ board: cached.board });
+      const list = await kv.list({ prefix: 'p:', limit: 1000 }), rows = [];
+      for (const k of list.keys) { const p = await kv.get(k.name, 'json'); if (p && (p.earned > 0 || p.bonus)) rows.push({ name: p.name, points: total(p), tier: tierOf(total(p)) }); }
+      rows.sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+      const board = rows.slice(0, 100); await kv.put('board', JSON.stringify({ t: Date.now(), board }));
+      return json({ board });
     }
     // ---- the game boss only (needs the ADMIN_TOKEN) ----
     if (path.startsWith('/admin')) {
       if (!isAdmin(request, env)) return err(401, 'admin token needed');
       if (request.method === 'GET' && path === '/admin/players') {
         const list = await kv.list({ prefix: 'p:', limit: 1000 }), out = [];
-        for (const k of list.keys) { const p = await kv.get(k.name, 'json'); if (p) out.push({ name: p.name, created: p.created, seen: p.seen }); }
+        for (const k of list.keys) { const p = await kv.get(k.name, 'json'); if (p) out.push({ name: p.name, created: p.created, seen: p.seen, earned: p.earned || 0, bonus: p.bonus || 0, points: total(p), tier: tierOf(total(p)) }); }
         return json({ players: out });
+      }
+      if (request.method === 'POST' && path === '/admin/points') { // move someone up or down: +5000 = one rank up
+        const b = await body(request); if (!b) return err(400, 'bad request');
+        const k = 'p:' + keyOf(String(b.name || '')), p = await kv.get(k, 'json'); if (!p) return err(404, 'no player with that nickname');
+        const n = Math.trunc(+b.points); if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 1000000) return err(400, 'points must be a number');
+        p.bonus = Math.max(-1000000, Math.min(1000000, (p.bonus || 0) + n)); await kv.put(k, JSON.stringify(p)); await kv.delete('board');
+        return json({ ok: true, name: p.name, points: total(p), tier: tierOf(total(p)) });
       }
       if (request.method === 'POST' && path === '/admin/gift') {
         const b = await body(request); if (!b) return err(400, 'bad request');

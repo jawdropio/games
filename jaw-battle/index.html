@@ -344,7 +344,7 @@
       }
       showMenu('👋 Welcome, ' + nick + '!'); claimGifts();
     };
-    showOverlay(true, '🙋 Pick a nickname', '<small>Make one up! <b>Do NOT use your real name</b>, your school, or where you live.</small>', "Let's go!", submit, false, p => {
+    showOverlay(true, '🙋 Make up a nickname', '', "Let's go!", submit, false, p => {
       inp = document.createElement('input'); inp.maxLength = 16; inp.placeholder = 'Your nickname'; inp.value = first ? '' : nick; inp.style.cssText = 'font-size:24px;text-align:center;width:260px';
       msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
       const dice = document.createElement('button'); dice.textContent = '🎲 Surprise me'; dice.onclick = () => { inp.value = randNick(); };
@@ -352,10 +352,25 @@
       p.append(inp, dice, msg); setTimeout(() => inp.focus(), 50);
     });
   }
+  const TIERS = [{ n: 'Silver', i: '🥈' }, { n: 'Gold', i: '🥇' }, { n: 'Platinum', i: '🔷' }, { n: 'Diamond', i: '💎' }];
+  let earned = 0, bonus = 0, rankNote = '';
+  try { earned = +localStorage.getItem('jawBattleEarned') || 0; bonus = +localStorage.getItem('jawBattleBonus') || 0; } catch (e) {}
+  const totalPts = () => Math.max(0, earned + bonus);
+  const tierIdx = p => Math.max(0, Math.min(3, Math.floor(p / 5000)));
+  const tierLabel = (p = totalPts()) => TIERS[tierIdx(p)].i + ' ' + TIERS[tierIdx(p)].n;
+  const pointMult = () => ({ easy: 1, medium: 2, hard: 3, insane: 5, godlike: 8 }[diffName] || 1);
+  function savePts() { try { localStorage.setItem('jawBattleEarned', earned); localStorage.setItem('jawBattleBonus', bonus); } catch (e) {} }
+  function awardPoints(n) { // points for playing; every 5000 is a new rank
+    n = Math.round(n); if (n <= 0) return 0;
+    const before = tierIdx(totalPts()); earned += n; savePts();
+    if (tierIdx(totalPts()) > before) rankNote = '⬆️ RANK UP! You are ' + tierLabel() + '!';
+    claimGifts(); return n;
+  }
   async function claimGifts() { // pick up anything the game boss sent you
     if (!nick || !ptoken || Date.now() - lastClaim < 20000) return; lastClaim = Date.now();
     try {
-      const j = await papiCall('/claim', { name: nick, token: ptoken }), got = [];
+      const j = await papiCall('/claim', { name: nick, token: ptoken, earned }), got = [], before = tierIdx(totalPts());
+      if (typeof j.bonus === 'number' && j.bonus !== bonus) { bonus = j.bonus; savePts(); if (tierIdx(totalPts()) > before) { rankNote = '⬆️ RANK UP! The game boss moved you up to ' + tierLabel() + '!'; sfx.win(); if (state === 'menu') showMenu(); } }
       for (const g of (j.gifts || [])) {
         if (+g.coins > 0) { const c = Math.min(100000, Math.floor(+g.coins)); coins += c; got.push('🪙 ' + c + ' coins'); }
         if (typeof g.skin === 'string' && SKINS.some(k => k.id === g.skin) && !skinsOwned.includes(g.skin)) { skinsOwned.push(g.skin); got.push('🎨 the ' + skinById(g.skin).name + ' skin'); }
@@ -368,18 +383,22 @@
   let stats = { wins: 0, losses: 0, kos: 0, ctfWins: 0, ctfLosses: 0, onlineWins: 0, onlineLosses: 0 };
   try { const o = JSON.parse(localStorage.getItem('jawBattleStats') || 'null'); if (o && typeof o === 'object') for (const k in stats) stats[k] = +o[k] || 0; } catch (e) {}
   function bump(k, n) { stats[k] += n || 1; try { localStorage.setItem('jawBattleStats', JSON.stringify(stats)); } catch (e) {} }
+  async function fetchBoard() { if (!papi()) throw new Error('no server'); const r = await fetch(papi() + '/board'); if (!r.ok) throw new Error('board ' + r.status); return (await r.json()).board || []; }
+  const escH = t => String(t).replace(/[<>&"']/g, '');
   function showBoard() {
-    showOverlay(true, '🏆 Leaderboard', '<small>These are <b>your</b> records on this computer. Press 🌍 to see the <b>top 10 of everyone</b>! To get on it, finish a streak and press the 🏆 button on the game-over screen. <i>Score = win streak × difficulty (Easy ×1, Medium ×2, Hard ×3, Insane ×5, Godlike ×8). You only type 3 letters, no names.</i></small>', 'Back', () => showMenu(), false, p => {
-      const t = document.createElement('div'); t.className = 'board';
-      let rows = '<table><tr><th>🔥 Best win streak</th><th></th></tr>';
-      for (const k in DIFFS) { let b = 0; try { b = +localStorage.getItem('jawBattleBest_' + k) || 0; } catch (e) {} rows += '<tr><td>' + DIFFS[k].label + '</td><td><b>' + b + '</b></td></tr>'; }
-      rows += '<tr><th>📊 Totals</th><th></th></tr>' +
-        '<tr><td>🏅 Duel / team wins</td><td><b>' + stats.wins + '</b></td></tr><tr><td>💥 Duel / team losses</td><td><b>' + stats.losses + '</b></td></tr>' +
-        '<tr><td>🎯 Enemies knocked out</td><td><b>' + stats.kos + '</b></td></tr>' +
-        '<tr><td>🚩 Flag battles won / lost</td><td><b>' + stats.ctfWins + ' / ' + stats.ctfLosses + '</b></td></tr>' +
-        '<tr><td>🌐 Online wins / losses</td><td><b>' + stats.onlineWins + ' / ' + stats.onlineLosses + '</b></td></tr></table>';
-      t.innerHTML = rows; p.appendChild(t);
-      if ((typeof Jaw !== 'undefined' && Jaw)) { const g = document.createElement('button'); g.textContent = '🌍 Top 10 of everyone'; g.onclick = () => { Jaw.init({ game: 'jaw-battle' }); Jaw.scores.showBoard(); }; p.appendChild(g); }
+    const pts = totalPts(), nextT = TIERS[tierIdx(pts) + 1];
+    showOverlay(true, '🏆 Leaderboard', '<small>Every <b>5000 points</b> = a new rank: 🥈 Silver → 🥇 Gold → 🔷 Platinum → 💎 Diamond</small>', 'Back', () => showMenu(), false, p => {
+      const me = document.createElement('div'); me.style.cssText = 'font-weight:800;font-size:18px';
+      me.innerHTML = '👤 ' + escH(nick) + ' &nbsp; ' + tierLabel() + ' &nbsp; ⭐ ' + pts + (nextT ? '<br><small>' + (5000 - pts % 5000) + ' more points to ' + nextT.i + ' ' + nextT.n + '</small>' : '<br><small>You are at the top rank!</small>');
+      const list = document.createElement('div'); list.className = 'board'; list.textContent = 'Loading...';
+      p.append(me, list);
+      fetchBoard().then(rows => {
+        if (!rows.length) { list.textContent = 'Nobody has played yet. Be the first!'; return; }
+        const mine = rows.findIndex(r => r.name.toLowerCase() === nick.toLowerCase());
+        let h = '<table><tr><th>#</th><th>Player</th><th>Rank</th><th>Points</th></tr>';
+        rows.slice(0, 30).forEach((r, i) => { const t = TIERS[tierIdx(r.points)]; h += '<tr' + (i === mine ? ' style="background:#3a2f7a"' : '') + '><td>' + (i + 1) + '</td><td>' + escH(r.name) + '</td><td>' + t.i + ' ' + t.n + '</td><td><b>' + r.points + '</b></td></tr>'; });
+        list.innerHTML = (mine >= 0 ? '<div style="margin:6px 0;font-weight:700">You are #' + (mine + 1) + ' of ' + rows.length + '</div>' : '') + h + '</table>';
+      }).catch(() => { list.innerHTML = '<small>The rank board turns on when the game server is set up.</small>'; });
     });
   }
   function saveStuff() { try { localStorage.setItem('jawBattleCoins', coins); localStorage.setItem('jawBattleGuns', JSON.stringify(owned)); localStorage.setItem('jawBattleLv', JSON.stringify(gunLv)); localStorage.setItem('jawBattleShovel', shovelLv); localStorage.setItem('jawBattleGhost', ghostOwned ? '1' : '0'); localStorage.setItem('jawBattleOrder', JSON.stringify(gunOrder)); localStorage.setItem('jawBattleSkin', skinId); localStorage.setItem('jawBattleSkins', JSON.stringify(skinsOwned)); } catch (e) {} }
@@ -833,13 +852,13 @@
     else if (m.t === 'start' && netRole === 'guest') guestStart(m.seed);
     else if (m.t === 's' && netRole === 'guest') applySnap(m);
     else if (m.t === 'over' && netRole === 'guest') {
-      state = 'over'; bump(m.hw ? 'onlineLosses' : 'onlineWins'); sfx[m.hw ? 'lose' : 'win']();
+      state = 'over'; bump(m.hw ? 'onlineLosses' : 'onlineWins'); awardPoints(m.hw ? 20 : 200); sfx[m.hw ? 'lose' : 'win']();
       showOverlay(true, m.hw ? '💥 Your friend wins!' : '🎉 You win!', 'Score: You <b>' + m.s2 + '</b> – <b>' + m.s1 + '</b> Friend<br>Waiting for the host to start the next round...', 'Leave', () => leaveMatch(true), false);
     }
   }
   function hostNext() { startRound(); netSend({ t: 'start', seed: mapSeed }); }
   function hostOver(won) {
-    won ? score1++ : score2++; bump(won ? 'onlineWins' : 'onlineLosses'); mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
+    won ? score1++ : score2++; bump(won ? 'onlineWins' : 'onlineLosses'); awardPoints(won ? 200 : 20); mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
     showOverlay(true, won ? '🎉 You win!' : '💥 Your friend wins!', 'Score: You <b>' + score1 + '</b> – <b>' + score2 + '</b> Friend', 'Next round', hostNext, false, p => {
       const b = document.createElement('button'); b.textContent = '🚪 Stop playing'; b.onclick = () => leaveMatch(true); p.appendChild(b);
     });
@@ -943,8 +962,9 @@
   }
   ovBtn.addEventListener('click', () => ovAction());
   function showMenu(note) {
+    if (!note && rankNote) { note = rankNote; rankNote = ''; }
     showOverlay(true, '🦷 JAW BATTLE ❄️',
-      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '👤 <b>' + nick + '</b> &nbsp; 🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
+      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '👤 <b>' + nick + '</b> &nbsp; ' + tierLabel() + ' ' + totalPts() + ' pts &nbsp; 🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
     claimGifts();
     setMenuFlag(true);
   }
@@ -1036,7 +1056,7 @@
     return { x: flags.p.x, y: flags.p.y };
   }
   function endCTF(won) {
-    state = 'over'; mapSeed = randMap(); bump(won ? 'ctfWins' : 'ctfLosses');
+    state = 'over'; mapSeed = randMap(); bump(won ? 'ctfWins' : 'ctfLosses'); awardPoints(won ? 150 * pointMult() : 10);
     const gain = Math.round((won ? 15 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] : 3) * goldMul());
     coins += gain; saveStuff();
     showOverlay(true, won ? '🏆 You win the flag battle!' : '💥 The bot captured 3 flags!',
@@ -2043,15 +2063,15 @@
       return;
     }
     if (won) {
-      bump('wins');
+      bump('wins'); const pts = awardPoints(100 * pointMult() * (mode === 'team' ? 1 + 0.25 * (teamSize - 1) : 1));
       const gain = Math.round((10 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] + (mode === 'team' ? 5 * (teamSize - 1) : 0)) * goldMul()); const refund = roundSpent; roundSpent = 0; coins += gain + refund; saveStuff();
       wins++; round++; layoutIdx++; mapSeed = randMap();
       if (wins > best) { best = wins; try { localStorage.setItem('jawBattleBest_' + diffName, best); } catch (e) {} }
       sfx.win();
-      showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), 'Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
+      showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), '⭐ +' + pts + ' points &nbsp; Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
     } else {
-      bump('losses'); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
-      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, loseBtns);
+      bump('losses'); awardPoints(10); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
+      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, mainMenuBtn);
     }
   }
 
