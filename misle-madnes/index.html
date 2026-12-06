@@ -78,13 +78,10 @@
   <button id="roll">🎲 Roll (Space)</button>
   <button id="skip">⏭ Skip turn</button>
   <button id="fleetbtn">🚢 Move fleet</button>
-  <button id="krbtn">🗡️ Kill Run</button>
-  <button id="destroybtn">💥 Destroy in front</button>
   <button id="giftbtn">🎁 Gift</button>
-  <button id="botbtn">🤖 Bot: ON</button>
+  
 </div>
 <div id="fleetpanel"><span id="fleettxt"></span><button id="fleetall">☑ Select all</button><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
-<div id="krpanel"><span id="krtxt"></span><button id="krundo">↩ Undo</button><button id="krgo">⚔️ Attack!</button><button id="krno">✖ Cancel</button></div>
 <div id="shop"><div id="shopbox"></div></div>
 <div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div id="qtyquick" class="row" style="display:none;flex-wrap:wrap"></div><div id="giftships"></div><div id="giftnote"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
 <div id="paused">⏸ Paused</div>
@@ -114,7 +111,7 @@ let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set
 
 function newGame() {
   ships = []; slots = [3, 3]; moveLv = [0, 0]; floats = []; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0; krMode = false; krQueue = []; krPlan = [];
-  document.getElementById('fleetpanel').style.display = 'none'; document.getElementById('krpanel').style.display = 'none';
+  document.getElementById('fleetpanel').style.display = 'none';
   TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
   turn = 0; phase = 'roll'; rolled = 0; dieShown = 1; selected = null; reach = null; attackable = []; busy = 0; t = 0; winner = null;
@@ -199,14 +196,12 @@ function updateUI() {
   const fb = document.getElementById('fleetbtn');
   fb.disabled = phase !== 'pick' || fleet || fleetPick || over || botTurn || !alive(turn).length;
   fb.textContent = '🚢 Move fleet 🪙' + fmtK(1000 * alive(turn).length);
-  document.getElementById('krbtn').disabled = phase !== 'pick' || fleetPick || krMode || over || botTurn;
-  document.getElementById('destroybtn').disabled = phase !== 'pick' || fleetPick || over || botTurn;
   document.getElementById('giftbtn').disabled = !(phase === 'roll' || phase === 'pick') || over || botTurn || fleetPick || coins[turn] < 1000 && !alive(turn).length;
   if (over) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
   else if (phase === 'rolling') say('Rolling...');
-  else if (phase === 'pick') say(krMode ? '🗡️ Kill Run! Tap the enemy ships you want to take out.' : fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + (moveMult(turn) > 1 ? ' ⚡x' + moveMult(turn).toLocaleString() : '') + '! Pick a ship, then a square.');
+  else if (phase === 'pick') say(fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + (moveMult(turn) > 1 ? ' ⚡x' + moveMult(turn).toLocaleString() : '') + '! Pick a ship, then a square.');
 }
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
@@ -516,14 +511,12 @@ function update() { // exactly 60 times per second
       if (fleet && alive(turn).some(x => !x.acted)) { phase = 'pick'; updateUI(); } else endTurn();
     }
   }
-  if (phase === 'krun') krStep();
   if (botOn && turn === 1 && winner === null) botStep();
 }
 
 function endTurn() {
   selected = null; reach = null; attackable = [];
   moveLv[turn] = 0; // ⚡ speed only lasts for the turn you buy it
-  krMode = false; krQueue = []; krPlan = []; document.getElementById('krpanel').style.display = 'none';
   fleet = false; fleetPick = false; fleetSet.clear(); fleetUI(); for (const sh of ships) sh.acted = false;
   for (const sh of ships) if (sh.docked) sh.hp = 0; // ships that reached the enemy shore are done
   if (alive(1 - turn).length === 0 && coins[1 - turn] <= 0) {
@@ -606,21 +599,6 @@ function doAttack(a, e) {
   updateUI();
 }
 
-// 💥 pay the worth of the enemy boat right in front of your picked ship and it is gone
-function destroyFront() {
-  if (phase !== 'pick' || paused || fleetPick || botOn && turn === 1) return;
-  if (!selected) { say('Pick one of your ships first, then press Destroy!'); return; }
-  const sh = selected, T = TYPES[sh.type], w = T.w || 1, h = T.h || 1, fx = sh.team === 0 ? sh.gx + w : sh.gx - 1;
-  let tgt = null;
-  for (let dy = 0; dy < h && !tgt; dy++) { const o = shipAt(fx, sh.gy + dy); if (o && o.team !== sh.team && visible(o)) tgt = o; }
-  if (!tgt) { say('There is no enemy ship right in front of it!'); return; }
-  const TT = TYPES[tgt.type], price = TT.cost * (TT.stack ? tgt.hp : 1);
-  if (coins[turn] < price) { say('You need 🪙' + fmtK(price) + ' to destroy that ' + TT.name + '!'); return; }
-  coins[turn] -= price; tgt.hp = 0; sh.acted = true; floatText(fx, sh.gy, '💥 -🪙' + fmtK(price));
-  say('💥 Paid 🪙' + fmtK(price) + ' and destroyed the ' + TT.name + '!');
-  phase = 'busy'; busy = 50; selected = null; reach = null; attackable = []; sfx(80, .5, 'sawtooth'); updateUI();
-}
-
 function buyTiny(i, n) { // tiny boats: fill the stacks at your dock first (50,000 each), then start new stacks
   const T = TYPES[i], dockC = turn === 0 ? LAND : COLS - LAND - 1;
   n = Math.floor(n); if (!(n >= 1) || coins[turn] < T.cost) return;
@@ -637,83 +615,6 @@ function buyTiny(i, n) { // tiny boats: fill the stacks at your dock first (50,0
   coins[turn] -= T.cost * bought; sfx(700, .15); say('Bought ' + bought.toLocaleString() + ' tiny boats! 🛶'); renderShop();
 }
 
-// ---------- 🗡️ KILL RUN: tap the enemies you want, spend your energy, then watch your ship take them out one by one ----------
-const fmtE = n => isFinite(n) ? Math.round(n).toLocaleString() : '∞';
-function krBuild(queue) {
-  const sh = krShip; let pc = sh.gx, pr = sh.gy, left = krBudget; const plan = [];
-  ghostDead = new Set(); // ships we will have sunk by then count as gone, so you can tap the ship BEHIND them
-  try {
-    for (const t of queue) {
-      const rc = computeReach(sh, pc, pr, left);
-      let best = null, bd = Infinity;
-      for (const k of nbrs(t)) if (rc.has(k) && rc.get(k) < bd) { bd = rc.get(k); best = k; }
-      if (!best) return { ok: false };
-      const [c, r] = best.split(',').map(Number); plan.push({ t, c, r, cost: bd }); left -= bd; pc = c; pr = r;
-      if (powerOf(sh) >= t.hp) ghostDead.add(t); // strong enough to sink it? then the way behind it opens up
-    }
-    return { ok: true, plan, left };
-  } finally { ghostDead = new Set(); }
-}
-function krUI() {
-  document.getElementById('krpanel').style.display = krMode ? 'flex' : 'none';
-  if (!krMode) return;
-  const res = krBuild(krQueue), n = krQueue.length;
-  document.getElementById('krtxt').textContent = '🗡️ ' + n + ' target' + (n === 1 ? '' : 's') + ' · ⚡ energy left ' + fmtE(res.ok ? res.left : 0) + ' / ' + fmtE(krBudget) + (n ? '' : ' — tap enemy ships!');
-  document.getElementById('krgo').disabled = !n;
-}
-function startKR() {
-  if (phase !== 'pick' || fleetPick || krMode || paused || botOn && turn === 1) return;
-  if (!selected) { say('Pick one of your ships first, then press Kill Run!'); return; }
-  krShip = selected; const T = TYPES[krShip.type];
-  krBudget = rolled * moveMult(turn) * (T.fly ? 2 : 1);
-  krMode = true; krQueue = []; krPlan = []; reach = null; attackable = [];
-  krUI(); updateUI();
-}
-function krTap(hit) {
-  if (!hit || hit.team === turn || !visible(hit)) { say('Tap the ENEMY ships you want to take out!'); return; }
-  const i = krQueue.indexOf(hit);
-  if (i >= 0) { // untap: anything that was only reachable through it goes too
-    krQueue.splice(i, 1); let r = krBuild(krQueue);
-    while (!r.ok && krQueue.length) { krQueue.pop(); r = krBuild(krQueue); }
-    krPlan = r.ok ? r.plan : [];
-  }
-  else {
-    const r = krBuild([...krQueue, hit]);
-    if (!r.ok) { say('Can not reach that one! Not enough energy, or a ship is in the way (tap the ship in front of it first).'); sfx(150, .15); return; }
-    krQueue.push(hit); krPlan = r.plan; sfx(600, .06);
-  }
-  krUI();
-}
-function krCancel() { krMode = false; krQueue = []; krPlan = []; krUI(); updateUI(); }
-function krGo() {
-  if (!krMode || !krQueue.length) return;
-  krMode = false; krIdx = 0; krStage = 'move'; krTimer = 15; krUI();
-  selected = null; reach = null; attackable = []; phase = 'krun'; krShip.acted = true; updateUI();
-  say('🗡️ Kill run! Go go go!');
-}
-function krStep() { // runs 60 times a second while the kill run plays
-  if (--krTimer > 0) return;
-  const st = krPlan[krIdx];
-  if (!st) { phase = 'busy'; busy = 45; return; }
-  if (krStage === 'move') {
-    if (st.t.hp > 0) {
-      const rc = computeReach(krShip, krShip.gx, krShip.gy, krBudget);
-      plowPath(krShip, rc, st.c, st.r);
-      krShip.gx = st.c; krShip.gy = st.r; mergeStack(krShip); focusCam(st.c); sfx(250, .15);
-    }
-    krStage = 'hit'; krTimer = 30;
-  } else {
-    if (st.t.hp > 0) {
-      if (TYPES[krShip.type].sub) krShip.surfaced = true;
-      const sunkN = hitShip(krShip, st.t, powerOf(krShip)).sunk ? 1 : 0; // one target at a time
-      floatText(st.t.gx, st.t.gy, sunkN ? '💥 SUNK!' : '💥'); sfx(sunkN ? 70 : 120, .3, 'sawtooth');
-      say('🗡️ Kill run ' + (krIdx + 1) + '/' + krPlan.length + ': ' + (sunkN ? 'sunk the ' : 'hit the ') + TYPES[st.t.type].name + '!');
-    }
-    krIdx++; krStage = 'move'; krTimer = 25;
-    if (krIdx >= krPlan.length) { krTimer = 20; }
-  }
-}
-
 function click(e) {
   if (paused || phase !== 'pick' || botOn && turn === 1) return;
   const r = cv.getBoundingClientRect();
@@ -721,7 +622,6 @@ function click(e) {
   if (c < 0 || row < 0 || c >= COLS || row >= ROWS) return;
   let hit = shipAt(c, row);
   if (hit && !visible(hit)) hit = null; // can't click a hidden sub
-  if (krMode) { krTap(hit); return; }
   if (fleetPick) { if (hit && hit.team === turn) fleetSel(hit); return; }
   const big = selected && hit === selected && ((TYPES[selected.type].w || 1) > 1 || (TYPES[selected.type].h || 1) > 1); // clicking your own big ship = pick a new spot for it
   if (hit && hit.team === turn && !big) { if (hit.acted) { say('That ship is done for this turn!'); return; } selectShip(hit); return; }
@@ -865,19 +765,6 @@ function draw() {
     }
   }
   for (const s of ships) if (visible(s)) drawShip(s);
-  if (krMode && krShip) { // the planned kill run: dotted path + numbered targets
-    const mid = (x, y, T) => [ox + (x + (T.w || 1) / 2) * cell, oy + (y + (T.h || 1) / 2) * cell], ST = TYPES[krShip.type];
-    let [lx, ly] = mid(krShip.gx, krShip.gy, ST);
-    ctx.setLineDash([8, 6]); ctx.strokeStyle = '#ff5d5d'; ctx.lineWidth = 3;
-    for (const stp of krPlan) { const [x1, y1] = mid(stp.c, stp.r, ST); ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(x1, y1); ctx.stroke(); lx = x1; ly = y1; }
-    ctx.setLineDash([]);
-    krPlan.forEach((stp, i) => {
-      const TT = TYPES[stp.t.type], [x, y] = mid(stp.t.gx, stp.t.gy, TT);
-      ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 4; ctx.strokeRect(ox + stp.t.gx * cell + 2, oy + stp.t.gy * cell + 2, cell * (TT.w || 1) - 4, cell * (TT.h || 1) - 4);
-      ctx.fillStyle = '#ff2d2d'; ctx.beginPath(); ctx.arc(x, y, Math.max(9, cell * 0.3), 0, 7); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.font = '800 ' + Math.max(11, cell * 0.34) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(i + 1, x, y);
-    });
-  }
   if (fleetPick) for (const s of ships) { // show which ships you can pick, and which are picked
     if (s.hp <= 0 || s.team !== turn) continue;
     const on = fleetSet.has(s);
@@ -921,18 +808,9 @@ document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = () => roll();
 document.getElementById('fleetbtn').onclick = startFleet;
 document.getElementById('giftbtn').onclick = openGift;
-document.getElementById('destroybtn').onclick = destroyFront;
-document.getElementById('krbtn').onclick = startKR;
-document.getElementById('krgo').onclick = krGo;
-document.getElementById('krno').onclick = krCancel;
-document.getElementById('krundo').onclick = () => { krQueue.pop(); const r = krBuild(krQueue); krPlan = r.ok ? r.plan : []; sfx(400, .05); krUI(); };
 document.getElementById('fleetgo').onclick = fleetCash;
 document.getElementById('fleetall').onclick = fleetAll;
 document.getElementById('fleetno').onclick = fleetCancel;
-document.getElementById('botbtn').onclick = () => {
-  botOn = !botOn; botT = 0; TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
-  document.getElementById('botbtn').textContent = '🤖 Bot: ' + (botOn ? 'ON' : 'OFF'); updateUI();
-};
 document.getElementById('camL').onclick = () => camT -= 5;
 document.getElementById('camR').onclick = () => camT += 5;
 addEventListener('wheel', e => { camT += Math.sign(e.deltaY || e.deltaX) * 2; });
