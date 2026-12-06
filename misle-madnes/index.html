@@ -543,12 +543,14 @@ function click(e) {
   let hit = shipAt(c, row);
   if (hit && !visible(hit)) hit = null; // can't click a hidden sub
   if (fleetPick) { if (hit && hit.team === turn) fleetSel(hit); return; }
-  if (hit && hit.team === turn) { if (hit.acted) { say('That ship is done for this turn!'); return; } selectShip(hit); return; }
+  const big = selected && hit === selected && ((TYPES[selected.type].w || 1) > 1 || (TYPES[selected.type].h || 1) > 1); // clicking your own big ship = pick a new spot for it
+  if (hit && hit.team === turn && !big) { if (hit.acted) { say('That ship is done for this turn!'); return; } selectShip(hit); return; }
   if (!selected) { say('Pick one of your ships first!'); return; }
   if (hit && attackable.includes(hit)) { doAttack(selected, hit); return; }
-  if (hit) { say('Too far to hit! Roll was ' + rolled + '.'); return; }
-  if (shipAt(c, row)) { say('Something is blocking that square!'); return; }
-  if (reach.has(c + ',' + row) && !(c === selected.gx && row === selected.gy)) doMove(selected, c, row);
+  if (hit && hit !== selected) { say('Too far to hit! Roll was ' + rolled + '.'); return; }
+  // big ships move by their MIDDLE square: the square you click is where the middle goes
+  const ST = TYPES[selected.type], ax = c - Math.floor((ST.w || 1) / 2), ay = row - Math.floor((ST.h || 1) / 2);
+  if (reach.has(ax + ',' + ay) && !(ax === selected.gx && ay === selected.gy)) doMove(selected, ax, ay);
   else say('Can\'t go there. Pick a glowing square!');
 }
 cv.addEventListener('pointerdown', click);
@@ -713,9 +715,10 @@ function draw() {
   // glowing squares you can reach
   if (reach) {
     const pulse = 0.25 + 0.15 * Math.sin(t / 8);
+    const GT = selected ? TYPES[selected.type] : {}, fx = Math.floor((GT.w || 1) / 2), fy = Math.floor((GT.h || 1) / 2); // glow marks the ship's middle square
     for (const [k] of reach) {
       const [c, r] = k.split(',').map(Number);
-      ctx.fillStyle = 'rgba(255,255,255,' + pulse + ')'; ctx.fillRect(ox + c * cell + 1, oy + r * cell + 1, cell - 2, cell - 2);
+      ctx.fillStyle = 'rgba(255,255,255,' + pulse + ')'; ctx.fillRect(ox + (c + fx) * cell + 1, oy + (r + fy) * cell + 1, cell - 2, cell - 2);
     }
   }
   for (const s of ships) if (visible(s)) drawShip(s);
