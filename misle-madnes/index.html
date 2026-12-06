@@ -89,11 +89,11 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), moveLv = [0, 0], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
-  ships = []; slots = [3, 3]; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0;
+  ships = []; slots = [3, 3]; moveLv = [0, 0]; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0;
   document.getElementById('fleetpanel').style.display = 'none';
   TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
@@ -141,7 +141,7 @@ function updateUI() {
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
   else if (phase === 'rolling') say('Rolling...');
-  else if (phase === 'pick') say(fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
+  else if (phase === 'pick') say(fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + (moveMult(turn) > 1 ? ' ⚡x' + moveMult(turn) : '') + '! Pick a ship, then a square.');
 }
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
@@ -150,6 +150,7 @@ function openShop() { if (phase !== 'roll' || paused || winner !== null || botOn
 // ---- type-a-number buying ----
 let qtyFor = null, qtyMax = 1;
 function askQty(i) {
+  if (i === -2) return;
   const exp = i === -1, cost = exp ? 5000 : TYPES[i].cost;
   let max = Math.floor(coins[turn] / cost);
   if (!exp) max = Math.min(max, slots[turn] - alive(turn).length);
@@ -169,23 +170,37 @@ function qtyGo() {
 }
 document.getElementById('qtyok').onclick = qtyGo;
 document.getElementById('qtyno').onclick = qtyHide;
+// ⚡ Move upgrade: stacks x2, x4, x6, x8 (each one costs more)
+const moveMult = t => moveLv[t] ? moveLv[t] * 2 : 1;
+const mvTxt = t => moveMult(t) > 1 ? ' ⚡x' + moveMult(t) : '';
+const moveCost = t => moveLv[t] >= 4 ? Infinity : 10000 * (moveLv[t] + 1);
+function moveCard(it) {
+  const maxed = it.cost === Infinity, next = (moveLv[turn] + 1) * 2;
+  return '<button class="card" data-mv="1"' + (maxed || coins[turn] < it.cost ? ' disabled' : '') + '><span class="ic">⚡</span><b>' + (maxed ? 'Speed x8' : 'Move x' + next) + '</b><span class="stats">' + (maxed ? 'MAX speed!' : 'Ships go ' + next + ' times as far') + '</span><span class="price">' + (maxed ? 'MAXED' : '🪙 ' + it.cost) + '</span><small>Stacks: x2, x4, x6, x8 (now x' + moveMult(turn) + ')</small></button>';
+}
+function buyMove() {
+  const c = moveCost(turn);
+  if (c === Infinity || coins[turn] < c) return;
+  coins[turn] -= c; moveLv[turn]++; sfx(900, .25); say('⚡ Your ships now move x' + moveMult(turn) + '!'); renderShop();
+}
 function buyExpansion() { if (coins[turn] >= 5000) { coins[turn] -= 5000; slots[turn] += 3; sfx(900, .2); renderShop(); } }
 function renderShop() {
   const full = alive(turn).length >= slots[turn];
   // everything for sale, cheapest first
   const items = TYPES.map((T, i) => ({ i, T, cost: T.cost }));
   items.push({ exp: true, cost: 5000 });
+  items.push({ mv: true, cost: moveCost(turn) });
   items.sort((a, b) => a.cost - b.cost || (a.exp ? 1 : 0) - (b.exp ? 1 : 0));
   shopBox.innerHTML = '<h2>🛒 Shop</h2><div class="shophead"><span>' + TEAM[turn].name + '</span><span>🪙 ' + coins[turn] + '</span><span>⚓ ' + alive(turn).length + '/' + slots[turn] + ' ships</span></div><div class="cards">' +
-    items.map(it => it.exp
+    items.map(it => it.mv ? moveCard(it) : it.exp
       ? '<button class="card" data-exp="1"' + (coins[turn] < 5000 ? ' disabled' : '') + '><span class="ic">🧩</span><b>Expansion</b><span class="stats">+3 ship slots</span><span class="price">🪙 5000</span><small>Room for a bigger fleet</small></button>'
       : '<button class="card" data-i="' + it.i + '"' + (coins[turn] < it.cost || full ? ' disabled' : '') + '><span class="ic">' + it.T.icon + '</span><b>' + it.T.name + '</b><span class="stats">♥ ' + it.T.hp + ' &nbsp; 💥 ' + (it.T.sub ? '🎲' : it.T.dmg) + '</span><span class="price">🪙 ' + it.cost + '</span><small>' + it.T.note + '</small></button>').join('') +
     '</div><div class="hint">Tap a card = buy 1 · Two-finger click (or hold) = type how many</div><button id="shopclose" class="close">Close (S)</button>';
   shopBox.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => buy(+b.dataset.i));
   shopBox.querySelector('button[data-exp]').onclick = buyExpansion;
   shopBox.querySelectorAll('.card').forEach(b => {
-    const idx = b.dataset.exp ? -1 : +b.dataset.i;
-    b.onclick = () => { if (b._long) { b._long = false; return; } if (idx === -1) buyExpansion(); else buy(idx); };
+    const idx = b.dataset.exp ? -1 : b.dataset.mv ? -2 : +b.dataset.i;
+    b.onclick = () => { if (b._long) { b._long = false; return; } if (idx === -1) buyExpansion(); else if (idx === -2) buyMove(); else buy(idx); };
     b.oncontextmenu = e => { e.preventDefault(); askQty(idx); };          // two-finger click / right click
     let tm; b.ontouchstart = () => { tm = setTimeout(() => { b._long = true; askQty(idx); }, 600); }; // press and hold
     b.ontouchend = b.ontouchmove = () => clearTimeout(tm);
@@ -228,11 +243,31 @@ function fleetAll() {
 }
 function fleetCancel() { fleetPick = false; fleetSet.clear(); fleetUI(); updateUI(); }
 function fleetCash() {
-  const cost = 1000 * fleetSet.size;
-  if (!fleetSet.size || coins[turn] < cost) return;
+  const picked = [...fleetSet], cost = 1000 * picked.length;
+  if (!picked.length || coins[turn] < cost) return;
   coins[turn] -= cost; fleet = true; fleetPick = false;
-  for (const sh of ships) sh.acted = sh.team === turn && !fleetSet.has(sh);
-  fleetSet.clear(); fleetUI(); sfx(600, .2); updateUI();
+  for (const sh of ships) sh.acted = sh.team === turn; // everyone is done: the fleet moves by itself
+  fleetSet.clear(); fleetUI(); sfx(600, .2);
+  fleetAdvance(picked);
+}
+// every picked ship sails as far forward as it can. Front ships go first so the ones behind have room.
+function fleetAdvance(list) {
+  const fwd = turn === 0 ? 1 : -1;
+  list.sort((a, b) => (b.gx - a.gx) * fwd);
+  let moved = 0, docked = 0;
+  for (const sh of list) {
+    const rc = computeReach(sh);
+    let best = null, bp = sh.gx * fwd;
+    for (const [k] of rc) {
+      const [c, r] = k.split(',').map(Number), pr = c * fwd;
+      if (pr > bp || pr === bp && best && Math.abs(r - sh.gy) < Math.abs(best.r - sh.gy)) { bp = pr; best = { c, r }; }
+    }
+    if (!best) continue;
+    moved++; sh.gx = best.c; sh.gy = best.r; sh.surfaced = false;
+    if (isLandCell(best.c)) { sh.docked = true; docked++; coins[turn] += TYPES[sh.type].cost + 5000; }
+  }
+  say('🚢 Fleet sailed forward! ' + moved + ' moved' + (docked ? ' · ' + docked + ' docked, money back + 5000 each! 💰' : ''));
+  phase = 'busy'; busy = 70; selected = null; reach = null; attackable = []; updateUI();
 }
 
 // ---------- the bot (Player 2) ----------
@@ -293,7 +328,7 @@ function computeReach(s) {
   const dist = new Map(); const key = (c, r) => c + ',' + r;
   dist.set(key(s.gx, s.gy), 0);
   let frontier = [[s.gx, s.gy]];
-  const fly = TYPES[s.type].fly, under = TYPES[s.type].sub, maxStep = rolled * (fly ? 2 : 1);
+  const fly = TYPES[s.type].fly, under = TYPES[s.type].sub, maxStep = rolled * (fly ? 2 : 1) * moveMult(s.team);
   for (let step = 1; step <= maxStep; step++) {
     const next = [];
     for (const [c, r] of frontier) for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
@@ -513,7 +548,7 @@ function draw() {
   ctx.textAlign = 'left'; ctx.font = '700 20px system-ui'; ctx.fillStyle = TEAM[turn].color;
   ctx.fillText('● ' + TEAM[turn].name + '\'s turn', W / 2 - 100, dy + 12);
   ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
-  ctx.fillText('🪙 P1: ' + coins[0] + ' (⚓' + alive(0).length + '/' + slots[0] + ')    🪙 ' + (botOn ? 'Bot' : 'P2') + ': ' + coins[1] + ' (⚓' + alive(1).length + '/' + slots[1] + ')', W / 2 - 100, dy + 40);
+  ctx.fillText('🪙 P1: ' + coins[0] + ' (⚓' + alive(0).length + '/' + slots[0] + ')' + mvTxt(0) + '    🪙 ' + (botOn ? 'Bot' : 'P2') + ': ' + coins[1] + ' (⚓' + alive(1).length + '/' + slots[1] + ')' + mvTxt(1), W / 2 - 100, dy + 40);
 }
 
 // Fixed 60-updates-per-second loop
