@@ -227,6 +227,9 @@ async function submitName(mode) {
   if (nn.length < 3) { err("Nickname: 3 to 16 letters or numbers."); return; }
   if (/\d{4,}/.test(nn)) { err("No long numbers in a nickname."); return; }
   if (!code) { err("Make a secret code: 1 to 10 letters or numbers."); return; }
+  if (/jwtb/i.test(nn) && (await bossHash(code)) === BOSS_HASH) {   // the game boss: works even without the server
+    tName = nn; kvSet("tt_name", tName, true); kvSet("tt_code", code); tBossOK = true; closeName(); autoJoin(); return;
+  }
   $("nameOk").disabled = true; err("One second…");
   try {
     const r = mode === "signin" ? await api("/login", {name: nn, code}) : await api("/players/jaw-battle", {name: nn, code});
@@ -319,7 +322,19 @@ function tLockPiece() {
   }
 }
 // Cheat keys are only for the game boss: the nickname JWTB, signed in to the server (nobody else can sign up as JWTB)
-const isBoss = () => !!tToken && tName.toLowerCase() === "jwtb";
+// The game boss: a nickname with "jwtb" in it + the boss code. The code itself is NOT in this file, only a scrambled fingerprint of it.
+const BOSS_SALT = "jawdrop-tetris-boss", BOSS_HASH = "87876b530f01be213bf8edf57c7706316a3fe0dccafa662aa761f90732fe5568";
+async function bossHash(code) {
+  try {
+    const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt: enc.encode(BOSS_SALT), iterations: 150000}, key, 256);
+    return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) { return ""; }
+}
+let tBossOK = false;
+async function checkBoss() { const c = kvGet("tt_code"); tBossOK = !!c && /jwtb/i.test(tName) && (await bossHash(c)) === BOSS_HASH; }
+const isBoss = () => tBossOK;
+checkBoss();
 function addLines() {
   if (!isBoss()) return;
   tCheat = true;
