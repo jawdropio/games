@@ -306,6 +306,64 @@
     [660, 880, 1100].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'square', 0.07), i * 90));
     showMenu('🎁 You got ' + gain + ' coins! Day ' + streak + ' in a row.');
   }
+  // ---------- nickname + gifts from the game boss ----------
+  // PLAYER_API = the address of the players server (see the server folder). Empty = nicknames stay in this browser only.
+  const PLAYER_API = '';
+  let nick = '', ptoken = '', lastClaim = 0;
+  try { nick = localStorage.getItem('jawBattleName') || ''; ptoken = localStorage.getItem('jawBattleToken') || ''; } catch (e) {}
+  const papi = () => { let u = ''; try { u = localStorage.getItem('jawBattlePlayerApi') || ''; } catch (e) {} return (u || PLAYER_API).replace(/\/+$/, ''); };
+  async function papiCall(path, body) {
+    if (!papi()) { const e = new Error('no server'); e.status = 0; throw e; }
+    const r = await fetch(papi() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const e = new Error(j.error || ('Error ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  function badNick(n) {
+    if (n.length < 3 || n.length > 16) return 'Use 3 to 16 letters or numbers.';
+    if (!/^[A-Za-z0-9 ]+$/.test(n)) return 'Only letters, numbers and spaces, please.';
+    if (/\d{4,}/.test(n)) return 'No long numbers (they could look like a phone number).';
+    return '';
+  }
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const randNick = () => pick(['Frosty', 'Zippy', 'Sneaky', 'Mighty', 'Cosmic', 'Turbo', 'Fuzzy', 'Sparky', 'Jolly', 'Brave']) + pick(['Otter', 'Panda', 'Falcon', 'Walrus', 'Yeti', 'Fox', 'Penguin', 'Moose', 'Wolf', 'Lynx']) + (10 + Math.floor(Math.random() * 90));
+  function saveNick() { try { localStorage.setItem('jawBattleName', nick); localStorage.setItem('jawBattleToken', ptoken); } catch (e) {} }
+  async function registerNick(n) { // tell the server about this nickname (if there is a server)
+    const j = await papiCall('/players/jaw-battle', { name: n }); nick = j.name || n; ptoken = j.token || ''; saveNick();
+  }
+  function showNickScreen(first) {
+    let inp = null, msg = null;
+    const submit = async () => {
+      const n = inp.value.trim().replace(/\s+/g, ' '), bad = badNick(n); if (bad) { msg.textContent = bad; return; }
+      msg.textContent = 'Saving...';
+      try { await registerNick(n); }
+      catch (e) {
+        if (e.status === 409) { msg.textContent = 'That nickname is taken. Pick another!'; return; }
+        if (e.status === 400) { msg.textContent = e.message; return; }
+        nick = n; ptoken = ''; saveNick(); // no server right now: keep it in this browser, try the server again next time
+      }
+      showMenu('👋 Welcome, ' + nick + '!'); claimGifts();
+    };
+    showOverlay(true, '🙋 Pick a nickname', '<small>Make one up! <b>Do NOT use your real name</b>, your school, or where you live.</small>', "Let's go!", submit, false, p => {
+      inp = document.createElement('input'); inp.maxLength = 16; inp.placeholder = 'Your nickname'; inp.value = first ? '' : nick; inp.style.cssText = 'font-size:24px;text-align:center;width:260px';
+      msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
+      const dice = document.createElement('button'); dice.textContent = '🎲 Surprise me'; dice.onclick = () => { inp.value = randNick(); };
+      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+      p.append(inp, dice, msg); setTimeout(() => inp.focus(), 50);
+    });
+  }
+  async function claimGifts() { // pick up anything the game boss sent you
+    if (!nick || !ptoken || Date.now() - lastClaim < 20000) return; lastClaim = Date.now();
+    try {
+      const j = await papiCall('/claim', { name: nick, token: ptoken }), got = [];
+      for (const g of (j.gifts || [])) {
+        if (+g.coins > 0) { const c = Math.min(100000, Math.floor(+g.coins)); coins += c; got.push('🪙 ' + c + ' coins'); }
+        if (typeof g.skin === 'string' && SKINS.some(k => k.id === g.skin) && !skinsOwned.includes(g.skin)) { skinsOwned.push(g.skin); got.push('🎨 the ' + skinById(g.skin).name + ' skin'); }
+        if (Number.isInteger(g.gun) && g.gun >= 0 && g.gun < GUNS.length && !owned[g.gun]) { owned[g.gun] = true; got.push('🔫 the ' + GUNS[g.gun].name); }
+      }
+      if (got.length) { saveStuff(); sfx.win(); if (state === 'menu') showMenu('🎁 The game boss sent you: ' + got.join(', ') + '!'); else toast = { text: '🎁 Gift from the game boss: ' + got.join(', '), t: 200 }; }
+    } catch (e) { if (e.status === 403) { ptoken = ''; saveNick(); } } // server forgot us: register again next time
+  }
   // ---------- your records (a leaderboard for this computer) ----------
   let stats = { wins: 0, losses: 0, kos: 0, ctfWins: 0, ctfLosses: 0, onlineWins: 0, onlineLosses: 0 };
   try { const o = JSON.parse(localStorage.getItem('jawBattleStats') || 'null'); if (o && typeof o === 'object') for (const k in stats) stats[k] = +o[k] || 0; } catch (e) {}
@@ -886,7 +944,8 @@
   ovBtn.addEventListener('click', () => ovAction());
   function showMenu(note) {
     showOverlay(true, '🦷 JAW BATTLE ❄️',
-      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
+      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '👤 <b>' + nick + '</b> &nbsp; 🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
+    claimGifts();
     setMenuFlag(true);
   }
   const streakScore = () => wins * ({ easy: 1, medium: 2, hard: 3, insane: 5, godlike: 8 }[diffName] || 1);
@@ -1040,7 +1099,7 @@
     dr.appendChild(db); p.appendChild(dr);
     const row = document.createElement('div'); row.className = 'row';
     const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
-    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🌐 Play with a friend', () => showOnline()), mk('🕹️ Arcade', goArcade));
+    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('✏️ Nickname', () => showNickScreen(false)), mk('🌐 Play with a friend', () => showOnline()), mk('🕹️ Arcade', goArcade));
     p.appendChild(row);
   }
 
@@ -2436,7 +2495,7 @@
     while (acc >= STEP) { if (state === 'play') { if (netRole === 'guest') guestTick(); else update(); } else if (netRole === 'guest' && netConnected && (guestN++ % 6) === 0) netSend({ t: 'i', mx: 0, my: 0, fire: 0, gun: player ? player.gun : 0 }); acc -= STEP; }
     draw(t); syncTouchUI(); syncPracticeUI();
   }
-  showMenu();
+  if (nick) { showMenu(); if (!ptoken) registerNick(nick).catch(() => {}); } else showNickScreen(true);
   requestAnimationFrame(frame);
 })();
 </script>
