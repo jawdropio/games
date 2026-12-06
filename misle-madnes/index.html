@@ -14,11 +14,16 @@
   #bar button { font-size:18px; font-weight:700; padding:10px 16px; border-radius:10px; border:2px solid #fff8; background:#0a2a5cdd; color:#fff; cursor:pointer; }
   #bar button:hover { background:#1553b0; }
   #bar button:disabled { opacity:.4; cursor:default; }
+  .cam { position:fixed; top:45%; font-size:26px; padding:12px 10px; border-radius:12px; border:0; background:#000a; color:#fff; cursor:pointer; z-index:5; }
   #shop { position:fixed; inset:0; display:none; place-items:center; background:#000b; }
-  #shopbox { background:#1a1450; border:3px solid #ffd23f; border-radius:16px; padding:16px 20px; display:grid; gap:8px; min-width:340px; }
+  #shopbox { background:#1a1450; border:3px solid #ffd23f; border-radius:16px; padding:16px 20px; display:grid; gap:8px; min-width:440px; max-height:92vh; overflow:auto; }
   #shopbox h2 { margin:0 0 6px; text-align:center; }
   #shopbox button { font-size:17px; font-weight:700; padding:8px 12px; border-radius:10px; border:0; background:#ffd23f; cursor:pointer; text-align:left; }
   #shopbox button:disabled { opacity:.35; cursor:default; }
+  .cards { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+  .cards button { text-align:center !important; }
+  .cards .ic { font-size:30px; display:block; }
+  .cards small { display:block; font-weight:500; font-size:12px; margin-top:2px; }
   #paused, #over { position:fixed; inset:0; display:none; place-items:center; background:#000b; font-size:44px; font-weight:800; text-align:center; }
   #over button { font-size:22px; font-weight:700; padding:10px 20px; border-radius:10px; border:0; background:#ffd23f; cursor:pointer; margin-top:16px; }
 </style>
@@ -28,6 +33,8 @@
 <a id="back" href="../">← Arcade</a>
 <button id="pause">⏸ Pause</button>
 <div id="msg"></div>
+<button id="camL" class="cam" style="left:6px">◀</button>
+<button id="camR" class="cam" style="right:6px">▶</button>
 <div id="bar">
   <button id="shopbtn">🛒 Shop (S)</button>
   <button id="roll">🎲 Roll (Space)</button>
@@ -39,17 +46,16 @@
 <script>
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 const LAND = 2, WATER = 30, COLS = LAND + WATER + LAND, ROWS = 12;   // 30 water squares between the lands
-let W = 0, H = 0, cell = 30, ox = 0, oy = 0;
+let W = 0, H = 0, cell = 30, ox = 0, oy = 0, camC = 0, camT = 0; // camera in squares
 
-const TYPES = [
-  { name: 'Speedboat',  hp: 2,  dmg: 1, size: 0.55, cost: 300 },
-  { name: 'Destroyer',  hp: 4,  dmg: 2, size: 0.75, cost: 600 },
-  { name: 'Battleship', hp: 6,  dmg: 3, size: 0.95, cost: 1500 },
-  { name: 'Submarine',  hp: 6,  dmg: 2, size: 0.6,  cost: 20000, sub: true, range: 2 }, // hidden until it attacks; roll = damage
-  { name: 'Carrier',    hp: 20, dmg: 1, size: 1.05, cost: 25000, range: 4 },   // planes hit enemies up to 4 squares away
-  { name: 'Cruiser',    hp: 10, dmg: 2, size: 0.85, cost: 15000 },
-  { name: 'Bomber',     hp: 3,  dmg: 4, size: 0.7,  cost: 5000,  fly: true },   // flies over ships and land, moves double
-  { name: 'Jet',        hp: 9,  dmg: 2, size: 0.8,  cost: 10000, fly: true },   // tough flyer
+const TYPES = [   // in order from cheapest to priciest
+  { id: 'bomber',     name: 'Bomber',     icon: '💣', hp: 3,  dmg: 4, size: 0.7,  cost: 5000,  fly: true, note: 'Flies over everything, moves double' },
+  { id: 'destroyer',  name: 'Destroyer',  icon: '🚤', hp: 4,  dmg: 2, size: 0.75, cost: 6000,  note: 'Cheap and handy' },
+  { id: 'battleship', name: 'Battleship', icon: '⚓', hp: 6,  dmg: 3, size: 0.95, cost: 8000,  note: 'Big guns' },
+  { id: 'jet',        name: 'Jet',        icon: '✈️', hp: 9,  dmg: 2, size: 0.8,  cost: 10000, fly: true, note: 'A tough flyer' },
+  { id: 'cruiser',    name: 'Cruiser',    icon: '🚢', hp: 10, dmg: 2, size: 0.85, cost: 15000, note: 'Soaks up hits' },
+  { id: 'sub',        name: 'Submarine',  icon: '🤿', hp: 6,  dmg: 2, size: 0.6,  cost: 20000, sub: true, range: 2, note: 'Hidden till it attacks. Dice = damage, range 2' },
+  { id: 'carrier',    name: 'Carrier',    icon: '🛳️', hp: 20, dmg: 1, size: 1.05, cost: 25000, range: 4, note: 'Planes hit 4 squares away' },
 ];
 const MINCOST = Math.min(...TYPES.map(t => t.cost));
 const TEAM = [
@@ -62,7 +68,7 @@ let slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attacka
 
 function newGame() {
   ships = []; slots = [3, 3];
-  coins = [15000, 15000]; closeShop();
+  coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
   turn = 0; phase = 'roll'; rolled = 0; dieShown = 1; selected = null; reach = null; attackable = []; busy = 0; t = 0; winner = null;
   document.getElementById('over').style.display = 'none';
   updateUI();
@@ -73,10 +79,17 @@ function resize() {
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  cell = Math.floor(Math.min(W / COLS, (H - 190) / ROWS));
-  ox = Math.floor((W - cell * COLS) / 2);
+  cell = Math.max(34, Math.min(72, Math.floor((H - 230) / ROWS)));
+  layoutCam();
   oy = 70;
 }
+function layoutCam() {
+  const maxC = Math.max(0, COLS - W / cell);
+  camT = Math.max(0, Math.min(maxC, camT)); camC = Math.max(0, Math.min(maxC, camC));
+  ox = maxC === 0 ? Math.floor((W - cell * COLS) / 2) : Math.round(-camC * cell);
+  document.getElementById('camL').style.display = document.getElementById('camR').style.display = maxC > 0 ? 'block' : 'none';
+}
+function focusCam(gx, force) { const vis = W / cell; if (force || gx < camT + 1 || gx > camT + vis - 2) camT = gx + 0.5 - vis / 2; }
 addEventListener('resize', resize); resize();
 
 const isLandCell = c => c < LAND || c >= COLS - LAND;
@@ -105,7 +118,7 @@ function openShop() { if (phase !== 'roll' || paused || winner !== null) return;
 function renderShop() {
   const full = alive(turn).length >= slots[turn];
   shopBox.innerHTML = '<h2>🛒 Shop · ' + TEAM[turn].name + ' · 🪙 ' + coins[turn] + ' · ⚓' + alive(turn).length + '/' + slots[turn] + '</h2>' +
-    TYPES.map((T, i) => '<button data-i="' + i + '"' + (coins[turn] < T.cost || full ? ' disabled' : '') + '>' + T.name + ' · ♥' + T.hp + ' · 💥' + T.dmg + ' · 🪙' + T.cost + '</button>').join('') +
+    '<div class="cards">' + TYPES.map((T, i) => '<button data-i="' + i + '"' + (coins[turn] < T.cost || full ? ' disabled' : '') + '><span class="ic">' + T.icon + '</span><b>' + T.name + '</b><br>♥' + T.hp + ' · 💥' + (T.sub ? '🎲' : T.dmg) + ' · 🪙' + T.cost + '<small>' + T.note + '</small></button>').join('') + '</div>' +
     '<button id="shopexp"' + (coins[turn] < 5000 ? ' disabled' : '') + '>🧩 Expansion: +3 ship slots · 🪙5000</button>' +
     '<button id="shopclose" style="background:#fff">Close</button>';
   shopBox.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => buy(+b.dataset.i));
@@ -153,7 +166,7 @@ function computeReach(s) {
   return dist;
 }
 function selectShip(s) {
-  selected = s; reach = computeReach(s); attackable = [];
+  selected = s; focusCam(s.gx); reach = computeReach(s); attackable = [];
   for (const e of ships) {
     if (!visible(e) || e.team === s.team) continue;
     if (TYPES[s.type].range && dist(s, e) <= TYPES[s.type].range) { attackable.push(e); continue; }
@@ -166,7 +179,7 @@ function selectShip(s) {
 }
 
 function update() { // exactly 60 times per second
-  t++;
+  t++; camC += (camT - camC) * 0.12;
   for (const s of ships) { s.x += (s.gx - s.x) * 0.15; s.y += (s.gy - s.y) * 0.15; }
   if (phase === 'rolling') {
     if (t % 4 === 0) { dieShown = 1 + Math.floor(Math.random() * 6); sfx(300 + dieShown * 40, .04); }
@@ -185,12 +198,12 @@ function endTurn() {
     document.getElementById('over').style.display = 'grid';
     say(''); return;
   }
-  turn = 1 - turn; phase = 'roll'; rolled = 0; updateUI();
+  turn = 1 - turn; focusCam(turn === 0 ? 0 : COLS, true); phase = 'roll'; rolled = 0; updateUI();
 }
 
 function doMove(s, c, r) { s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
   if (s.surfaced) s.surfaced = false; // sub dives again when it moves
-  if (isLandCell(c)) { s.docked = true; coins[turn] += 5000; say('🏝️ Docked at the enemy island! +5000 coins! 💰'); sfx(900, .5); } updateUI(); }
+  if (isLandCell(c)) { s.docked = true; coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5000: +' + (TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
 
 function doAttack(a, e) {
   const planes = TYPES[a.type].range && dist(a, e) <= TYPES[a.type].range;
@@ -202,11 +215,14 @@ function doAttack(a, e) {
   }
   if (!planes) { a.gx = best[0]; a.gy = best[1]; }
   const dmgDone = TYPES[a.type].sub ? rolled : TYPES[a.type].dmg; // sub: the dice number is the damage
+  const hpBefore = e.hp;
   e.hp = Math.max(0, e.hp - dmgDone);
+  const lost = Math.round(TYPES[e.type].cost * (hpBefore - e.hp) / TYPES[e.type].hp); // getting hit costs coins
+  coins[e.team] = Math.max(0, coins[e.team] - lost);
   if (TYPES[a.type].sub) a.surfaced = true;
   e.hitFlash = 30;
   if (e.hp === 0) coins[turn] += Math.round(TYPES[e.type].cost / 2);
-  say(e.hp > 0 ? '💥 Hit for ' + dmgDone + '! ' + TYPES[e.type].name + ' has ' + e.hp + ' health left.' : '💥 ' + TYPES[e.type].name + ' sunk! 🌊');
+  say(e.hp > 0 ? '💥 Hit for ' + dmgDone + '! ' + TEAM[e.team].name + ' lost 🪙' + lost + '. ' + TYPES[e.type].name + ' has ' + e.hp + ' health left.' : '💥 ' + TYPES[e.type].name + ' sunk! 🌊 -🪙' + lost);
   phase = 'busy'; busy = 60; selected = null; reach = null; attackable = [];
   sfx(e.hp > 0 ? 120 : 70, .4, 'sawtooth');
   updateUI();
@@ -244,12 +260,12 @@ function drawShip(s) {
   ctx.save(); ctx.translate(px, py + bob); ctx.scale(dir, 1);
   if (s.hitFlash > 0) { s.hitFlash--; ctx.globalAlpha = s.hitFlash % 6 < 3 ? 0.4 : 1; }
   ctx.fillStyle = TEAM[s.team].color; ctx.strokeStyle = '#223'; ctx.lineWidth = 2;
-  if (s.type === 3) { // submarine (see-through while hidden underwater)
+  if (T.id === 'sub') { // submarine (see-through while hidden underwater)
     ctx.globalAlpha *= s.surfaced ? 1 : 0.55;
     ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
-  } else if ((s.type === 6 || s.type === 7)) { // bomber and jet
+  } else if (T.fly) { // bomber and jet
     ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(-L / 2, -Wd * 0.9); ctx.lineTo(-L * 0.25, 0); ctx.lineTo(-L / 2, Wd * 0.9);
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.ellipse(L * 0.1, 0, L * 0.12, Wd * 0.14, 0, 0, 7); ctx.fill();
@@ -259,12 +275,12 @@ function drawShip(s) {
     ctx.lineTo(L / 2 - Wd / 2, Wd / 2); ctx.lineTo(-L / 2, Wd / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#ffffffd0'; ctx.fillRect(-L * 0.1, -Wd * 0.25, L * 0.25, Wd * 0.5);
   }
-  if (s.type === 4) { // carrier: flight deck with stripe and tower
+  if (T.id === 'carrier') { // carrier: flight deck with stripe and tower
     ctx.fillStyle = '#555'; ctx.fillRect(-L * 0.45, -Wd * 0.4, L * 0.75, Wd * 0.8);
     ctx.fillStyle = '#fff'; ctx.fillRect(-L * 0.38, -Wd * 0.04, L * 0.6, Wd * 0.08);
     ctx.fillStyle = TEAM[s.team].color; ctx.fillRect(L * 0.1, -Wd * 0.48, L * 0.12, Wd * 0.2);
   }
-  if (s.type === 2 || s.type === 5) { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.2, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.2, Wd * 0.24); }
+  if (T.id === 'battleship' || T.id === 'cruiser') { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.2, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.2, Wd * 0.24); }
   ctx.restore();
   // health bar
   const bw = cell * 0.85, bx = px - bw / 2, by = py - cell * 0.5 - 2;
@@ -273,7 +289,30 @@ function drawShip(s) {
   ctx.fillRect(bx, by, bw * s.hp / T.hp, 5);
 }
 
+function drawExtras() {
+  // column numbers on top, row letters on the side (like real Battleship!)
+  ctx.font = '700 ' + Math.max(11, cell * 0.28) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let c = 0; c < COLS; c++) {
+    const x = ox + (c + 0.5) * cell; if (x < -cell || x > W + cell) continue;
+    ctx.fillStyle = isLandCell(c) ? '#8892b8' : '#cfe3ff'; ctx.fillText(c + 1, x, oy - 12);
+  }
+  const lx = Math.max(ox - 12, 14);
+  for (let r = 0; r < ROWS; r++) {
+    ctx.fillStyle = '#000a'; ctx.beginPath(); ctx.arc(lx, oy + (r + 0.5) * cell, 11, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(String.fromCharCode(65 + r), lx, oy + (r + 0.5) * cell);
+  }
+  // mini map when the sea is wider than the screen
+  if (COLS * cell > W) {
+    const mw = Math.min(240, W * 0.3), mh = mw * ROWS / COLS, mx = W - mw - 12, my = H - mh - 12, k = mw / COLS;
+    ctx.fillStyle = '#1e6fd9'; ctx.fillRect(mx, my, mw, mh);
+    ctx.fillStyle = '#e8d08a'; ctx.fillRect(mx, my, LAND * k, mh); ctx.fillRect(mx + (COLS - LAND) * k, my, LAND * k, mh);
+    for (const s of ships) if (visible(s)) { ctx.fillStyle = TEAM[s.team].color; ctx.fillRect(mx + s.gx * k, my + s.gy * k, Math.max(2, k), Math.max(2, k)); }
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(mx + camC * k, my, W / cell * k, mh);
+  }
+}
+
 function draw() {
+  layoutCam();
   ctx.fillStyle = '#0b1b3a'; ctx.fillRect(0, 0, W, H);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const x = ox + c * cell, y = oy + r * cell;
@@ -284,6 +323,7 @@ function draw() {
       ctx.fillStyle = (r + c) % 2 ? '#2a7de6' : '#1e6fd9'; ctx.fillRect(x, y, cell, cell);
       ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 1.5; const w = Math.sin(t / 30 + c * 0.9 + r * 0.6) * cell * 0.06;
       ctx.beginPath(); ctx.moveTo(x + cell * .25, y + cell * .5 + w); ctx.quadraticCurveTo(x + cell * .5, y + cell * .38 + w, x + cell * .75, y + cell * .5 + w); ctx.stroke();
+      if (c === LAND || c === COLS - LAND - 1) { ctx.fillStyle = '#ffffff55'; ctx.fillRect(c === LAND ? x : x + cell - 4, y, 4, cell); } // shore foam
     }
   }
   ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 1; ctx.beginPath();
@@ -308,6 +348,7 @@ function draw() {
     ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 3; ctx.strokeRect(ox + e.x * cell + 1, oy + e.y * cell + 1, cell - 2, cell - 2);
   }
 
+  drawExtras();
   // dice + whose turn
   const ds = 64, dy = oy + ROWS * cell + 20;
   drawDie(W / 2 - ds / 2 - 190, dy, ds, dieShown);
@@ -332,11 +373,16 @@ function setPause(p) {
 }
 document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = roll;
+document.getElementById('camL').onclick = () => camT -= 5;
+document.getElementById('camR').onclick = () => camT += 5;
+addEventListener('wheel', e => { camT += Math.sign(e.deltaY || e.deltaX) * 2; });
 document.getElementById('shopbtn').onclick = openShop;
 document.getElementById('skip').onclick = () => { if (phase === 'pick' && !paused) endTurn(); };
 document.getElementById('again').onclick = newGame;
 addEventListener('keydown', e => {
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPause(!paused);
+  else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') camT -= 3;
+  else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') camT += 3;
   else if (e.key === 's' || e.key === 'S') { if (shopEl.style.display === 'grid') closeShop(); else openShop(); }
   else if (e.key === ' ') { e.preventDefault(); roll(); }
 });
