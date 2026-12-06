@@ -682,13 +682,39 @@
     else showOverlay(true, '🔗 Your friend joined!', 'Starting the game...', 'Leave', () => leaveMatch(true), false);
   }
   function hostBegin() { mode = '2p'; score1 = score2 = 0; mapSeed = randMap(); startRound(); netSend({ t: 'start', seed: mapSeed }); } // the host's picked map
-  async function startOnline() {
-    if (!(typeof Jaw !== 'undefined' && Jaw)) { showOnline('Online play needs the arcade server tools, and they did not load.'); return; }
-    try {
-      Jaw.init({ game: 'jaw-battle' });
-      const l = await Jaw.link.lobby({ players: 2 });
-      if (l) setupLink(l); else showOnline();
-    } catch (e) { showOnline('Could not start: ' + e.message); }
+  const hasJaw = () => typeof Jaw !== 'undefined' && Jaw;
+  let hostPending = null;
+  async function doHost(onCode, onJoined) { // host a room: get a 4-letter code, then wait for one friend
+    Jaw.init({ game: 'jaw-battle' });
+    const l = await Jaw.link.host({ onCode });
+    hostPending = l; let done = false;
+    l.on('join', () => { if (done) return; done = true; hostPending = null; try { l.lock(); } catch (e) {} onJoined(l); });
+    return l;
+  }
+  async function doJoin(code) { Jaw.init({ game: 'jaw-battle' }); return Jaw.link.join(code); }
+  function cancelHost() { try { if (hostPending) hostPending.close(); } catch (e) {} hostPending = null; }
+  function showHostWait() {
+    showOverlay(true, '🏠 Host', '', 'Cancel', () => { cancelHost(); showOnline(); }, false, p => {
+      const big = document.createElement('div'); big.className = 'bigcode'; big.textContent = '....';
+      const st = document.createElement('div'); st.style.cssText = 'min-height:22px;font-weight:700'; st.textContent = 'Waiting for your friend...';
+      p.append(big, st);
+      doHost(c => { big.textContent = c; }, l => setupLink(l)).catch(e => { st.textContent = e.message; });
+    });
+  }
+  function showJoinEntry() {
+    showOverlay(true, '🔌 Join', '', 'Back', () => showOnline(), false, p => {
+      const inp = document.createElement('input'); inp.className = 'codein'; inp.maxLength = 4; inp.placeholder = 'CODE'; inp.autocomplete = 'off'; inp.spellcheck = false;
+      const st = document.createElement('div'); st.style.cssText = 'min-height:22px;font-weight:700';
+      const go = document.createElement('button'); go.textContent = '🔌 Join'; go.style.fontSize = '22px';
+      const run = async () => {
+        go.disabled = true; st.textContent = 'Joining...';
+        try { setupLink(await doJoin(inp.value)); } catch (e) { st.textContent = e.message; go.disabled = false; }
+      };
+      inp.addEventListener('input', () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
+      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') run(); });
+      go.onclick = run; p.append(inp, go, st);
+      setTimeout(() => inp.focus(), 50);
+    });
   }
   // --- host: the friend is "player 2" ---
   function updateRemote() {
@@ -761,11 +787,12 @@
     });
   }
   // --- screens ---
-  function showOnline(note) {
-    showOverlay(true, '🌐 Play a friend online', '<small>' + (note ? '<b style="color:#ff7a9c">' + note + '</b><br>' : '') + '⚠️ Only play with someone you know, and ask your dad first.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
+  function showOnline(note) { // just two buttons: Host or Join
+    showOverlay(true, '🌐 Online', note ? '<small><b style="color:#ff7a9c">' + note + '</b></small>' : '', 'Back', () => { cancelHost(); netClose(); showModes(); }, false, p => {
       const row = document.createElement('div'); row.className = 'row';
-      const go = document.createElement('button'); go.textContent = '🔗 Play together'; go.style.fontSize = '22px'; go.onclick = startOnline;
-      row.appendChild(go); p.appendChild(row);
+      const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.style.fontSize = '24px'; b.onclick = fn; return b; };
+      if (!hasJaw()) { const d = document.createElement('div'); d.textContent = 'Online play needs the arcade server tools, and they did not load.'; p.appendChild(d); return; }
+      row.append(mk('🏠 Host', showHostWait), mk('🔌 Join', showJoinEntry)); p.appendChild(row);
     });
   }
   // ---------- Practice Range ----------
