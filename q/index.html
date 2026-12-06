@@ -101,6 +101,7 @@ function tFits(cells, x, y) {
   return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !tg[Y][X]); });
 }
 function tNew() {
+  if (tToken) refreshServerBoard();   // load the online board while you play, so your rank is right when the game ends
   try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
@@ -158,13 +159,27 @@ try {
     for (const k in (j && j.bonus) || {}) { const nm = cleanName(k), v = Math.round(Number(j.bonus[k])); if (nm && isFinite(v)) tBonus[nm] = Math.max(0, Math.min(10000000, v)); }
   }).catch(() => {});
 } catch (e) {}
+// Everyone is ranked by points, best at the top. You are always on the board: if you're not in the top 10, your own row (with your real rank) shows at the bottom.
+let tMyRank = 0;
 function buildBoard() {
-  if (tSrvBoard) { tBoard = tSrvBoard; tMeIdx = tName ? tBoard.findIndex(r => r.k === tName.toLowerCase()) : -1; return; }   // the real, shared board from the server
-  const store = lbLoad(), map = {};
-  for (const k in store) map[k] = {n: store[k].n, pts: store[k].s, bonus: 0};
-  for (const nm in tBonus) { const k = nm.toLowerCase(); if (!map[k]) map[k] = {n: nm, pts: 0, bonus: 0}; map[k].pts += tBonus[nm]; map[k].bonus = tBonus[nm]; }
-  const rows = Object.keys(map).map(k => Object.assign({k}, map[k])).filter(r => r.pts > 0).sort((x, y) => y.pts - x.pts);
-  tBoard = rows.slice(0, 10); tMeIdx = tName ? tBoard.findIndex(r => r.k === tName.toLowerCase()) : -1;
+  let all;
+  if (tSrvBoard) {   // the real, shared board from the server
+    all = tSrvBoard.map(r => Object.assign({}, r));
+    if (tToken && tName && tMyBest > 0) {   // show your new best right away, before the server answers
+      const me = all.find(r => r.k === tName.toLowerCase());
+      if (me) { if (me.pts < tMyBest) me.pts = tMyBest; } else all.push({k: tName.toLowerCase(), n: tName, pts: tMyBest, bonus: 0});
+    }
+  } else {
+    const store = lbLoad(), map = {};
+    for (const k in store) map[k] = {n: store[k].n, pts: store[k].s, bonus: 0};
+    for (const nm in tBonus) { const k = nm.toLowerCase(); if (!map[k]) map[k] = {n: nm, pts: 0, bonus: 0}; map[k].pts += tBonus[nm]; map[k].bonus = tBonus[nm]; }
+    all = Object.keys(map).map(k => Object.assign({k}, map[k])).filter(r => r.pts > 0);
+  }
+  all.sort((x, y) => y.pts - x.pts || x.n.localeCompare(y.n));
+  all.forEach((r, i) => { r.rank = i + 1; });
+  const idx = tName ? all.findIndex(r => r.k === tName.toLowerCase()) : -1;
+  tBoard = idx >= 10 ? all.slice(0, 9).concat([all[idx]]) : all.slice(0, 10);
+  tMyRank = idx + 1; tMeIdx = idx < 0 ? -1 : (idx >= 10 ? 9 : idx);
 }
 function tAddScore() {
   tPoints = Math.round(tScore * DIFF_W[tDiff]); tCounted = !tCheat && tScore > 0; tNewBest = false;
@@ -177,7 +192,7 @@ function tAddScore() {
 }
 function refreshServerBoard() {
   if (tServerOK === false) return;
-  api("/board").then(j => { tSrvBoard = (j.board || []).slice(0, 10).map(r => ({k: String(r.name).toLowerCase(), n: String(r.name), pts: Math.round(r.points), bonus: 0})); tServerOK = true; buildBoard(); }).catch(() => {});
+  api("/board").then(j => { tSrvBoard = (j.board || []).map(r => ({k: String(r.name).toLowerCase(), n: String(r.name), pts: Math.round(r.points), bonus: 0})); tServerOK = true; buildBoard(); }).catch(() => {});
 }
 function sendScoreToServer() {   // tell the server our best points (it only ever goes up); the boss can add bonus points there
   if (!tToken || !tName) return;
@@ -185,7 +200,8 @@ function sendScoreToServer() {   // tell the server our best points (it only eve
 }
 function showBoard() { buildBoard(); tState = "board"; refreshServerBoard(); }
 if (tToken) refreshServerBoard();
-function openName() { nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = ""; const i = $("nameIn"); i.value = tName; setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50); }
+function openName() { nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = ""; const i = $("nameIn"); i.value = tName; i.readOnly = !!tName;   // once you have a nickname it is locked
+   setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50); }
 function closeName() { nameOpen = false; $("nameBox").classList.remove("on"); try { $("nameIn").blur(); $("codeIn").blur(); } catch (e) {} }
 // mode "new" = make a new account, "signin" = I already have this nickname + code
 async function submitName(mode) {
@@ -402,7 +418,7 @@ function drawDiff() {
   xmasBg();
   g.save(); g.translate(0, oy());
   xmasLights(20); txt("🎅 PICK A LEVEL 🎅", 228, 70, 34, "#ffe03a");
-  txt("✏ " + (tName || "?") + (tServerOK === false ? " 📴" : "") + (TOUCH ? "" : "  (N)"), 130, 98, 15, "#9fd8c4"); txt("🏆 Leaderboard" + (TOUCH ? "" : "  (B)"), 335, 98, 15, "#ffd84d");
+  txt("👤 " + (tName || "?") + (tServerOK === false ? " 📴" : ""), 130, 98, 15, "#9fd8c4"); txt("🏆 Leaderboard" + (TOUCH ? "" : "  (B)"), 335, 98, 15, "#ffd84d");
   const D = [["1  EASY", "#5be07a", "Slower. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Just like the real game!"], ["3  HARD", "#ff5b5b", ""], ];
   D.forEach((d, i) => {
     const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
@@ -445,7 +461,7 @@ function drawSwtb() {
 function drawRows(y0, gap) {
   for (let i = 0; i < 10; i++) {
     const e = tBoard[i], y = y0 + i * gap, me = i === tMeIdx, col = me ? "#ffe03a" : "#e8f4ff";
-    txt((i + 1) + ".", 64, y, 17, col, "right");
+    txt((e ? e.rank : i + 1) + ".", 64, y, 17, col, "right");
     if (e) { txt(e.n + (e.bonus ? " ⭐" : ""), 78, y, 17, col, "left"); txt(String(e.pts), 392, y, 17, col, "right"); if (me) txt("◀", 408, y, 15, col, "left"); }
     else txt("—", 78, y, 17, "#5f7a8f", "left");
   }
@@ -454,7 +470,7 @@ function drawOver() {
   const o = oy();
   txt("GAME OVER 🎅", 228, 62 + o, 36, "#ff4b4b");
   txt("Score " + tScore + "  ×" + DIFF_W[tDiff] + " (" + DIFF_NAME[tDiff] + ") = " + tPoints + " points", 228, 102 + o, 17, "#fff");
-  txt(tCounted ? (tNewBest ? "🏆 New best for " + tName + "!" + (tMeIdx >= 0 ? "  You're #" + (tMeIdx + 1) : "") : "Your best is " + tMyBest + (tMeIdx >= 0 ? "  (#" + (tMeIdx + 1) + ")" : "")) : (tCheat ? "Cheat games aren't saved" : "Score some points to get on the board!"), 228, 134 + o, 15, "#ffe03a");
+  txt(tCounted ? (tNewBest ? "🏆 New best for " + tName + "!" + (tMyRank > 0 ? "  You're #" + tMyRank : "") : "Your best is " + tMyBest + (tMyRank > 0 ? "  (#" + tMyRank + ")" : "")) : (tCheat ? "Cheat games aren't saved" : "Score some points to get on the board!"), 228, 134 + o, 15, "#ffe03a");
   txt("LEADERBOARD  •  all levels together", 228, 172 + o, 18, "#9fd8ff");
   drawRows(202 + o, 27);
   txt("Space or tap to play again  •  M = levels", 228, 492 + o, 15, "#ffe03a");
@@ -552,7 +568,6 @@ addEventListener("keydown", e => {
   if (e.repeat) return;
   if (tState === "board") { toLevels(); return; }
   if (tState === "diff") {
-    if (k === "n") { openName(); return; }
     if (k === "b") { showBoard(); return; }
     if (k === "1" || k === "2" || k === "3") startDiff(+k - 1);
     else if (k === "ArrowUp" || k === "ArrowLeft") tDiffSel = Math.max(0, tDiffSel - 1);
@@ -612,7 +627,7 @@ cv.addEventListener("pointerup", e => {
   if (moved || longDone) return;
   if (maxD > 12) return;   // a wobbly finger is not a tap
   if (tState === "board") toLevels();
-  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width < 228) openName(); else showBoard(); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
   else if (tState === "over") tNew(); else tRotate(1);
 });
 cv.addEventListener("pointercancel", () => { clearLP(); tFinger = false; });
