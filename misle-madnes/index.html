@@ -15,6 +15,10 @@
   #bar button:hover { background:#1553b0; }
   #bar button:disabled { opacity:.4; cursor:default; }
   .cam { position:fixed; top:45%; font-size:26px; padding:12px 10px; border-radius:12px; border:0; background:#000a; color:#fff; cursor:pointer; z-index:5; }
+  #fleetpanel { position:fixed; bottom:78px; left:50%; transform:translateX(-50%); display:none; gap:10px; align-items:center; background:#0a2a5cf0; border:3px solid #00e5ff; border-radius:14px; padding:10px 14px; font-weight:700; font-size:18px; z-index:6; white-space:nowrap; }
+  #fleetpanel button { font-size:17px; font-weight:700; padding:8px 14px; border-radius:10px; border:0; cursor:pointer; }
+  #fleetgo { background:#4cff6a; } #fleetno { background:#ff7a7a; }
+  #fleetpanel button:disabled { opacity:.4; cursor:default; }
   #shop { position:fixed; inset:0; display:none; place-items:center; background:#000b; }
   #shopbox { background:#1a1450; border:3px solid #ffd23f; border-radius:16px; padding:16px 20px; display:grid; gap:8px; min-width:440px; max-height:92vh; overflow:auto; }
   #shopbox h2 { margin:0 0 6px; text-align:center; }
@@ -52,6 +56,7 @@
   <button id="fleetbtn">🚢 Move fleet</button>
   <button id="botbtn">🤖 Bot: ON</button>
 </div>
+<div id="fleetpanel"><span id="fleettxt"></span><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
 <div id="shop"><div id="shopbox"></div></div>
 <div id="paused">⏸ Paused</div>
 <div id="over"><div><div id="overtxt"></div><button id="again">Play again</button></div></div>
@@ -75,11 +80,12 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let botOn = true, botT = 0, fleet = false, slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
-  ships = []; slots = [3, 3]; fleet = false; botT = 0;
+  ships = []; slots = [3, 3]; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0;
+  document.getElementById('fleetpanel').style.display = 'none';
   TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
   turn = 0; phase = 'roll'; rolled = 0; dieShown = 1; selected = null; reach = null; attackable = []; busy = 0; t = 0; winner = null;
@@ -118,15 +124,15 @@ function updateUI() {
   const botTurn = botOn && turn === 1, over = winner !== null;
   document.getElementById('roll').disabled = phase !== 'roll' || over || botTurn;
   document.getElementById('shopbtn').disabled = phase !== 'roll' || over || botTurn;
-  document.getElementById('skip').disabled = phase !== 'pick' || over || botTurn;
+  document.getElementById('skip').disabled = phase !== 'pick' || fleetPick || over || botTurn;
   const fb = document.getElementById('fleetbtn');
-  fb.disabled = phase !== 'pick' || fleet || over || botTurn || !alive(turn).length;
+  fb.disabled = phase !== 'pick' || fleet || fleetPick || over || botTurn || !alive(turn).length;
   fb.textContent = '🚢 Move fleet 🪙' + 1000 * alive(turn).length;
   if (over) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
   else if (phase === 'rolling') say('Rolling...');
-  else if (phase === 'pick') say(fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
+  else if (phase === 'pick') say(fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
 }
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
@@ -159,13 +165,29 @@ function buy(i) {
   sfx(700, .15); say('Bought a ' + T.name + '! 🛒'); renderShop();
 }
 
+// Move fleet: press the button, click the ships you want, see the price, then cash out or cancel
 function startFleet() {
-  if (phase !== 'pick' || fleet || paused || botOn && turn === 1) return;
-  const n = alive(turn).length, cost = 1000 * n;
-  if (!n) return;
-  if (coins[turn] < cost) { say('You need 🪙' + cost + ' to move the whole fleet!'); return; }
-  coins[turn] -= cost; fleet = true; for (const sh of ships) sh.acted = false;
-  sfx(600, .2); updateUI();
+  if (phase !== 'pick' || fleet || fleetPick || paused || botOn && turn === 1) return;
+  if (!alive(turn).length) return;
+  fleetPick = true; selected = null; reach = null; attackable = []; fleetSet.clear();
+  fleetUI(); updateUI();
+}
+function fleetSel(sh) { if (fleetSet.has(sh)) fleetSet.delete(sh); else fleetSet.add(sh); sfx(500, .05); fleetUI(); }
+function fleetUI() {
+  const panel = document.getElementById('fleetpanel');
+  panel.style.display = fleetPick ? 'flex' : 'none';
+  if (!fleetPick) return;
+  const n = fleetSet.size, cost = 1000 * n, poor = coins[turn] < cost;
+  document.getElementById('fleettxt').textContent = '🚢 ' + n + ' ship' + (n === 1 ? '' : 's') + ' × 🪙1000 = 🪙' + cost + (poor ? '  (not enough coins!)' : '');
+  document.getElementById('fleetgo').disabled = n === 0 || poor;
+}
+function fleetCancel() { fleetPick = false; fleetSet.clear(); fleetUI(); updateUI(); }
+function fleetCash() {
+  const cost = 1000 * fleetSet.size;
+  if (!fleetSet.size || coins[turn] < cost) return;
+  coins[turn] -= cost; fleet = true; fleetPick = false;
+  for (const sh of ships) sh.acted = sh.team === turn && !fleetSet.has(sh);
+  fleetSet.clear(); fleetUI(); sfx(600, .2); updateUI();
 }
 
 // ---------- the bot (Player 2) ----------
@@ -273,7 +295,7 @@ function update() { // exactly 60 times per second
 
 function endTurn() {
   selected = null; reach = null; attackable = [];
-  fleet = false; for (const sh of ships) sh.acted = false;
+  fleet = false; fleetPick = false; fleetSet.clear(); fleetUI(); for (const sh of ships) sh.acted = false;
   for (const sh of ships) if (sh.docked) sh.hp = 0; // ships that reached the enemy shore are done
   if (alive(1 - turn).length === 0 && coins[1 - turn] < MINCOST) {
     winner = turn; phase = 'over'; updateUI();
@@ -319,7 +341,8 @@ function click(e) {
   if (c < 0 || row < 0 || c >= COLS || row >= ROWS) return;
   let hit = shipAt(c, row);
   if (hit && !visible(hit)) hit = null; // can't click a hidden sub
-  if (hit && hit.team === turn) { if (hit.acted) { say('That ship already moved!'); return; } selectShip(hit); return; }
+  if (fleetPick) { if (hit && hit.team === turn) fleetSel(hit); return; }
+  if (hit && hit.team === turn) { if (hit.acted) { say('That ship is done for this turn!'); return; } selectShip(hit); return; }
   if (!selected) { say('Pick one of your ships first!'); return; }
   if (hit && attackable.includes(hit)) { doAttack(selected, hit); return; }
   if (hit) { say('Too far to hit! Roll was ' + rolled + '.'); return; }
@@ -427,6 +450,12 @@ function draw() {
     }
   }
   for (const s of ships) if (visible(s)) drawShip(s);
+  if (fleetPick) for (const s of ships) { // show which ships you can pick, and which are picked
+    if (s.hp <= 0 || s.team !== turn) continue;
+    const on = fleetSet.has(s);
+    ctx.strokeStyle = on ? '#00e5ff' : '#ffffff66'; ctx.lineWidth = on ? 4 : 2; ctx.strokeRect(ox + s.x * cell + 2, oy + s.y * cell + 2, cell - 4, cell - 4);
+    if (on) { ctx.font = Math.floor(cell * 0.4) + 'px serif'; ctx.fillText('✅', ox + (s.x + 0.8) * cell, oy + (s.y + 0.2) * cell); }
+  }
   if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(ox + selected.x * cell + 1, oy + selected.y * cell + 1, cell - 2, cell - 2); }
   for (const e of attackable.filter(visible)) {
     ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 3; ctx.strokeRect(ox + e.x * cell + 1, oy + e.y * cell + 1, cell - 2, cell - 2);
@@ -458,6 +487,8 @@ function setPause(p) {
 document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = () => roll();
 document.getElementById('fleetbtn').onclick = startFleet;
+document.getElementById('fleetgo').onclick = fleetCash;
+document.getElementById('fleetno').onclick = fleetCancel;
 document.getElementById('botbtn').onclick = () => {
   botOn = !botOn; botT = 0; TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   document.getElementById('botbtn').textContent = '🤖 Bot: ' + (botOn ? 'ON' : 'OFF'); updateUI();
