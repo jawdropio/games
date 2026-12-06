@@ -5,13 +5,202 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Misle Madnes</title>
 <style>
-  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; display:grid; place-items:center; text-align:center; }
-  a { position:fixed; top:12px; left:12px; color:#a99ee0; text-decoration:none; font-weight:700; }
-  h1 { font-size:48px; margin:0 0 12px; }
+  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; touch-action:none; }
+  #back { position:fixed; top:12px; left:12px; color:#fff; text-decoration:none; font-weight:700; background:#0006; padding:6px 10px; border-radius:8px; }
+  #pause { position:fixed; top:12px; right:12px; font-weight:700; background:#0006; color:#fff; border:0; padding:6px 12px; border-radius:8px; cursor:pointer; font-size:16px; }
+  #bar { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); display:flex; gap:8px; }
+  #bar button { font-size:16px; font-weight:700; padding:10px 14px; border-radius:10px; border:2px solid #fff8; background:#0a2a5cdd; color:#fff; cursor:pointer; }
+  #bar button:hover { background:#1553b0; }
+  #msg { position:fixed; top:14px; left:50%; transform:translateX(-50%); background:#0006; padding:6px 12px; border-radius:8px; font-size:14px; }
+  #paused { position:fixed; inset:0; display:none; place-items:center; background:#000a; font-size:48px; font-weight:800; }
 </style>
 </head>
 <body>
-<a href="../">← Arcade</a>
-<div><h1>🎮 Misle Madnes</h1><p>🚧 Under construction. Tell your buddy what to build!</p></div>
+<canvas id="c"></canvas>
+<a id="back" href="../">← Arcade</a>
+<button id="pause">⏸ Pause</button>
+<div id="msg">Launch a ship, click it, then click the water to sail!</div>
+<div id="bar">
+  <button data-t="0">1 · 🚤 Speedboat</button>
+  <button data-t="1">2 · 🚢 Destroyer</button>
+  <button data-t="2">3 · ⚓ Battleship</button>
+</div>
+<div id="paused">⏸ Paused</div>
+<script>
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const COLS = 16, ROWS = 10;
+let W = 0, H = 0, cell = 40, ox = 0, oy = 0;
+
+// Land: 1 = island. Your island on the left, a small one in the middle.
+const land = [];
+for (let r = 0; r < ROWS; r++) land.push(new Array(COLS).fill(0));
+[[3,0],[3,1],[4,0],[4,1],[4,2],[5,0],[5,1],[5,2],[6,0],[6,1]].forEach(([r,c]) => land[r][c] = 1);
+[[2,9],[2,10],[3,9],[3,10],[3,11],[4,10]].forEach(([r,c]) => land[r][c] = 1);
+const port = { x: 3.2, y: 4.5 }; // water just right of your island (in cells)
+
+const TYPES = [
+  { name: 'Speedboat',  len: 0.9, wid: 0.45, speed: 2.6, color: '#ffd23f' },
+  { name: 'Destroyer',  len: 1.5, wid: 0.6,  speed: 1.5, color: '#9aa7b8' },
+  { name: 'Battleship', len: 2.2, wid: 0.85, speed: 0.9, color: '#6b7a8f' },
+];
+let ships = [], selected = null, paused = false, t = 0;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cell = Math.floor(Math.min(W / COLS, (H - 90) / ROWS));
+  ox = Math.floor((W - cell * COLS) / 2);
+  oy = Math.floor((H - cell * ROWS) / 2);
+}
+addEventListener('resize', resize); resize();
+
+function isLand(x, y) {
+  const c = Math.floor(x), r = Math.floor(y);
+  if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
+  return land[r][c] === 1;
+}
+
+function launch(i) {
+  if (paused) return;
+  const ty = TYPES[i];
+  // find a free spot near the port
+  for (let k = 0; k < 8; k++) {
+    const y = port.y + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.9;
+    if (isLand(port.x + 0.5, y)) continue;
+    if (ships.some(s => Math.hypot(s.x - (port.x + 0.8), s.y - y) < 1)) continue;
+    const s = { type: i, x: port.x + 0.8, y, ang: 0, tx: null, ty: null };
+    ships.push(s); selected = s; sfx(i);
+    return;
+  }
+  say('The dock is crowded! Move a ship away first.');
+}
+
+function say(m) { document.getElementById('msg').textContent = m; }
+
+function update() { // runs exactly 60 times per second
+  t++;
+  for (const s of ships) {
+    if (s.tx === null) continue;
+    const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy);
+    const sp = TYPES[s.type].speed / 60;
+    if (d < sp) { s.x = s.tx; s.y = s.ty; s.tx = null; continue; }
+    const want = Math.atan2(dy, dx);
+    let diff = Math.atan2(Math.sin(want - s.ang), Math.cos(want - s.ang));
+    s.ang += Math.max(-0.08, Math.min(0.08, diff));
+    const nx = s.x + Math.cos(s.ang) * sp, ny = s.y + Math.sin(s.ang) * sp;
+    if (isLand(nx, ny)) { s.tx = null; say('Land ahead! 🏝️ Pick a spot in the water.'); }
+    else { s.x = nx; s.y = ny; }
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#0b1b3a'; ctx.fillRect(0, 0, W, H);
+  // water
+  ctx.fillStyle = '#1e6fd9'; ctx.fillRect(ox, oy, cell * COLS, cell * ROWS);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (land[r][c]) continue;
+    const w = Math.sin(t / 30 + c * 0.9 + r * 0.6);
+    ctx.fillStyle = (r + c) % 2 ? '#2a7de6' : '#1e6fd9';
+    ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+    ctx.strokeStyle = '#ffffff22'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(ox + c * cell + cell * 0.25, oy + r * cell + cell * (0.5 + w * 0.08));
+    ctx.quadraticCurveTo(ox + c * cell + cell * 0.5, oy + r * cell + cell * (0.4 + w * 0.08), ox + c * cell + cell * 0.75, oy + r * cell + cell * (0.5 + w * 0.08));
+    ctx.stroke();
+  }
+  // grid lines
+  ctx.strokeStyle = '#ffffff25'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let c = 0; c <= COLS; c++) { ctx.moveTo(ox + c * cell, oy); ctx.lineTo(ox + c * cell, oy + ROWS * cell); }
+  for (let r = 0; r <= ROWS; r++) { ctx.moveTo(ox, oy + r * cell); ctx.lineTo(ox + COLS * cell, oy + r * cell); }
+  ctx.stroke();
+  // land
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (!land[r][c]) continue;
+    ctx.fillStyle = '#e8d08a'; ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+    ctx.fillStyle = '#4caf50'; ctx.fillRect(ox + c * cell + 4, oy + r * cell + 4, cell - 8, cell - 8);
+  }
+  ctx.font = Math.floor(cell * 0.7) + 'px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🌴', ox + 0.5 * cell + cell, oy + 4.5 * cell);
+  ctx.fillText('🏰', ox + 10.5 * cell, oy + 3.5 * cell);
+  // dock marker
+  ctx.fillStyle = '#8a5a2b'; ctx.fillRect(ox + 2 * cell + cell * 0.6, oy + 4.3 * cell, cell * 0.5, cell * 0.4);
+
+  // ships
+  for (const s of ships) {
+    const ty = TYPES[s.type], L = ty.len * cell, Wd = ty.wid * cell;
+    const px = ox + s.x * cell, py = oy + s.y * cell;
+    if (s.tx !== null) {
+      ctx.strokeStyle = '#fff8'; ctx.setLineDash([6, 6]); ctx.beginPath();
+      ctx.moveTo(px, py); ctx.lineTo(ox + s.tx * cell, oy + s.ty * cell); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.save(); ctx.translate(px, py); ctx.rotate(s.ang);
+    ctx.fillStyle = ty.color; ctx.strokeStyle = '#223'; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-L / 2, -Wd / 2); ctx.lineTo(L / 2 - Wd / 2, -Wd / 2);
+    ctx.lineTo(L / 2, 0); ctx.lineTo(L / 2 - Wd / 2, Wd / 2); ctx.lineTo(-L / 2, Wd / 2);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffffcc'; ctx.fillRect(-L * 0.1, -Wd * 0.25, L * 0.25, Wd * 0.5);
+    if (s.type === 2) { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.22, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.22, Wd * 0.24); }
+    ctx.restore();
+    if (s === selected) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath();
+      ctx.arc(px, py, L * 0.65, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+}
+
+// Fixed 60-updates-per-second loop
+let last = performance.now(), acc = 0;
+function frame(now) {
+  acc += Math.min(now - last, 250); last = now;
+  while (acc >= 1000 / 60) { if (!paused) update(); acc -= 1000 / 60; }
+  draw(); requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Input
+function pick(e) {
+  if (paused) return;
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left - ox) / cell, y = (e.clientY - r.top - oy) / cell;
+  let hit = null, best = 1e9;
+  for (const s of ships) {
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < TYPES[s.type].len * 0.7 && d < best) { hit = s; best = d; }
+  }
+  if (hit) { selected = hit; return; }
+  if (!selected) return;
+  if (isLand(x, y)) { say('That is land! 🏝️ Click the water.'); return; }
+  selected.tx = x; selected.ty = y; say('Sailing! ⛵');
+}
+cv.addEventListener('pointerdown', pick);
+document.querySelectorAll('#bar button').forEach(b => b.onclick = () => launch(+b.dataset.t));
+
+function setPause(p) {
+  paused = p;
+  document.getElementById('paused').style.display = p ? 'grid' : 'none';
+  document.getElementById('pause').textContent = p ? '▶ Play' : '⏸ Pause';
+}
+document.getElementById('pause').onclick = () => setPause(!paused);
+addEventListener('keydown', e => {
+  if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPause(!paused);
+  else if (e.key >= '1' && e.key <= '3') launch(+e.key - 1);
+});
+
+// Sounds (Web Audio)
+let ac;
+function sfx(i) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = [660, 440, 220][i];
+    g.gain.setValueAtTime(0.2, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.3);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.3);
+  } catch (e) {}
+}
+</script>
 </body>
 </html>
