@@ -25,6 +25,7 @@
   #qtyin { font-size:32px; font-weight:800; text-align:center; width:160px; margin:0 auto; border-radius:10px; border:3px solid #ffd23f; padding:6px; }
   #qtybox .row { display:flex; gap:10px; justify-content:center; }
   #qtybox button { font-size:18px; font-weight:700; padding:10px 18px; border-radius:10px; border:0; cursor:pointer; }
+  #qtyquick button { font-size:16px !important; padding:6px 12px !important; background:#ffd23f; }
   #qtyok { background:#4cff6a; } #qtyno { background:#ff7a7a; }
   #shopbox .hint { text-align:center; color:#b9b3e8; font-size:14px; }
   #shop { position:fixed; inset:0; display:none; place-items:center; background:#000b; }
@@ -67,7 +68,7 @@
 </div>
 <div id="fleetpanel"><span id="fleettxt"></span><button id="fleetall">☑ Select all</button><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
 <div id="shop"><div id="shopbox"></div></div>
-<div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
+<div id="qty"><div id="qtybox"><div id="qtytitle"></div><input id="qtyin" type="number" min="1" value="1"><div id="qtymax"></div><div id="qtyquick" class="row" style="display:none;flex-wrap:wrap"></div><div class="row"><button id="qtyok">Buy</button><button id="qtyno">Cancel</button></div></div></div>
 <div id="paused">⏸ Paused</div>
 <div id="over"><div><div id="overtxt"></div><button id="again">Play again</button></div></div>
 <script>
@@ -200,12 +201,20 @@ function askQty(i) {
   document.getElementById('qtytitle').textContent = 'How many ' + (mv ? '⚡ speed upgrades (x2 each)' : exp ? 'expansions' : TYPES[i].icon + ' ' + TYPES[i].name + 's') + '? (🪙' + fmtK(cost) + ' each)';
   document.getElementById('qtymax').textContent = 'You can buy up to ' + max;
   document.getElementById('qtyok').textContent = 'Buy';
-  if (gift) { // gifting: type how many k
-    document.getElementById('qtytitle').textContent = '🎁 How many k to gift to ' + TEAM[1 - turn].name + '?';
+  document.getElementById('qtyquick').style.display = 'none';
+  if (gift) { // gifting: type how many k (or tap a quick button)
+    const have = coins[turn] / 1000, q = document.getElementById('qtyquick'), box = document.getElementById('qtyin');
+    q.style.display = 'flex'; q.innerHTML = ''; box.step = 'any'; box.min = 0.001;
+    [['1k', 1], ['10k', 10], ['100k', 100], ['Half', have / 2], ['All', have]].forEach(([t, v]) => {
+      if (v > have || v <= 0) return;
+      const b = document.createElement('button'); b.textContent = t;
+      b.onclick = () => { box.value = +v.toFixed(3); box.select(); }; q.appendChild(b);
+    });
+    document.getElementById('qtytitle').textContent = '🎁 How much do you want to gift to ' + TEAM[1 - turn].name + '? (type it in k)';
     document.getElementById('qtymax').textContent = 'You have ' + fmtK(coins[turn]);
     document.getElementById('qtyok').textContent = 'Gift 🎁';
   }
-  const inp = document.getElementById('qtyin'); inp.max = max; inp.value = 1;
+  const inp = document.getElementById('qtyin'); if (!gift) { inp.step = 1; inp.min = 1; } inp.max = max; inp.value = gift ? 10 : 1;
   document.getElementById('qty').style.display = 'grid'; inp.focus(); inp.select();
 }
 function giveMoney(amt) {
@@ -221,7 +230,7 @@ function qtyHide() { document.getElementById('qty').style.display = 'none'; }
 function qtyGo() {
   const n = Math.max(1, Math.min(qtyMax, Math.floor(+document.getElementById('qtyin').value) || 1));
   qtyHide();
-  if (qtyFor === -3) { giveMoney(n * 1000); return; }
+  if (qtyFor === -3) { giveMoney(Math.round((parseFloat(document.getElementById('qtyin').value) || 0) * 1000)); return; }
   if (qtyFor === -2) buyMove(n); else if (qtyFor === -1) buyExpansion(n); else for (let k = 0; k < n; k++) buy(qtyFor);
   say('Bought ' + n + '! 🛒');
 }
