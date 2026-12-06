@@ -24,18 +24,23 @@
   .boardwrap { text-align:center; }
   .boardwrap h3 { margin:0 0 4px; font-size:14px; letter-spacing:1px; color:#a9c4ff; }
   .boardwrap.active h3 { color:#ffd54a; }
-  .grid { display:grid; grid-template-columns:repeat(10, var(--cs)); grid-template-rows:repeat(10, var(--cs)); gap:2px; padding:4px; background:#0b1a44; border-radius:10px; border:2px solid #2c4aa0; }
+  .grid { position:relative; display:grid; grid-template-columns:repeat(10, var(--cs)); grid-template-rows:repeat(10, var(--cs)); gap:2px; padding:4px; background:#0b1a44; border-radius:10px; border:2px solid #2c4aa0; }
   .grid.target.mine { box-shadow:0 0 18px #ffd54a; border-color:#ffd54a; }
   .cell { background:#1c4fa8; border-radius:4px; display:grid; place-items:center; font-size:calc(var(--cs) * .6); line-height:1; position:relative; }
-  .cell.ship { background:#8e9bb5; box-shadow:inset 0 0 0 2px #c4cde0; }
+  .cell.ship { }
+  .shiplayer { position:absolute; inset:0; pointer-events:none; z-index:1; }
+  .boat { position:absolute; filter:drop-shadow(0 3px 3px rgba(0,0,0,.55)); transition:filter .4s; }
+  .boat .rot { position:absolute; left:var(--cs); top:0; transform-origin:0 0; transform:rotate(90deg); }
+  .boat.wreck { filter:grayscale(1) brightness(.45) drop-shadow(0 2px 2px #000); }
+  .cell.miss::after, .cell.hit::after { position:relative; z-index:2; }
   .cell.miss::after { content:''; width:30%; height:30%; border-radius:50%; background:#d6ecff; animation:ripple .6s ease-out; }
   .cell.hit { background:#b32a1a; animation:boom .35s ease-out; }
   .cell.hit::after { content:'🔥'; }
   .cell.sunk { background:#4a1410; }
   .cell.sunk::after { content:'💥'; }
   .target .cell.unk:hover { background:#4f86e8; cursor:crosshair; }
-  .cell.prev { background:#6bd27a; opacity:.85; }
-  .cell.prevbad { background:#e0574a; opacity:.85; }
+  .cell.prev { background:rgba(107,210,122,.75); position:relative; z-index:3; }
+  .cell.prevbad { background:rgba(224,87,74,.75); position:relative; z-index:3; }
   @keyframes ripple { from { transform:scale(3); opacity:0; } to { transform:scale(1); opacity:1; } }
   @keyframes boom { 0% { transform:scale(1.5); } 100% { transform:scale(1); } }
   #tools { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
@@ -170,7 +175,7 @@
   let link = null, oppReady = false, iReady = false, iAskedAgain = false, oppAgain = false;
   let sel = 0, horiz = true, hoverCell = -1;
   let botTimer = 0, botOpen = [], statusText = '';
-  const sunkNames = [];
+  const sunkNames = [], enemySunk = [];
 
   const gMine = $('gMine'), gEnemy = $('gEnemy');
   const mineCells = [], enemyCells = [];
@@ -184,7 +189,7 @@
 
   function startPlacement() {
     my = newBoard(); mark = Array(N*N).fill(0);
-    sel = 0; horiz = true; hoverCell = -1; iReady = false; sunkNames.length = 0;
+    sel = 0; horiz = true; hoverCell = -1; iReady = false; sunkNames.length = 0; enemySunk.length = 0;
     iAskedAgain = false;
     state = 'place'; myTurn = false;
     setStatus('Place your ships! Click a ship below, then click the grid. R turns it.');
@@ -231,8 +236,71 @@
     render();
   }
 
+  // ---------- boat pictures (top-down, bow points right) ----------
+  function shipSVG(idx, len) {
+    const W = len * 100, B = W - 4;
+    const hull = (t, b, fill) => '<path d="M10,' + t + ' L' + (W-50) + ',' + t + ' Q' + (B-6) + ',' + (t+(50-t)*.45) + ' ' + B + ',50 Q' + (B-6) + ',' + (b-(b-50)*.45) + ' ' + (W-50) + ',' + b + ' L10,' + b + ' Q0,50 10,' + t + ' Z" fill="' + fill + '" stroke="#2a3348" stroke-width="3"/>';
+    const turret = (cx, cy, r) => '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#4f5d78" stroke="#252d40" stroke-width="2"/><rect x="' + cx + '" y="' + (cy-r*.45) + '" width="' + (r*2) + '" height="' + (r*.28) + '" fill="#252d40"/><rect x="' + cx + '" y="' + (cy+r*.17) + '" width="' + (r*2) + '" height="' + (r*.28) + '" fill="#252d40"/>';
+    const funnel = (cx, cy, r, c) => '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + r*1.3 + '" ry="' + r + '" fill="' + (c||'#2b2f3a') + '" stroke="#111" stroke-width="2"/>';
+    const bridge = (x, w) => '<rect x="' + x + '" y="34" width="' + w + '" height="32" rx="6" fill="#e8edf7" stroke="#2a3348" stroke-width="2"/><rect x="' + (x+w-12) + '" y="40" width="7" height="20" fill="#2a4a7a"/>';
+    let g = '';
+    if (idx === 0) {            // carrier
+      g += hull(8, 92, '#6c7a94');
+      g += '<rect x="22" y="20" width="' + (W-95) + '" height="60" rx="6" fill="#444d60"/>';
+      g += '<line x1="30" y1="50" x2="' + (W-90) + '" y2="50" stroke="#ffd54a" stroke-width="4" stroke-dasharray="20 12"/>';
+      g += '<rect x="' + (W*.55) + '" y="6" width="70" height="22" rx="5" fill="#d7deec" stroke="#2a3348" stroke-width="2"/><rect x="' + (W*.55+45) + '" y="11" width="16" height="8" fill="#2a4a7a"/>';
+      [.18,.3].forEach(f => { g += '<path d="M' + (W*f+30) + ',50 L' + (W*f) + ',40 L' + (W*f+4) + ',50 L' + (W*f) + ',60 Z M' + (W*f+8) + ',34 L' + (W*f+14) + ',34 L' + (W*f+14) + ',66 L' + (W*f+8) + ',66 Z" fill="#b9c3d6" stroke="#2a3348" stroke-width="1.5"/>'; });
+    } else if (idx === 1) {     // battleship
+      g += hull(14, 86, '#8190aa');
+      g += '<rect x="22" y="26" width="' + (W-95) + '" height="48" rx="8" fill="#a3b0c6"/>';
+      g += turret(W*.2, 50, 17) + turret(W*.8-30, 50, 17) + turret(W*.62-30, 50, 15);
+      g += bridge(W*.42-30, 50) + funnel(W*.36-30, 50, 9);
+    } else if (idx === 2) {     // cruiser
+      g += hull(18, 82, '#7b8ba6');
+      g += '<rect x="22" y="28" width="' + (W-95) + '" height="44" rx="8" fill="#a9b6cc"/>';
+      g += turret(W*.2, 50, 14) + turret(W*.78-20, 50, 14) + funnel(W*.42, 50, 9) + bridge(W*.52, 36);
+    } else if (idx === 3) {     // submarine
+      g += '<path d="M12,50 Q12,24 50,24 L' + (W-60) + ',24 Q' + (B) + ',28 ' + B + ',50 Q' + (B) + ',72 ' + (W-60) + ',76 L50,76 Q12,76 12,50 Z" fill="#2f3d57" stroke="#141a28" stroke-width="3"/>';
+      g += '<path d="M30,38 L' + (W-70) + ',38" stroke="#5a6d90" stroke-width="5" stroke-linecap="round"/>';
+      g += '<rect x="' + (W*.42) + '" y="30" width="62" height="40" rx="14" fill="#3f5075" stroke="#141a28" stroke-width="3"/>';
+      g += '<line x1="' + (W*.42+40) + '" y1="50" x2="' + (W*.42+40) + '" y2="50" stroke="#ffd54a" stroke-width="8" stroke-linecap="round"/>';
+      g += '<circle cx="22" cy="50" r="7" fill="#22304a" stroke="#141a28" stroke-width="2"/>';
+    } else {                    // destroyer
+      g += hull(22, 78, '#7f8fa9');
+      g += '<rect x="22" y="31" width="' + (W-80) + '" height="38" rx="8" fill="#aab7cd"/>';
+      g += turret(W*.68, 50, 13) + funnel(W*.38, 50, 8) + '<rect x="' + (W*.46) + '" y="38" width="30" height="24" rx="5" fill="#e8edf7" stroke="#2a3348" stroke-width="2"/>';
+    }
+    return '<svg viewBox="0 0 ' + W + ' 100" preserveAspectRatio="none" width="100%" height="100%">' + g + '</svg>';
+  }
+  const layers = new Map();
+  // list: [{idx, at, horiz, wreck}]
+  function drawShips(grid, list) {
+    let layer = layers.get(grid);
+    if (!layer) { layer = document.createElement('div'); layer.className = 'shiplayer'; grid.appendChild(layer); layers.set(grid, layer); }
+    const key = JSON.stringify(list);
+    if (layer.dataset.key === key) return;
+    layer.dataset.key = key;
+    layer.innerHTML = list.map(s => {
+      const len = SHIPS[s.idx][1], r = Math.floor(s.at / N), c = s.at % N;
+      const L = 'calc(' + len + ' * var(--cs) + ' + (len - 1) + ' * 2px)';
+      const pos = 'left:calc(4px + ' + c + ' * (var(--cs) + 2px));top:calc(4px + ' + r + ' * (var(--cs) + 2px));';
+      const svg = shipSVG(s.idx, len);
+      const cls = 'boat' + (s.wreck ? ' wreck' : '');
+      return s.horiz
+        ? '<div class="' + cls + '" style="' + pos + 'width:' + L + ';height:var(--cs)">' + svg + '</div>'
+        : '<div class="' + cls + '" style="' + pos + 'width:var(--cs);height:' + L + '"><div class="rot" style="width:' + L + ';height:var(--cs)">' + svg + '</div></div>';
+    }).join('');
+  }
+  function drawAllShips() {
+    const mine = [];
+    my.ships.forEach((s, idx) => { if (s) mine.push({ idx, at: s.at, horiz: s.horiz, wreck: s.hits >= s.len }); });
+    drawShips(gMine, mine);
+    drawShips(gEnemy, enemySunk.map(s => ({ idx: s.idx, at: s.at, horiz: s.horiz, wreck: true })));
+  }
+
   // ---------- rendering ----------
   function render() {
+    drawAllShips();
     for (let i = 0; i < N*N; i++) {
       const c = mineCells[i];
       let cls = 'cell';
@@ -311,7 +379,7 @@
   });
 
   function applyMyResult(res) {
-    if (res.sunk) { res.sunk.forEach(j => mark[j] = 3); sunkNames.push(res.name); sfx.sunk(); setStatus('💥 You sunk their ' + res.name + '!'); }
+    if (res.sunk) { res.sunk.forEach(j => mark[j] = 3); sunkNames.push(res.name); enemySunk.push({ idx: SHIPS.findIndex(s => s[0] === res.name), at: Math.min(...res.sunk), horiz: res.sunk.length < 2 || res.sunk[1] - res.sunk[0] === 1 }); sfx.sunk(); setStatus('💥 You sunk their ' + res.name + '!'); }
     else if (res.hit) { mark[res.i] = 2; sfx.hit(); setStatus('🔥 HIT!'); }
     else { mark[res.i] = 1; sfx.miss(); setStatus('💦 Miss.'); }
     render();
