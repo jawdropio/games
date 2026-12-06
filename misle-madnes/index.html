@@ -20,6 +20,16 @@
   #shopbox h2 { margin:0 0 6px; text-align:center; }
   #shopbox button { font-size:17px; font-weight:700; padding:8px 12px; border-radius:10px; border:0; background:#ffd23f; cursor:pointer; text-align:left; }
   #shopbox button:disabled { opacity:.35; cursor:default; }
+  #shopbox { min-width:min(780px,94vw); }
+  #shopbox .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:12px; }
+  #shopbox .card { display:flex; flex-direction:column; align-items:center; gap:4px; padding:14px 10px; background:#2a2270; color:#fff; border:3px solid #ffd23f; border-radius:14px; text-align:center; font-size:19px; }
+  #shopbox .card:hover:not(:disabled) { background:#3a2fa0; transform:translateY(-2px); }
+  #shopbox .card .ic { font-size:48px; line-height:1; }
+  #shopbox .card .stats { font-size:16px; color:#cfe3ff; font-weight:600; }
+  #shopbox .card .price { background:#ffd23f; color:#222; border-radius:999px; padding:3px 14px; font-weight:800; font-size:17px; }
+  #shopbox .card small { font-size:12px; font-weight:500; color:#b9b3e8; }
+  #shopbox .shophead { display:flex; justify-content:space-between; gap:14px; font-weight:700; font-size:19px; }
+  #shopbox .close { background:#fff; text-align:center; }
   .cards { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
   .cards button { text-align:center !important; }
   .cards .ic { font-size:30px; display:block; }
@@ -39,6 +49,8 @@
   <button id="shopbtn">🛒 Shop (S)</button>
   <button id="roll">🎲 Roll (Space)</button>
   <button id="skip">⏭ Skip turn</button>
+  <button id="fleetbtn">🚢 Move fleet</button>
+  <button id="botbtn">🤖 Bot: ON</button>
 </div>
 <div id="shop"><div id="shopbox"></div></div>
 <div id="paused">⏸ Paused</div>
@@ -63,11 +75,12 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let botOn = true, botT = 0, fleet = false, slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
-  ships = []; slots = [3, 3];
+  ships = []; slots = [3, 3]; fleet = false; botT = 0;
+  TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
   turn = 0; phase = 'roll'; rolled = 0; dieShown = 1; selected = null; reach = null; attackable = []; busy = 0; t = 0; winner = null;
   document.getElementById('over').style.display = 'none';
@@ -102,28 +115,38 @@ const alive = p => ships.filter(s => s.team === p && s.hp > 0);
 
 function say(m) { document.getElementById('msg').textContent = m; }
 function updateUI() {
-  document.getElementById('roll').disabled = !(phase === 'roll') || !!winner;
-  document.getElementById('shopbtn').disabled = !(phase === 'roll') || !!winner;
-  document.getElementById('skip').disabled = !(phase === 'pick') || !!winner;
-  if (winner !== null) return;
+  const botTurn = botOn && turn === 1, over = winner !== null;
+  document.getElementById('roll').disabled = phase !== 'roll' || over || botTurn;
+  document.getElementById('shopbtn').disabled = phase !== 'roll' || over || botTurn;
+  document.getElementById('skip').disabled = phase !== 'pick' || over || botTurn;
+  const fb = document.getElementById('fleetbtn');
+  fb.disabled = phase !== 'pick' || fleet || over || botTurn || !alive(turn).length;
+  fb.textContent = '🚢 Move fleet 🪙' + 1000 * alive(turn).length;
+  if (over) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
   else if (phase === 'rolling') say('Rolling...');
-  else if (phase === 'pick') say(n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
+  else if (phase === 'pick') say(fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
 }
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
 function closeShop() { shopEl.style.display = 'none'; }
-function openShop() { if (phase !== 'roll' || paused || winner !== null) return; renderShop(); shopEl.style.display = 'grid'; }
+function openShop() { if (phase !== 'roll' || paused || winner !== null || botOn && turn === 1) return; renderShop(); shopEl.style.display = 'grid'; }
+function buyExpansion() { if (coins[turn] >= 5000) { coins[turn] -= 5000; slots[turn] += 3; sfx(900, .2); renderShop(); } }
 function renderShop() {
   const full = alive(turn).length >= slots[turn];
-  shopBox.innerHTML = '<h2>🛒 Shop · ' + TEAM[turn].name + ' · 🪙 ' + coins[turn] + ' · ⚓' + alive(turn).length + '/' + slots[turn] + '</h2>' +
-    '<div class="cards">' + TYPES.map((T, i) => '<button data-i="' + i + '"' + (coins[turn] < T.cost || full ? ' disabled' : '') + '><span class="ic">' + T.icon + '</span><b>' + T.name + '</b><br>♥' + T.hp + ' · 💥' + (T.sub ? '🎲' : T.dmg) + ' · 🪙' + T.cost + '<small>' + T.note + '</small></button>').join('') + '</div>' +
-    '<button id="shopexp"' + (coins[turn] < 5000 ? ' disabled' : '') + '>🧩 Expansion: +3 ship slots · 🪙5000</button>' +
-    '<button id="shopclose" style="background:#fff">Close</button>';
+  // everything for sale, cheapest first
+  const items = TYPES.map((T, i) => ({ i, T, cost: T.cost }));
+  items.push({ exp: true, cost: 5000 });
+  items.sort((a, b) => a.cost - b.cost || (a.exp ? 1 : 0) - (b.exp ? 1 : 0));
+  shopBox.innerHTML = '<h2>🛒 Shop</h2><div class="shophead"><span>' + TEAM[turn].name + '</span><span>🪙 ' + coins[turn] + '</span><span>⚓ ' + alive(turn).length + '/' + slots[turn] + ' ships</span></div><div class="cards">' +
+    items.map(it => it.exp
+      ? '<button class="card" data-exp="1"' + (coins[turn] < 5000 ? ' disabled' : '') + '><span class="ic">🧩</span><b>Expansion</b><span class="stats">+3 ship slots</span><span class="price">🪙 5000</span><small>Room for a bigger fleet</small></button>'
+      : '<button class="card" data-i="' + it.i + '"' + (coins[turn] < it.cost || full ? ' disabled' : '') + '><span class="ic">' + it.T.icon + '</span><b>' + it.T.name + '</b><span class="stats">♥ ' + it.T.hp + ' &nbsp; 💥 ' + (it.T.sub ? '🎲' : it.T.dmg) + '</span><span class="price">🪙 ' + it.cost + '</span><small>' + it.T.note + '</small></button>').join('') +
+    '</div><button id="shopclose" class="close">Close (S)</button>';
   shopBox.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => buy(+b.dataset.i));
+  shopBox.querySelector('button[data-exp]').onclick = buyExpansion;
   document.getElementById('shopclose').onclick = closeShop;
-  document.getElementById('shopexp').onclick = () => { if (coins[turn] >= 5000) { coins[turn] -= 5000; slots[turn] += 3; sfx(900, .2); renderShop(); } };
 }
 function buy(i) {
   const T = TYPES[i]; if (coins[turn] < T.cost || alive(turn).length >= slots[turn]) return;
@@ -136,8 +159,64 @@ function buy(i) {
   sfx(700, .15); say('Bought a ' + T.name + '! 🛒'); renderShop();
 }
 
-function roll() {
-  if (phase !== 'roll' || paused || winner !== null) return;
+function startFleet() {
+  if (phase !== 'pick' || fleet || paused || botOn && turn === 1) return;
+  const n = alive(turn).length, cost = 1000 * n;
+  if (!n) return;
+  if (coins[turn] < cost) { say('You need 🪙' + cost + ' to move the whole fleet!'); return; }
+  coins[turn] -= cost; fleet = true; for (const sh of ships) sh.acted = false;
+  sfx(600, .2); updateUI();
+}
+
+// ---------- the bot (Player 2) ----------
+function botStep() {
+  if (phase === 'roll') {
+    if (++botT < 50) return;
+    botT = 0; botShop(); roll(true);
+  } else if (phase === 'pick') {
+    if (++botT < 70) return;
+    botT = 0; botAct();
+  }
+}
+function botShop() {
+  for (let k = 0; k < 10; k++) {
+    if (alive(1).length >= slots[1]) {
+      if (coins[1] >= 5000 + TYPES[0].cost) { coins[1] -= 5000; slots[1] += 3; continue; }
+      break;
+    }
+    const opts = TYPES.map((T, i) => i).filter(i => TYPES[i].cost <= coins[1]);
+    if (!opts.length) break;
+    opts.sort((a, b) => TYPES[b].cost - TYPES[a].cost);
+    buy(opts[Math.floor(Math.random() * Math.min(3, opts.length))]);
+  }
+}
+function botAct() {
+  const mine = alive(1);
+  for (const sh of mine) { // hit something if it can
+    selectShip(sh);
+    if (attackable.length) {
+      const e = attackable.slice().sort((a, b) => TYPES[b.type].cost - TYPES[a.type].cost)[0];
+      return doAttack(sh, e);
+    }
+  }
+  const foes = ships.filter(e => e.team === 0 && visible(e));
+  let best = null, bd = 1e9;
+  for (const sh of mine) { // otherwise sail toward the nearest enemy (or the enemy shore)
+    const rc = computeReach(sh);
+    let tgt = { gx: dockCol(1), gy: sh.gy };
+    if (foes.length) tgt = foes.reduce((a, b) => dist(sh, a) <= dist(sh, b) ? a : b);
+    for (const [k] of rc) {
+      const [c, r] = k.split(',').map(Number);
+      if (c === sh.gx && r === sh.gy) continue;
+      const d = Math.abs(c - tgt.gx) + Math.abs(r - tgt.gy);
+      if (d < bd || d === bd && Math.random() < 0.3) { bd = d; best = { sh, c, r }; }
+    }
+  }
+  if (best) { selectShip(best.sh); doMove(best.sh, best.c, best.r); } else endTurn();
+}
+
+function roll(fromBot) {
+  if (phase !== 'roll' || paused || winner !== null || botOn && turn === 1 && !fromBot) return;
   phase = 'rolling'; busy = 45; rolled = 1 + Math.floor(Math.random() * 6);
   updateUI();
 }
@@ -185,12 +264,16 @@ function update() { // exactly 60 times per second
     if (t % 4 === 0) { dieShown = 1 + Math.floor(Math.random() * 6); sfx(300 + dieShown * 40, .04); }
     if (--busy <= 0) { dieShown = rolled; phase = 'pick'; sfx(800, .2); updateUI(); }
   } else if (phase === 'busy') {
-    if (--busy <= 0) endTurn();
+    if (--busy <= 0) {
+      if (fleet && alive(turn).some(x => !x.acted)) { phase = 'pick'; updateUI(); } else endTurn();
+    }
   }
+  if (botOn && turn === 1 && winner === null) botStep();
 }
 
 function endTurn() {
   selected = null; reach = null; attackable = [];
+  fleet = false; for (const sh of ships) sh.acted = false;
   for (const sh of ships) if (sh.docked) sh.hp = 0; // ships that reached the enemy shore are done
   if (alive(1 - turn).length === 0 && coins[1 - turn] < MINCOST) {
     winner = turn; phase = 'over'; updateUI();
@@ -201,11 +284,12 @@ function endTurn() {
   turn = 1 - turn; focusCam(turn === 0 ? 0 : COLS, true); phase = 'roll'; rolled = 0; updateUI();
 }
 
-function doMove(s, c, r) { s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
+function doMove(s, c, r) { s.acted = true; s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
   if (s.surfaced) s.surfaced = false; // sub dives again when it moves
   if (isLandCell(c)) { s.docked = true; coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5000: +' + (TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
 
 function doAttack(a, e) {
+  a.acted = true;
   const planes = TYPES[a.type].range && dist(a, e) <= TYPES[a.type].range;
   // go to the closest reachable square next to the enemy, then hit it (carrier planes fly, so it stays put)
   let best = null, bd = 99;
@@ -229,13 +313,13 @@ function doAttack(a, e) {
 }
 
 function click(e) {
-  if (paused || phase !== 'pick') return;
+  if (paused || phase !== 'pick' || botOn && turn === 1) return;
   const r = cv.getBoundingClientRect();
   const c = Math.floor((e.clientX - r.left - ox) / cell), row = Math.floor((e.clientY - r.top - oy) / cell);
   if (c < 0 || row < 0 || c >= COLS || row >= ROWS) return;
   let hit = shipAt(c, row);
   if (hit && !visible(hit)) hit = null; // can't click a hidden sub
-  if (hit && hit.team === turn) { selectShip(hit); return; }
+  if (hit && hit.team === turn) { if (hit.acted) { say('That ship already moved!'); return; } selectShip(hit); return; }
   if (!selected) { say('Pick one of your ships first!'); return; }
   if (hit && attackable.includes(hit)) { doAttack(selected, hit); return; }
   if (hit) { say('Too far to hit! Roll was ' + rolled + '.'); return; }
@@ -355,7 +439,7 @@ function draw() {
   ctx.textAlign = 'left'; ctx.font = '700 20px system-ui'; ctx.fillStyle = TEAM[turn].color;
   ctx.fillText('● ' + TEAM[turn].name + '\'s turn', W / 2 - 100, dy + 12);
   ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
-  ctx.fillText('🪙 P1: ' + coins[0] + ' (⚓' + alive(0).length + '/' + slots[0] + ')    🪙 P2: ' + coins[1] + ' (⚓' + alive(1).length + '/' + slots[1] + ')', W / 2 - 100, dy + 40);
+  ctx.fillText('🪙 P1: ' + coins[0] + ' (⚓' + alive(0).length + '/' + slots[0] + ')    🪙 ' + (botOn ? 'Bot' : 'P2') + ': ' + coins[1] + ' (⚓' + alive(1).length + '/' + slots[1] + ')', W / 2 - 100, dy + 40);
 }
 
 // Fixed 60-updates-per-second loop
@@ -372,17 +456,23 @@ function setPause(p) {
   document.getElementById('pause').textContent = p ? '▶ Play' : '⏸ Pause';
 }
 document.getElementById('pause').onclick = () => setPause(!paused);
-document.getElementById('roll').onclick = roll;
+document.getElementById('roll').onclick = () => roll();
+document.getElementById('fleetbtn').onclick = startFleet;
+document.getElementById('botbtn').onclick = () => {
+  botOn = !botOn; botT = 0; TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
+  document.getElementById('botbtn').textContent = '🤖 Bot: ' + (botOn ? 'ON' : 'OFF'); updateUI();
+};
 document.getElementById('camL').onclick = () => camT -= 5;
 document.getElementById('camR').onclick = () => camT += 5;
 addEventListener('wheel', e => { camT += Math.sign(e.deltaY || e.deltaX) * 2; });
 document.getElementById('shopbtn').onclick = openShop;
-document.getElementById('skip').onclick = () => { if (phase === 'pick' && !paused) endTurn(); };
+document.getElementById('skip').onclick = () => { if (phase === 'pick' && !paused && !(botOn && turn === 1)) endTurn(); };
 document.getElementById('again').onclick = newGame;
 addEventListener('keydown', e => {
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPause(!paused);
   else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') camT -= 3;
   else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') camT += 3;
+  else if (e.key === 'c' || e.key === 'C') { coins[botOn ? 0 : turn] += 100000; say('💰 +100,000 coins!'); sfx(900, .3); if (shopEl.style.display === 'grid') renderShop(); }
   else if (e.key === 's' || e.key === 'S') { if (shopEl.style.display === 'grid') closeShop(); else openShop(); }
   else if (e.key === ' ') { e.preventDefault(); roll(); }
 });
