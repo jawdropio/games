@@ -40,6 +40,8 @@ const TYPES = [
   { name: 'Battleship', hp: 6, dmg: 3, size: 0.95 },
   { name: 'Submarine',  hp: 3, dmg: 2, size: 0.6 },              // hides from enemies unless they get close
   { name: 'Carrier',    hp: 8, dmg: 1, size: 1.05, range: 4 },   // planes hit enemies up to 4 squares away
+  { name: 'Cruiser',    hp: 5, dmg: 2, size: 0.85 },
+  { name: 'Bomber Jet', hp: 2, dmg: 4, size: 0.75, fly: true },  // flies over ships and land, moves double, hits hard
 ];
 const TEAM = [
   { name: 'Player 1', color: '#ffd23f' },
@@ -54,9 +56,9 @@ function newGame() {
   const rows = [[1, 3, 6], [2, 4, 5]];
   for (let p = 0; p < 2; p++) {
     const col = p === 0 ? LAND : COLS - LAND - 1;
-    const order = p === 0 ? [0, 3, 1, 4, 2] : [2, 4, 1, 3, 0];
+    const order = p === 0 ? [0, 3, 1, 5, 4, 6, 2] : [2, 6, 4, 5, 1, 3, 0];
     order.forEach((ty, i) => {
-      const rr = [1, 3, 5, 7, 10][i];
+      const rr = [1, 3, 4, 6, 7, 9, 10][i];
       ships.push({ team: p, type: ty, hp: TYPES[ty].hp, gx: col, gy: rr, x: col, y: rr });
     });
   }
@@ -105,15 +107,21 @@ function computeReach(s) {
   const dist = new Map(); const key = (c, r) => c + ',' + r;
   dist.set(key(s.gx, s.gy), 0);
   let frontier = [[s.gx, s.gy]];
-  for (let step = 1; step <= rolled; step++) {
+  const fly = TYPES[s.type].fly, maxStep = rolled * (fly ? 2 : 1);
+  for (let step = 1; step <= maxStep; step++) {
     const next = [];
     for (const [c, r] of frontier) for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       const nc = c + dc, nr = r + dr;
-      if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS || isLandCell(nc) && !(nc === s.gx && false)) continue;
-      if (dist.has(key(nc, nr)) || shipAt(nc, nr)) continue;
+      if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS ) continue;
+      if (!fly && (isLandCell(nc) || shipAt(nc, nr))) continue;
+      if (dist.has(key(nc, nr))) continue;
       dist.set(key(nc, nr), step); next.push([nc, nr]);
     }
     frontier = next;
+  }
+  if (fly) for (const k of [...dist.keys()]) { // jets fly over anything but must land on empty water
+    const [c, r] = k.split(',').map(Number);
+    if (!(c === s.gx && r === s.gy) && (isLandCell(c) || shipAt(c, r))) dist.delete(k);
   }
   return dist;
 }
@@ -206,6 +214,10 @@ function drawShip(s) {
     ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
+  } else if (s.type === 6) { // bomber jet
+    ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(-L / 2, -Wd * 0.9); ctx.lineTo(-L * 0.25, 0); ctx.lineTo(-L / 2, Wd * 0.9);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.ellipse(L * 0.1, 0, L * 0.12, Wd * 0.14, 0, 0, 7); ctx.fill();
   } else {
     ctx.beginPath();
     ctx.moveTo(-L / 2, -Wd / 2); ctx.lineTo(L / 2 - Wd / 2, -Wd / 2); ctx.lineTo(L / 2, 0);
@@ -217,7 +229,7 @@ function drawShip(s) {
     ctx.fillStyle = '#fff'; ctx.fillRect(-L * 0.38, -Wd * 0.04, L * 0.6, Wd * 0.08);
     ctx.fillStyle = TEAM[s.team].color; ctx.fillRect(L * 0.1, -Wd * 0.48, L * 0.12, Wd * 0.2);
   }
-  if (s.type === 2) { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.2, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.2, Wd * 0.24); }
+  if (s.type === 2 || s.type === 5) { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.2, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.2, Wd * 0.24); }
   ctx.restore();
   // health bar
   const bw = cell * 0.85, bx = px - bw / 2, by = py - cell * 0.5 - 2;
@@ -267,7 +279,7 @@ function draw() {
   ctx.textAlign = 'left'; ctx.font = '700 20px system-ui'; ctx.fillStyle = TEAM[turn].color;
   ctx.fillText('● ' + TEAM[turn].name + '\'s turn', W / 2 - 100, dy + 12);
   ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
-  ctx.fillText('Speed ♥2 · Sub ♥3 · Destroyer ♥4 · Battleship ♥6 · Carrier ♥8', W / 2 - 100, dy + 40);
+  ctx.fillText('Jet ♥2 · Speed ♥2 · Sub ♥3 · Destroyer ♥4 · Cruiser ♥5 · Battleship ♥6 · Carrier ♥8', W / 2 - 100, dy + 40);
 }
 
 // Fixed 60-updates-per-second loop
