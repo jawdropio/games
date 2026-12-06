@@ -36,6 +36,7 @@
   #panel button:disabled { opacity:.5; cursor:default; }
   #panel input { font:inherit; font-weight:800; font-size:18px; width:130px; text-align:center; text-transform:uppercase; padding:8px; border-radius:10px; border:2px solid #4b3a9e; background:#120b2e; color:#fff; }
   .code { font-size:30px; font-weight:900; letter-spacing:3px; color:#ffb020; }
+  #panel textarea { width:min(440px, 86vw); height:70px; font:12px monospace; background:#120b2e; color:#fff; border:2px solid #4b3a9e; border-radius:8px; padding:6px; resize:none; }
   #practiceUI { position:fixed; left:12px; top:96px; z-index:6; display:none; background:rgba(10,6,30,.85); border:2px solid #4b3a9e; border-radius:12px; padding:8px 10px; font-size:13px; max-width:300px; }
   #practiceUI button { font-size:16px; padding:4px 8px; border-radius:8px; margin:2px; }
   #practiceUI #pGuns { display:flex; flex-wrap:wrap; margin:4px 0; }
@@ -639,6 +640,150 @@
     ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText('🧊 ' + Math.ceil(f.stun / 60) + 's', 0, -32);
     ctx.restore();
   }
+  // ---------- Online play with a friend (no server: you swap two secret codes) ----------
+  let netRole = null, netPC = null, netDC = null, netConnected = false, remoteIn = {}, guestN = 0, snapN = 0, obsN = 0, guestActs = { b: null, w: false };
+  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  const encCode = d => btoa(unescape(encodeURIComponent(JSON.stringify(d))));
+  const decCode = t => JSON.parse(decodeURIComponent(escape(atob(String(t).replace(/\s+/g, '')))));
+  function waitIce(pc) {
+    return new Promise(res => {
+      if (pc.iceGatheringState === 'complete') return res();
+      const done = () => { if (pc.iceGatheringState === 'complete') { pc.removeEventListener('icegatheringstatechange', done); res(); } };
+      pc.addEventListener('icegatheringstatechange', done); setTimeout(res, 5000);
+    });
+  }
+  function netSend(o) { try { if (netDC && netDC.readyState === 'open') netDC.send(JSON.stringify(o)); } catch (e) {} }
+  function netClose() { netConnected = false; try { if (netDC) netDC.close(); } catch (e) {} try { if (netPC) netPC.close(); } catch (e) {} netDC = netPC = null; netRole = null; remoteIn = {}; }
+  function netLost() { if (!netRole) return; netClose(); state = 'menu'; showMenu('🌐 The connection ended. Start a new online game any time!'); }
+  function setupChannel(ch) {
+    netDC = ch;
+    ch.onopen = () => { netConnected = true; if (netRole === 'host') { aimbot = false; aimPro = false; mode = '2p'; score1 = score2 = 0; mapSeed = randMap(); startRound(); netSend({ t: 'start', seed: mapSeed }); } };
+    ch.onmessage = e => { try { handleNet(JSON.parse(e.data)); } catch (err) {} };
+    ch.onclose = () => { if (netRole && netConnected) netLost(); };
+  }
+  async function hostStart() {
+    netClose(); netRole = 'host'; netPC = new RTCPeerConnection(ICE);
+    setupChannel(netPC.createDataChannel('game'));
+    await netPC.setLocalDescription(await netPC.createOffer()); await waitIce(netPC);
+    return encCode(netPC.localDescription);
+  }
+  async function hostAccept(code) { await netPC.setRemoteDescription(decCode(code)); }
+  async function guestJoin(code) {
+    netClose(); netRole = 'guest'; netPC = new RTCPeerConnection(ICE);
+    netPC.ondatachannel = e => setupChannel(e.channel);
+    await netPC.setRemoteDescription(decCode(code));
+    await netPC.setLocalDescription(await netPC.createAnswer()); await waitIce(netPC);
+    return encCode(netPC.localDescription);
+  }
+  // --- host: the friend is "player 2" ---
+  function updateRemote() {
+    const r = remoteIn;
+    if (bot.dead) return;
+    if (bot.stun > 0) { bot.stun--; return; }
+    let mx = +r.mx || 0, my = +r.my || 0; const m = Math.hypot(mx, my); if (m > 1) { mx /= m; my /= m; }
+    const sp2 = bot.slow > 0 ? 1.6 : 3.2; moveFighter(bot, mx * sp2, my * sp2);
+    if (typeof r.aim === 'number') bot.aim = r.aim;
+    if (bot.cd > 0) bot.cd--;
+    const gi = (r.gun | 0); bot.gun = gi >= 0 && gi < GUNS.length && !GUNS[gi].secret ? gi : 0;
+    if (r.fire && bot.cd <= 0) fire(bot, 'p2', bot.gun);
+    if (r.b) { tryBuild(bot, +r.b.x || bot.x, +r.b.y || bot.y); r.b = null; }
+    if (r.w) { placePuddle(bot); r.w = false; }
+  }
+  const FNAMES = ['x', 'y', 'aim', 'hp', 'maxHp', 'dead', 'skin', 'color', 'cd', 'maxCd', 'flash', 'burn', 'slow', 'stun', 'frozen', 'shield', 'invuln', 'bonusHp', 'blocks', 'water', 'gun'];
+  const r1 = v => Math.round((v || 0) * 10) / 10;
+  function hostSnap() {
+    if (!netConnected || (++snapN & 1)) return;
+    const f = fighters.map(o => [r1(o.x), r1(o.y), Math.round((o.aim || 0) * 100) / 100, r1(o.hp), o.maxHp, o.dead ? 1 : 0, o.skin || '', o.color, o.cd | 0, o.maxCd | 0, o.flash | 0, o.burn | 0, o.slow | 0, o.stun | 0, o.frozen ? 1 : 0, o.shield | 0, o.invuln | 0, r1(o.bonusHp), o.blocks | 0, o.water | 0, o.gun | 0]);
+    const msg = { t: 's', f, b: bullets.map(b => [Math.round(b.x), Math.round(b.y), r1(b.vx), r1(b.vy), b.r, b.gi | 0, b.owner, b.hue || '', b.color, b.life | 0]), p: puddles.map(p => [Math.round(p.x), Math.round(p.y), p.r, p.t | 0]), sc: [score1, score2] };
+    if (++obsN % 10 === 1) msg.o = obstacles.map(o => [Math.round(o.x), Math.round(o.y), Math.round(o.w), Math.round(o.h), o.type, o.hp | 0, o.maxHp | 0, o.team === undefined ? -1 : o.team, o.lvl | 0]);
+    netSend(msg);
+  }
+  // --- guest: shows what the host sends, and sends back what you press ---
+  function guestStart(seed) {
+    mode = '2p'; mapSeed = seed; aimbot = false; aimPro = false;
+    setArena(MAP_W, MAP_H);
+    const mp = genMap(seed, 'battle'); theme = mp.theme; cv.style.background = theme.floor; bgImg = makeBackground(seed, theme);
+    obstacles = mp.obstacles; portals = mp.portals; hides = []; cpads = []; cats = []; holes = []; lavaPools = []; zaps = []; puddles = []; trails = []; parts = []; bullets = []; flags = null; ctfPhase = 0; pads = []; rainFx = [];
+    const a = makeFighter(80, H / 2, '#4fd1ff', false), b = makeFighter(W - 80, H / 2, '#ff6b9a', false); a.team = 0; b.team = 1;
+    fighters = [a, b]; bot = a; player = b; foe = a; player.gun = startGun(); guestActs = { b: null, w: false };
+    state = 'play'; showOverlay(false); toast = { text: '🌐 Online match! Good luck!', t: 120 };
+  }
+  function applySnap(m) {
+    if (!fighters || fighters.length < 2) return;
+    m.f.forEach((a, i) => { const f = fighters[i]; if (!f) return; FNAMES.forEach((n, k) => { if (n === 'gun' && i === 1) return; let v = a[k]; if (n === 'dead' || n === 'frozen') v = !!v; else if (n === 'skin') v = v || undefined; f[n] = v; }); });
+    bullets = m.b.map(a => ({ x: a[0], y: a[1], vx: a[2], vy: a[3], r: a[4], gi: a[5], owner: a[6], hue: a[7] || null, color: a[8], life: a[9] }));
+    puddles = m.p.map(a => ({ x: a[0], y: a[1], r: a[2], t: a[3] }));
+    if (m.o) obstacles = m.o.map(a => ({ x: a[0], y: a[1], w: a[2], h: a[3], type: a[4], hp: a[5], maxHp: a[6], team: a[7] < 0 ? undefined : a[7], lvl: a[8], aim: a[7] === 0 ? 0 : Math.PI }));
+    score1 = m.sc[0]; score2 = m.sc[1];
+  }
+  function guestInput() {
+    let mx = 0, my = 0;
+    if (keys['a'] || keys['arrowleft']) mx--; if (keys['d'] || keys['arrowright']) mx++; if (keys['w'] || keys['arrowup']) my--; if (keys['s'] || keys['arrowdown']) my++;
+    const m = Math.hypot(mx, my); if (m) { mx /= m; my /= m; }
+    if (touch.dx || touch.dy) { mx = touch.dx; my = touch.dy; }
+    let aim = player.aim;
+    if (isTouch && Date.now() - touch.lastAim > 2500) aim = Math.atan2(bot.y - player.y, bot.x - player.x); else aim = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+    player.aim = aim;
+    const o = { t: 'i', mx: Math.round(mx * 100) / 100, my: Math.round(my * 100) / 100, aim: Math.round(aim * 100) / 100, fire: (mouse.down || keys[' '] || touch.fire) ? 1 : 0, gun: player.gun, b: guestActs.b, w: guestActs.w };
+    guestActs = { b: null, w: false }; return o;
+  }
+  function guestTick() { if (toast && toast.t > 0) toast.t--; if ((guestN++ & 1) === 0) netSend(guestInput()); }
+  function handleNet(m) {
+    if (m.t === 'i') remoteIn = m;
+    else if (m.t === 'start' && netRole === 'guest') guestStart(m.seed);
+    else if (m.t === 's' && netRole === 'guest') applySnap(m);
+    else if (m.t === 'over' && netRole === 'guest') {
+      state = 'over'; sfx[m.hw ? 'lose' : 'win']();
+      showOverlay(true, m.hw ? '💥 Your friend wins!' : '🎉 You win!', 'Score: You <b>' + m.s2 + '</b> – <b>' + m.s1 + '</b> Friend<br>Waiting for the host to start the next round...', 'Leave', () => leaveMatch(true), false);
+    }
+  }
+  function hostNext() { startRound(); netSend({ t: 'start', seed: mapSeed }); }
+  function hostOver(won) {
+    won ? score1++ : score2++; mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
+    showOverlay(true, won ? '🎉 You win!' : '💥 Your friend wins!', 'Score: You <b>' + score1 + '</b> – <b>' + score2 + '</b> Friend', 'Next round', hostNext, false, p => {
+      const b = document.createElement('button'); b.textContent = '🚪 Stop playing'; b.onclick = () => leaveMatch(true); p.appendChild(b);
+    });
+  }
+  // --- screens ---
+  function showOnline() {
+    showOverlay(true, '🌐 Play a friend online', '<small>You and a friend swap two secret codes (no server, no chat, no names).<br>⚠️ Only play with someone you know, and ask your dad first. Never share your codes with strangers.<br>You both need to open the game from the same website.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
+      if (typeof RTCPeerConnection === 'undefined') { const d = document.createElement('div'); d.textContent = 'Sorry, this browser cannot do online play.'; p.appendChild(d); return; }
+      const row = document.createElement('div'); row.className = 'row';
+      const h = document.createElement('button'); h.textContent = '🏠 Host a game'; h.onclick = showHost;
+      const j = document.createElement('button'); j.textContent = '🔌 Join a game'; j.onclick = showJoin;
+      row.append(h, j); p.appendChild(row);
+    });
+  }
+  function codeBox(p, label, readOnly) {
+    const l = document.createElement('div'); l.textContent = label; l.style.fontWeight = '700'; p.appendChild(l);
+    const t = document.createElement('textarea'); t.readOnly = !!readOnly; t.spellcheck = false; t.addEventListener('keydown', e => e.stopPropagation()); p.appendChild(t); return t;
+  }
+  function copyBtn(p, box) {
+    const b = document.createElement('button'); b.textContent = '📋 Copy';
+    b.onclick = () => { box.select(); try { navigator.clipboard.writeText(box.value); b.textContent = '✅ Copied!'; } catch (e) { try { document.execCommand('copy'); b.textContent = '✅ Copied!'; } catch (e2) {} } };
+    p.appendChild(b);
+  }
+  function showHost() {
+    showOverlay(true, '🏠 Host a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
+      const code = codeBox(p, '1. Send this code to your friend:', true); code.value = 'Making your code...'; copyBtn(p, code);
+      const reply = codeBox(p, "2. Paste your friend's code here:", false);
+      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
+      const go = document.createElement('button'); go.textContent = '🔗 Connect!';
+      go.onclick = async () => { try { status.textContent = 'Connecting...'; await hostAccept(reply.value); status.textContent = 'Waiting for your friend to connect...'; } catch (e) { status.textContent = "That code didn't work. Ask your friend to make a new one."; } };
+      p.append(go, status);
+      hostStart().then(c => { code.value = c; }).catch(() => { code.value = ''; status.textContent = 'Could not make a code. Is the internet on?'; });
+    });
+  }
+  function showJoin() {
+    showOverlay(true, '🔌 Join a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
+      const hostCode = codeBox(p, "1. Paste the host's code here:", false);
+      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
+      const go = document.createElement('button'); go.textContent = '✅ Make my code';
+      const mine = codeBox(p, '2. Send this code back to the host:', true);
+      go.onclick = async () => { try { status.textContent = 'Making your code...'; mine.value = await guestJoin(hostCode.value); status.textContent = 'Now send your code to the host. When they press Connect, the game starts!'; } catch (e) { status.textContent = "That code didn't work. Ask the host for a new one."; } };
+      p.insertBefore(go, mine.previousSibling); copyBtn(p, mine); p.appendChild(status);
+    });
+  }
   // ---------- Practice Range ----------
   let floats = [], dmgLog = [], practiceT = 0, pKey = '';
   const practiceObstacles = () => [
@@ -742,6 +887,7 @@
       '<b>Ghost Boots</b> (Armory): hold G to float through walls<br>' +
       '🌀 <b>Portals</b> teleport you across the map. 🕳️ <b>Enemies dig underground</b> to escape. Click a dashed circle (or press <b>U</b> near it) to build a <b>cannon</b> for 🪙100: you get the coins back if you WIN!<br>' +
       '🚩 <b>Capture the Flag:</b> grab the other flag and run it to your base. First to 3 wins! Hold <b>E</b> to dig tunnels with your shovel.<br>' +
+      '🌐 <b>Online:</b> host a game or join a friend. You swap two long codes (copy and paste), then it is a duel! Only play friends you know, and ask your dad first.<br>' +
       '🎯 <b>Practice Range:</b> every gun is unlocked so you can try them before you buy. Press <b>[</b> and <b>]</b> to try different levels, <b>R</b> for new targets.<br>' +
       '🤝 <b>2v2, 3v3, 4v4:</b> you and bots on your team fight the other team of bots. Last team standing wins!<br>' +
       '👥 <b>Local 2 Players:</b> P1 = WASD + mouse. P2 = arrow keys, Enter shoots, Shift builds, / switches gun, . drops water.<br>' +
@@ -758,7 +904,7 @@
       upd(); p.appendChild(mr);
       const grid = document.createElement('div'); grid.className = 'cards';
       for (const [icon, name, sub, fn] of [
-        ['🎯', 'Practice Range', 'try every gun, no pressure', newPractice], ['⚔️', 'Duel', '1 vs 1 against a bot', newGame1P], ['🚩', 'Capture the Flag', '1 vs 1 • dig tunnels', newCTF], ['👥', 'Local 2 Players', 'same computer', newGame2P],
+        ['🌐', 'Online with a friend', 'host or join • swap codes', showOnline], ['🎯', 'Practice Range', 'try every gun, no pressure', newPractice], ['⚔️', 'Duel', '1 vs 1 against a bot', newGame1P], ['🚩', 'Capture the Flag', '1 vs 1 • dig tunnels', newCTF], ['👥', 'Local 2 Players', 'same computer', newGame2P],
         ['🤝', '2 vs 2', 'you + 1 bot vs 2 bots', () => newTeam(2)], ['🛡️', '3 vs 3', 'you + 2 bots vs 3 bots', () => newTeam(3)], ['🏰', '4 vs 4', 'you + 3 bots vs 4 bots', () => newTeam(4)],
       ]) { const b = document.createElement('button'); b.className = 'card'; b.innerHTML = '<span style="font-size:32px">' + icon + '</span><br><b>' + name + '</b><br><small>' + sub + '</small>'; b.onclick = fn; grid.appendChild(b); }
       p.appendChild(grid);
@@ -996,6 +1142,7 @@
     });
   }
   function leaveMatch(sure) {
+    if (netRole) { netClose(); state = 'menu'; sfx.lose(); showMenu('🚪 You left the online game.'); return; }
     if (roundSpent > 0 && !sure) { // you paid for a cannon: leaving counts like losing, so ask first
       showOverlay(true, '🚪 Leave the match?', 'If you leave, you lose the 🪙' + roundSpent + ' you spent on your cannon.', 'Keep playing', showPauseScreen, false, p => {
         const b = document.createElement('button'); b.textContent = '🚪 Yes, leave'; b.onclick = () => leaveMatch(true); p.appendChild(b);
@@ -1242,7 +1389,8 @@
   function hideTick() { // standing in a hiding box makes you invisible to bots and safe from bullets (shooting gives you away)
     for (const f of fighters) { if (f.revealT > 0) f.revealT--; f.hidden = !f.dead && !(f.revealT > 0) && hides.some(h => f.x > h.x && f.x < h.x + h.w && f.y > h.y && f.y < h.y + h.h); }
   }
-  function useJagwire() { // V: 3 extra hearts + your Jagwire pet that scares enemies into hiding
+  function useJagwire() {
+    if (netRole) return false; // V: 3 extra hearts + your Jagwire pet that scares enemies into hiding
     if (!own(9) || player.gun !== 9 || player.dead || jagCd > 0) return false;
     if (mode === 'ctf' && ctfPhase > 0) return false;
     jagCd = 1500; player.bonusHp = 12; player.bonusT = 1800; cats.push({ x: player.x, y: player.y, t: 1200, dir: 1 });
@@ -1365,6 +1513,7 @@
       player.storm = 240; [500, 700, 900].forEach((f, i) => setTimeout(() => beep(f, 0.14, 'triangle', 0.08), i * 80)); } },
   };
   function usePower() {
+    if (netRole) return false; // no skin powers in online games
     const pw = POWERS[player.skin];
     if (!pw || player.dead || player.rainCd > 0) return false;
     if (mode === 'ctf' && ctfPhase > 0) return false;
@@ -1372,6 +1521,7 @@
   }
   function makeItRain() { return usePower(); }
   function placePuddle(f) {
+    if (netRole === 'guest') { guestActs.w = true; return true; }
     const free = aimbot && f === player;
     if (f.dead || (!free && f.water < 1)) return false;
     if (!free) f.water--;
@@ -1417,6 +1567,7 @@
   const botCdMul = () => diff().cd * Math.max(0.6, 1 - (round - 1) * 0.05);
 
   function tryBuild(p = player, tx = mouse.x, ty = mouse.y) {
+    if (netRole === 'guest') { guestActs.b = { x: Math.round(tx), y: Math.round(ty) }; return; }
     if (p.blocks < 1 && !(aimbot && p === player)) return;
     const gx = Math.floor(tx / GRID) * GRID, gy = Math.floor(ty / GRID) * GRID;
     if (gx < 0 || gy < 0 || gx + GRID > W || gy + GRID > H) return;
@@ -1440,10 +1591,10 @@
   function update() {
     // player
     let mx = 0, my = 0;
-    if (keys['a'] || (mode !== '2p' && keys['arrowleft'])) mx--;
-    if (keys['d'] || (mode !== '2p' && keys['arrowright'])) mx++;
-    if (keys['w'] || (mode !== '2p' && keys['arrowup'])) my--;
-    if (keys['s'] || (mode !== '2p' && keys['arrowdown'])) my++;
+    if (keys['a'] || ((mode !== '2p' || netRole === 'host') && keys['arrowleft'])) mx--;
+    if (keys['d'] || ((mode !== '2p' || netRole === 'host') && keys['arrowright'])) mx++;
+    if (keys['w'] || ((mode !== '2p' || netRole === 'host') && keys['arrowup'])) my--;
+    if (keys['s'] || ((mode !== '2p' || netRole === 'host') && keys['arrowdown'])) my++;
     if (mx || my) { const m = Math.hypot(mx, my); mx /= m; my /= m; }
     if (touch.dx || touch.dy) { mx = touch.dx; my = touch.dy; }
     if (mode === 'ctf' && keys['e'] && !player.dead && ++player.digT >= shovelDelay(shovel())) { player.digT = 0; dig(player, player.aim, shovel()); }
@@ -1513,7 +1664,7 @@
       else if (ctfPhase <= 0) turretTick();
       if (dirtDirty && ++dirtTick % 20 === 0) mergeDirt();
     }
-    if (mode === '2p') updateP2(); else for (const f of fighters) if (f !== player && f.isBot && !f.dead) { if (f.burrow) { burrowTick(f); continue; } if (f.stun > 0) { f.stun--; continue; } if (mode === 'ctf' && ctfPhase > 0) { botFortify(f); continue; } updateBot(f); }
+    if (mode === '2p') { if (netRole === 'host') updateRemote(); else updateP2(); } else for (const f of fighters) if (f !== player && f.isBot && !f.dead) { if (f.burrow) { burrowTick(f); continue; } if (f.stun > 0) { f.stun--; continue; } if (mode === 'ctf' && ctfPhase > 0) { botFortify(f); continue; } updateBot(f); }
     for (const f of fighters) if (f !== player && f.blocks < MAX_BLOCKS && ++f.blockT >= 150) { f.blocks++; f.blockT = 0; }
 
     // bullets
@@ -1571,6 +1722,7 @@
     if (shake > 0) shake--;
     if (toast && toast.t > 0) toast.t--;
 
+    if (netRole === 'host') hostSnap();
     if (mode === 'ctf') ctfTick();
     else {
       for (const f of fighters) if (!f.dead && f.hp <= 0) { if (f === player && player.skin === 'tux' && !player.usedRevive) { reviveTux(); continue; } f.dead = true; burst(f.x, f.y, f.color, 22); sfx.hit(); if (player.skin === 'tux' && f.team !== player.team && mode !== 'practice') { coins += 10; player.hp = Math.min(player.maxHp, player.hp + 5); toast = { text: '💰 +10 coins!', t: 70 }; } }
@@ -1813,6 +1965,7 @@
 
   function endRound(won) {
     state = 'over';
+    if (mode === '2p' && netRole === 'host') { hostOver(won); return; }
     if (mode === '2p') {
       won ? score1++ : score2++; layoutIdx++; mapSeed = randMap(); sfx.win();
       showOverlay(true, '🏆 Player ' + (won ? '1' : '2') + ' wins!', 'Score: P1 <b>' + score1 + '</b> – <b>' + score2 + '</b> P2', 'Next round', startRound, false, p => {
@@ -2207,15 +2360,15 @@
         if (f.bonusHp > 0) { ctx.globalAlpha = 1; ctx.font = '22px system-ui, sans-serif'; for (let i = 0; i < Math.ceil(f.bonusHp / 4); i++) ctx.fillText('💛', x + 154 + i * 28, 36); }
         ctx.globalAlpha = 1; ctx.font = '700 20px system-ui, sans-serif';
       };
-      bar(16, 150, player, '#4fd1ff', mode === '2p' ? 'P1' : 'YOU', false);
+      bar(16, 150, player, '#4fd1ff', netRole ? 'YOU' : mode === '2p' ? 'P1' : 'YOU', false);
       if (mode === 'team') {
         const mini = (x, y, f, col, right) => { ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(x, y, 110, 8); ctx.fillStyle = col; const w = 110 * Math.max(0, f.hp) / f.maxHp; ctx.fillRect(right ? x + 110 - w : x, y, w, 8); if (f.dead) { ctx.font = '12px system-ui'; ctx.textAlign = right ? 'right' : 'left'; ctx.fillStyle = '#fff'; ctx.fillText('💀', right ? x - 4 : x + 114, y - 2); } };
         let ai = 0, ei = 0;
         for (const f of fighters) { if (f === player) continue; if (f.team === 0) mini(16, 62 + (ai++) * 16, f, f.color, false); else mini(W - 126, 14 + (ei++) * 16, f, f.color, true); }
-      } else bar(W - 166, 150, bot, '#ff6b9a', mode === '2p' ? 'P2' : mode === 'practice' ? 'TARGET' : 'BOT', true);
+      } else bar(W - 166, 150, bot, '#ff6b9a', netRole ? 'FRIEND' : mode === '2p' ? 'P2' : mode === 'practice' ? 'TARGET' : 'BOT', true);
       ctx.textAlign = 'center'; ctx.fillStyle = '#cfc8f5';
-      ctx.fillText(mode === 'practice' ? '🎯 PRACTICE RANGE – nothing here counts!   Damage per second: ' + (Math.round(dmgLog.reduce((a, e) => a + e.d, 0) / 5 * 10) / 10) : mode === 'team' ? '⚔️ ' + teamSize + ' vs ' + teamSize + '  •  Round ' + round + '  •  Streak ' + wins : mode === 'ctf' ? 'You ' + caps1 + ' – ' + caps2 + ' Bot  (first to ' + CTF_WIN + ')' : mode === '2p' ? 'P1 ' + score1 + ' – ' + score2 + ' P2' : 'Round ' + round + '  •  Streak ' + wins, W / 2, 12);
-      ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#a99ee0'; ctx.fillText(mode === '2p' ? '👥 2 Players' : diff().label, W / 2, 38);
+      ctx.fillText(mode === 'practice' ? '🎯 PRACTICE RANGE – nothing here counts!   Damage per second: ' + (Math.round(dmgLog.reduce((a, e) => a + e.d, 0) / 5 * 10) / 10) : mode === 'team' ? '⚔️ ' + teamSize + ' vs ' + teamSize + '  •  Round ' + round + '  •  Streak ' + wins : mode === 'ctf' ? 'You ' + caps1 + ' – ' + caps2 + ' Bot  (first to ' + CTF_WIN + ')' : mode === '2p' ? (netRole ? 'You ' + (netRole === 'guest' ? score2 : score1) + ' – ' + (netRole === 'guest' ? score1 : score2) + ' Friend' : 'P1 ' + score1 + ' – ' + score2 + ' P2') : 'Round ' + round + '  •  Streak ' + wins, W / 2, 12);
+      ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#a99ee0'; ctx.fillText(netRole ? '🌐 Online' : mode === '2p' ? '👥 2 Players' : diff().label, W / 2, 38);
       if (aimbot) { ctx.fillStyle = '#ff6b9a'; ctx.fillText(aimPro ? '🤖 OPERATOR PRO  (O = drive yourself)' : '🕶️ OPERATOR  (O = autopilot)', W / 2, 80); }
       if (mode === 'ctf') {
         ctx.font = '700 15px system-ui, sans-serif'; ctx.fillStyle = '#ffd24d'; ctx.textAlign = 'center';
@@ -2269,7 +2422,7 @@
     requestAnimationFrame(frame);
     if (!last) last = t;
     acc += Math.min(100, t - last); last = t;
-    while (acc >= STEP) { if (state === 'play') update(); acc -= STEP; }
+    while (acc >= STEP) { if (state === 'play') { if (netRole === 'guest') guestTick(); else update(); } else if (netRole === 'guest' && netConnected && (guestN++ % 6) === 0) netSend({ t: 'i', mx: 0, my: 0, fire: 0, gun: player ? player.gun : 0 }); acc -= STEP; }
     draw(t); syncTouchUI(); syncPracticeUI();
   }
   showMenu();
