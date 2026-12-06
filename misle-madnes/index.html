@@ -125,6 +125,8 @@ const shipAt = (c, r) => ships.find(s => s.hp > 0 && s.gx === c && s.gy === r);
 const dist = (a, b) => Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy);
 // Subs stay underwater (hidden from the other player) until they attack
 const visible = e => e.hp > 0 && (!TYPES[e.type].sub || e.team === turn || e.surfaced);
+const isEnemyLand = (c, team) => team === 0 ? c >= COLS - LAND : c < LAND; // the whole enemy island counts
+const enemyShipAt = (c, r, team) => { const o = shipAt(c, r); return o && o.team !== team; };
 const dockCol = team => team === 0 ? COLS - LAND : LAND - 1; // the enemy shore: reach it to win 5000 coins
 const alive = p => ships.filter(s => s.team === p && s.hp > 0);
 
@@ -266,7 +268,7 @@ function fleetAdvance(list) {
     }
     if (!best) continue;
     moved++; sh.gx = best.c; sh.gy = best.r; sh.surfaced = false;
-    if (isLandCell(best.c)) { sh.docked = true; docked++; floatText(best.c, best.r, '+🪙' + (TYPES[sh.type].cost + 5000)); coins[turn] += TYPES[sh.type].cost + 5000; }
+    if (isLandCell(best.c)) { sh.docked = true; docked++; floatText(best.c, best.r, '+🪙' + (TYPES[sh.type].cost + 5000)); coins[turn] += TYPES[sh.type].cost + 5000; sh.hp = 0; }
   }
   say('🚢 Fleet sailed forward! ' + moved + ' moved' + (docked ? ' · ' + docked + ' docked, money back + 5000 each! 💰' : ''));
   phase = 'busy'; busy = 70; selected = null; reach = null; attackable = []; updateUI();
@@ -337,15 +339,15 @@ function computeReach(s) {
     for (const [c, r] of frontier) for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       const nc = c + dc, nr = r + dr;
       if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS ) continue;
-      if (!fly && (isLandCell(nc) && nc !== dockCol(s.team) || !under && shipAt(nc, nr))) continue;
+      if (!fly && (isLandCell(nc) && !isEnemyLand(nc, s.team) || !under && enemyShipAt(nc, nr, s.team))) continue;
       if (dist.has(key(nc, nr))) continue;
       dist.set(key(nc, nr), step); if (fly || !isLandCell(nc)) next.push([nc, nr]);
     }
     frontier = next;
   }
-  if (fly || under) for (const k of [...dist.keys()]) { // jets fly over anything but must land on empty water
+  for (const k of [...dist.keys()]) { // jets fly over anything but must land on empty water
     const [c, r] = k.split(',').map(Number);
-    if (!(c === s.gx && r === s.gy) && (isLandCell(c) && c !== dockCol(s.team) || shipAt(c, r))) dist.delete(k);
+    if (!(c === s.gx && r === s.gy) && (isLandCell(c) && !isEnemyLand(c, s.team) || shipAt(c, r))) dist.delete(k);
   }
   return dist;
 }
