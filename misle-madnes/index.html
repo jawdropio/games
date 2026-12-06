@@ -89,11 +89,11 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), moveLv = [0, 0], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), moveLv = [0, 0], floats = [], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
-  ships = []; slots = [3, 3]; moveLv = [0, 0]; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0;
+  ships = []; slots = [3, 3]; moveLv = [0, 0]; floats = []; fleet = false; fleetPick = false; fleetSet.clear(); botT = 0;
   document.getElementById('fleetpanel').style.display = 'none';
   TEAM[1].name = botOn ? '🤖 Bot' : 'Player 2';
   coins = [15000, 15000]; closeShop(); focusCam(0, true); camC = camT;
@@ -264,7 +264,7 @@ function fleetAdvance(list) {
     }
     if (!best) continue;
     moved++; sh.gx = best.c; sh.gy = best.r; sh.surfaced = false;
-    if (isLandCell(best.c)) { sh.docked = true; docked++; coins[turn] += TYPES[sh.type].cost + 5000; }
+    if (isLandCell(best.c)) { sh.docked = true; docked++; floatText(best.c, best.r, '+🪙' + (TYPES[sh.type].cost + 5000)); coins[turn] += TYPES[sh.type].cost + 5000; }
   }
   say('🚢 Fleet sailed forward! ' + moved + ' moved' + (docked ? ' · ' + docked + ' docked, money back + 5000 each! 💰' : ''));
   phase = 'busy'; busy = 70; selected = null; reach = null; attackable = []; updateUI();
@@ -361,6 +361,8 @@ function selectShip(s) {
 
 function update() { // exactly 60 times per second
   t++; camC += (camT - camC) * 0.12;
+  for (const f of floats) { f.y -= 0.015; f.life--; }
+  floats = floats.filter(f => f.life > 0);
   for (const s of ships) { s.x += (s.gx - s.x) * 0.15; s.y += (s.gy - s.y) * 0.15; }
   if (phase === 'rolling') {
     if (t % 4 === 0) { dieShown = 1 + Math.floor(Math.random() * 6); sfx(300 + dieShown * 40, .04); }
@@ -386,9 +388,10 @@ function endTurn() {
   turn = 1 - turn; focusCam(turn === 0 ? 0 : COLS, true); phase = 'roll'; rolled = 0; updateUI();
 }
 
+function floatText(x, y, text) { floats.push({ x, y, text, life: 120 }); } // little "+coins" popups
 function doMove(s, c, r) { s.acted = true; s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
   if (s.surfaced) s.surfaced = false; // sub dives again when it moves
-  if (isLandCell(c)) { s.docked = true; coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5000: +' + (TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
+  if (isLandCell(c)) { s.docked = true; floatText(c, r, '+🪙' + (TYPES[s.type].cost + 5000)); coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5000: +' + (TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
 
 function doAttack(a, e) {
   a.acted = true;
@@ -541,6 +544,11 @@ function draw() {
     ctx.strokeStyle = '#ff2d2d'; ctx.lineWidth = 3; ctx.strokeRect(ox + e.x * cell + 1, oy + e.y * cell + 1, cell - 2, cell - 2);
   }
 
+  for (const f of floats) { // coin popups
+    ctx.globalAlpha = Math.min(1, f.life / 40); ctx.font = '800 ' + Math.max(14, cell * 0.45) + 'px system-ui'; ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(f.text, ox + (f.x + 0.5) * cell, oy + f.y * cell);
+    ctx.fillStyle = '#ffe45e'; ctx.fillText(f.text, ox + (f.x + 0.5) * cell, oy + f.y * cell); ctx.globalAlpha = 1;
+  }
   drawExtras();
   // dice + whose turn
   const ds = 64, dy = oy + ROWS * cell + 20;
