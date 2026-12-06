@@ -37,6 +37,9 @@
   #panel input { font:inherit; font-weight:800; font-size:18px; width:130px; text-align:center; text-transform:uppercase; padding:8px; border-radius:10px; border:2px solid #4b3a9e; background:#120b2e; color:#fff; }
   .code { font-size:30px; font-weight:900; letter-spacing:3px; color:#ffb020; }
   #panel textarea { width:min(440px, 86vw); height:70px; font:12px monospace; background:#120b2e; color:#fff; border:2px solid #4b3a9e; border-radius:8px; padding:6px; resize:none; }
+  #panel .board table { border-collapse:collapse; min-width:300px; text-align:left; }
+  #panel .board td, #panel .board th { padding:4px 14px; border-bottom:1px solid #3a2f7a; }
+  #panel .board th { color:#ffb020; padding-top:10px; }
   #practiceUI { position:fixed; left:12px; top:96px; z-index:6; display:none; background:rgba(10,6,30,.85); border:2px solid #4b3a9e; border-radius:12px; padding:8px 10px; font-size:13px; max-width:300px; }
   #practiceUI button { font-size:16px; padding:4px 8px; border-radius:8px; margin:2px; }
   #practiceUI #pGuns { display:flex; flex-wrap:wrap; margin:4px 0; }
@@ -244,20 +247,23 @@
     '2026-11-8': { code: 'JWTB', shown: 'JWTB', coins: 1000, skin: 'tux' },
     '2026-11-9': { code: 'JWTB', shown: 'JWTB', coins: 1000, skin: 'tux' },
     '2026-11-10': { code: 'JWTB', shown: 'JWTB', coins: 1000, skin: 'tux' },
+    // MWTB: 1500 coins, one time per player, good for a week
+    ...Object.fromEntries(['2026-12-6', '2026-12-7', '2026-12-8', '2026-12-9', '2026-12-10', '2026-12-11', '2026-12-12'].map(d => [d, { id: 'MWTB', code: 'MWTB', shown: 'MWTB', coins: 1500 }])),
   };
+  const spKey = sp => sp.id || dayStr(Date.now());
   const specialToday = () => SPECIAL_DAYS[dayStr(Date.now())] || null;
   const normCode = v => String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
   let specialDone = [];
   try { const o = JSON.parse(localStorage.getItem('jawBattleSpecialDone') || '[]'); if (Array.isArray(o)) specialDone = o; } catch (e) {}
   function claimSpecial(sp) {
-    const key = dayStr(Date.now());
+    const key = spKey(sp), today = dayStr(Date.now());
     if (specialDone.includes(key)) return false;
     specialDone.push(key); try { localStorage.setItem('jawBattleSpecialDone', JSON.stringify(specialDone)); } catch (e) {}
     coins += sp.coins;
     let extra = '';
     if (sp.skin && !skinsOwned.includes(sp.skin)) skinsOwned.push(sp.skin);
     if (sp.skin) { skinId = sp.skin; extra = ' and the ' + skinById(sp.skin).name + ' skin 🎩'; }
-    if (dailyReady()) { const streak = daily.last === dayStr(Date.now() - 864e5) ? daily.streak + 1 : 1; daily = { last: key, streak }; try { localStorage.setItem('jawBattleDaily', JSON.stringify(daily)); } catch (e) {} }
+    if (dailyReady()) { const streak = daily.last === dayStr(Date.now() - 864e5) ? daily.streak + 1 : 1; daily = { last: today, streak }; try { localStorage.setItem('jawBattleDaily', JSON.stringify(daily)); } catch (e) {} }
     saveStuff();
     [660, 880, 1100, 1320].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'square', 0.07), i * 90));
     showMenu('🎉 SPECIAL CODE! You got ' + sp.coins + ' coins' + extra + '!');
@@ -296,6 +302,23 @@
     saveStuff();
     [660, 880, 1100].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'square', 0.07), i * 90));
     showMenu('🎁 You got ' + gain + ' coins! Day ' + streak + ' in a row.');
+  }
+  // ---------- your records (a leaderboard for this computer) ----------
+  let stats = { wins: 0, losses: 0, kos: 0, ctfWins: 0, ctfLosses: 0, onlineWins: 0, onlineLosses: 0 };
+  try { const o = JSON.parse(localStorage.getItem('jawBattleStats') || 'null'); if (o && typeof o === 'object') for (const k in stats) stats[k] = +o[k] || 0; } catch (e) {}
+  function bump(k, n) { stats[k] += n || 1; try { localStorage.setItem('jawBattleStats', JSON.stringify(stats)); } catch (e) {} }
+  function showBoard() {
+    showOverlay(true, '🏆 Leaderboard', '<small>These are the records on <b>this computer</b>. (A leaderboard shared with everyone needs a game server, which this website does not have yet. Ask your dad if we can add one!)</small>', 'Back', () => showMenu(), false, p => {
+      const t = document.createElement('div'); t.className = 'board';
+      let rows = '<table><tr><th>🔥 Best win streak</th><th></th></tr>';
+      for (const k in DIFFS) { let b = 0; try { b = +localStorage.getItem('jawBattleBest_' + k) || 0; } catch (e) {} rows += '<tr><td>' + DIFFS[k].label + '</td><td><b>' + b + '</b></td></tr>'; }
+      rows += '<tr><th>📊 Totals</th><th></th></tr>' +
+        '<tr><td>🏅 Duel / team wins</td><td><b>' + stats.wins + '</b></td></tr><tr><td>💥 Duel / team losses</td><td><b>' + stats.losses + '</b></td></tr>' +
+        '<tr><td>🎯 Enemies knocked out</td><td><b>' + stats.kos + '</b></td></tr>' +
+        '<tr><td>🚩 Flag battles won / lost</td><td><b>' + stats.ctfWins + ' / ' + stats.ctfLosses + '</b></td></tr>' +
+        '<tr><td>🌐 Online wins / losses</td><td><b>' + stats.onlineWins + ' / ' + stats.onlineLosses + '</b></td></tr></table>';
+      t.innerHTML = rows; p.appendChild(t);
+    });
   }
   function saveStuff() { try { localStorage.setItem('jawBattleCoins', coins); localStorage.setItem('jawBattleGuns', JSON.stringify(owned)); localStorage.setItem('jawBattleLv', JSON.stringify(gunLv)); localStorage.setItem('jawBattleShovel', shovelLv); localStorage.setItem('jawBattleGhost', ghostOwned ? '1' : '0'); localStorage.setItem('jawBattleOrder', JSON.stringify(gunOrder)); localStorage.setItem('jawBattleSkin', skinId); localStorage.setItem('jawBattleSkins', JSON.stringify(skinsOwned)); } catch (e) {} }
   function loadBest() { best = 0; try { best = +localStorage.getItem('jawBattleBest_' + diffName) || 0; } catch (e) {} }
@@ -733,20 +756,20 @@
     else if (m.t === 'start' && netRole === 'guest') guestStart(m.seed);
     else if (m.t === 's' && netRole === 'guest') applySnap(m);
     else if (m.t === 'over' && netRole === 'guest') {
-      state = 'over'; sfx[m.hw ? 'lose' : 'win']();
+      state = 'over'; bump(m.hw ? 'onlineLosses' : 'onlineWins'); sfx[m.hw ? 'lose' : 'win']();
       showOverlay(true, m.hw ? '💥 Your friend wins!' : '🎉 You win!', 'Score: You <b>' + m.s2 + '</b> – <b>' + m.s1 + '</b> Friend<br>Waiting for the host to start the next round...', 'Leave', () => leaveMatch(true), false);
     }
   }
   function hostNext() { startRound(); netSend({ t: 'start', seed: mapSeed }); }
   function hostOver(won) {
-    won ? score1++ : score2++; mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
+    won ? score1++ : score2++; bump(won ? 'onlineWins' : 'onlineLosses'); mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
     showOverlay(true, won ? '🎉 You win!' : '💥 Your friend wins!', 'Score: You <b>' + score1 + '</b> – <b>' + score2 + '</b> Friend', 'Next round', hostNext, false, p => {
       const b = document.createElement('button'); b.textContent = '🚪 Stop playing'; b.onclick = () => leaveMatch(true); p.appendChild(b);
     });
   }
   // --- screens ---
   function showOnline() {
-    showOverlay(true, '🌐 Play a friend online', '<small>You and a friend swap two secret codes (no server, no chat, no names).<br>⚠️ Only play with someone you know, and ask your dad first. Never share your codes with strangers.<br>You both need to open the game from the same website.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
+    showOverlay(true, '🌐 Play a friend online', '<small><b>How to join someone:</b> 1) the host presses <b>Host a game</b> and sends you their code. 2) You press <b>Join a game</b>, paste it, and press <b>Make my code</b>. 3) Send your code back, and the host presses <b>Connect</b>. That\'s it!<br>(No server, no chat, no names.) ⚠️ Only play with someone you know, and ask your dad first. Never share your codes with strangers. You both need to open the game from the same website.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
       if (typeof RTCPeerConnection === 'undefined') { const d = document.createElement('div'); d.textContent = 'Sorry, this browser cannot do online play.'; p.appendChild(d); return; }
       const row = document.createElement('div'); row.className = 'row';
       const h = document.createElement('button'); h.textContent = '🏠 Host a game'; h.onclick = showHost;
@@ -967,7 +990,7 @@
     return { x: flags.p.x, y: flags.p.y };
   }
   function endCTF(won) {
-    state = 'over'; mapSeed = randMap();
+    state = 'over'; mapSeed = randMap(); bump(won ? 'ctfWins' : 'ctfLosses');
     const gain = Math.round((won ? 15 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] : 3) * goldMul());
     coins += gain; saveStuff();
     showOverlay(true, won ? '🏆 You win the flag battle!' : '💥 The bot captured 3 flags!',
@@ -1024,13 +1047,13 @@
   function menuLinks(p) {
     const dr = document.createElement('div'); dr.className = 'row';
     const db = document.createElement('button');
-    const spOpen = specialToday() && !specialDone.includes(dayStr(Date.now()));
+    const spOpen = specialToday() && !specialDone.includes(spKey(specialToday()));
     if (dailyReady() || spOpen) { db.textContent = spOpen ? '🎁 Daily reward (special code today!)' : '🎁 Daily reward (+' + dailyReward(daily.last === dayStr(Date.now() - 864e5) ? daily.streak + 1 : 1) + ' coins, needs a code!)'; db.className = 'on'; db.onclick = showDaily; }
     else { db.textContent = '🎁 Daily coins claimed ✅ (come back tomorrow!)'; db.disabled = true; }
     dr.appendChild(db); p.appendChild(dr);
     const row = document.createElement('div'); row.className = 'row';
     const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
-    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('❓ How to play', showHowTo), mk('🕹️ Arcade', goArcade));
+    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🌐 Play with a friend', showOnline), mk('❓ How to play', showHowTo), mk('🕹️ Arcade', goArcade));
     p.appendChild(row);
   }
 
@@ -1725,7 +1748,7 @@
     if (netRole === 'host') hostSnap();
     if (mode === 'ctf') ctfTick();
     else {
-      for (const f of fighters) if (!f.dead && f.hp <= 0) { if (f === player && player.skin === 'tux' && !player.usedRevive) { reviveTux(); continue; } f.dead = true; burst(f.x, f.y, f.color, 22); sfx.hit(); if (player.skin === 'tux' && f.team !== player.team && mode !== 'practice') { coins += 10; player.hp = Math.min(player.maxHp, player.hp + 5); toast = { text: '💰 +10 coins!', t: 70 }; } }
+      for (const f of fighters) if (!f.dead && f.hp <= 0) { if (f === player && player.skin === 'tux' && !player.usedRevive) { reviveTux(); continue; } f.dead = true; burst(f.x, f.y, f.color, 22); sfx.hit(); if (f.team !== player.team && mode !== 'practice' && mode !== '2p') bump('kos'); if (player.skin === 'tux' && f.team !== player.team && mode !== 'practice') { coins += 10; player.hp = Math.min(player.maxHp, player.hp + 5); toast = { text: '💰 +10 coins!', t: 70 }; } }
       if (mode === 'practice') practiceTick();
       else if (fighters.every(f => f.team !== 1 || f.dead)) endRound(true);
       else if (fighters.every(f => f.team !== 0 || f.dead)) endRound(false);
@@ -1974,13 +1997,14 @@
       return;
     }
     if (won) {
+      bump('wins');
       const gain = Math.round((10 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] + (mode === 'team' ? 5 * (teamSize - 1) : 0)) * goldMul()); const refund = roundSpent; roundSpent = 0; coins += gain + refund; saveStuff();
       wins++; round++; layoutIdx++; mapSeed = randMap();
       if (wins > best) { best = wins; try { localStorage.setItem('jawBattleBest_' + diffName, best); } catch (e) {} }
       sfx.win();
       showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), 'Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
     } else {
-      const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
+      bump('losses'); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
       showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, mainMenuBtn);
     }
   }
