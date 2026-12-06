@@ -62,6 +62,7 @@
   <button id="roll">🎲 Roll (Space)</button>
   <button id="skip">⏭ Skip turn</button>
   <button id="fleetbtn">🚢 Move fleet</button>
+  <button id="giftbtn">🎁 Gift</button>
   <button id="botbtn">🤖 Bot: ON</button>
 </div>
 <div id="fleetpanel"><span id="fleettxt"></span><button id="fleetall">☑ Select all</button><button id="fleetgo">💰 Cash out</button><button id="fleetno">✖ Cancel</button></div>
@@ -163,6 +164,7 @@ function nbrs(e) { // squares touching the sides of a ship
   }
   return out;
 }
+function fmtK(n) { return (n / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 }) + 'k'; } // 15000 -> 15k
 const dockCol = team => team === 0 ? COLS - LAND : LAND - 1; // the enemy shore: reach it to win 5000 coins
 const alive = p => ships.filter(s => s.team === p && s.hp > 0);
 
@@ -174,7 +176,8 @@ function updateUI() {
   document.getElementById('skip').disabled = phase !== 'pick' || fleetPick || over || botTurn;
   const fb = document.getElementById('fleetbtn');
   fb.disabled = phase !== 'pick' || fleet || fleetPick || over || botTurn || !alive(turn).length;
-  fb.textContent = '🚢 Move fleet 🪙' + 1000 * alive(turn).length;
+  fb.textContent = '🚢 Move fleet 🪙' + fmtK(1000 * alive(turn).length);
+  document.getElementById('giftbtn').disabled = !(phase === 'roll' || phase === 'pick') || over || botTurn || fleetPick || coins[turn] < 1000;
   if (over) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
@@ -188,21 +191,37 @@ function openShop() { if (phase !== 'roll' || paused || winner !== null || botOn
 // ---- type-a-number buying ----
 let qtyFor = null, qtyMax = 1;
 function askQty(i) {
-  const exp = i === -1, mv = i === -2, cost = mv ? 10000 : exp ? 5000 : TYPES[i].cost;
+  const gift = i === -3, exp = i === -1, mv = i === -2, cost = gift ? 1000 : mv ? 10000 : exp ? 5000 : TYPES[i].cost;
   let max = Math.floor(coins[turn] / cost);
   if (mv) max = Math.min(max, MAXLV - moveLv[turn]);
-  else if (!exp) max = Math.min(max, slots[turn] - alive(turn).length, 200);
+  else if (!exp && !gift) max = Math.min(max, slots[turn] - alive(turn).length, 200);
   if (max < 1) { return; }
   qtyFor = i; qtyMax = max;
-  document.getElementById('qtytitle').textContent = 'How many ' + (mv ? '⚡ speed upgrades (x2 each)' : exp ? 'expansions' : TYPES[i].icon + ' ' + TYPES[i].name + 's') + '? (🪙' + cost + ' each)';
+  document.getElementById('qtytitle').textContent = 'How many ' + (mv ? '⚡ speed upgrades (x2 each)' : exp ? 'expansions' : TYPES[i].icon + ' ' + TYPES[i].name + 's') + '? (🪙' + fmtK(cost) + ' each)';
   document.getElementById('qtymax').textContent = 'You can buy up to ' + max;
+  document.getElementById('qtyok').textContent = 'Buy';
+  if (gift) { // gifting: type how many k
+    document.getElementById('qtytitle').textContent = '🎁 How many k to gift to ' + TEAM[1 - turn].name + '?';
+    document.getElementById('qtymax').textContent = 'You have ' + fmtK(coins[turn]);
+    document.getElementById('qtyok').textContent = 'Gift 🎁';
+  }
   const inp = document.getElementById('qtyin'); inp.max = max; inp.value = 1;
   document.getElementById('qty').style.display = 'grid'; inp.focus(); inp.select();
 }
+function giveMoney(amt) {
+  amt = Math.min(amt, coins[turn]);
+  if (amt < 1) return;
+  coins[turn] -= amt; coins[1 - turn] += amt; sfx(700, .25);
+  say('🎁 ' + TEAM[turn].name + ' gave ' + fmtK(amt) + ' to ' + TEAM[1 - turn].name + '!');
+  if (shopEl.style.display === 'grid') renderShop();
+  updateUI();
+}
+function openGift() { if (paused || winner !== null || fleetPick || botOn && turn === 1 || !(phase === 'roll' || phase === 'pick')) return; askQty(-3); }
 function qtyHide() { document.getElementById('qty').style.display = 'none'; }
 function qtyGo() {
   const n = Math.max(1, Math.min(qtyMax, Math.floor(+document.getElementById('qtyin').value) || 1));
   qtyHide();
+  if (qtyFor === -3) { giveMoney(n * 1000); return; }
   if (qtyFor === -2) buyMove(n); else if (qtyFor === -1) buyExpansion(n); else for (let k = 0; k < n; k++) buy(qtyFor);
   say('Bought ' + n + '! 🛒');
 }
@@ -215,7 +234,7 @@ const MAXLV = 40000000; // 40 million steps of x2 = x80,000,000
 const moveCost = t => moveLv[t] >= MAXLV ? Infinity : 10000;
 function moveCard(it) {
   const maxed = it.cost === Infinity, next = ((moveLv[turn] + 1) * 2).toLocaleString();
-  return '<button class="card" data-mv="1"' + (maxed || coins[turn] < it.cost ? ' disabled' : '') + '><span class="ic">⚡</span><b>' + (maxed ? 'Speed x80,000,000' : 'Move x' + next) + '</b><span class="stats">' + (maxed ? 'MAX speed!' : 'Ships go ' + next + ' times as far') + '</span><span class="price">' + (maxed ? 'MAXED' : '🪙 ' + it.cost) + '</span><small>Lasts this turn only! Moves AND hits go x2, x4, x6... up to x80,000,000 (now x' + moveMult(turn).toLocaleString() + '). Two-finger click to buy lots!</small></button>';
+  return '<button class="card" data-mv="1"' + (maxed || coins[turn] < it.cost ? ' disabled' : '') + '><span class="ic">⚡</span><b>' + (maxed ? 'Speed x80,000,000' : 'Move x' + next) + '</b><span class="stats">' + (maxed ? 'MAX speed!' : 'Ships go ' + next + ' times as far') + '</span><span class="price">' + (maxed ? 'MAXED' : '🪙 ' + fmtK(it.cost)) + '</span><small>Lasts this turn only! Moves AND hits go x2, x4, x6... up to x80,000,000 (now x' + moveMult(turn).toLocaleString() + '). Two-finger click to buy lots!</small></button>';
 }
 function buyMove(n = 1) {
   const c = moveCost(turn);
@@ -231,10 +250,10 @@ function renderShop() {
   items.push({ exp: true, cost: 5000 });
   items.push({ mv: true, cost: moveCost(turn) });
   items.sort((a, b) => a.cost - b.cost || (a.exp ? 1 : 0) - (b.exp ? 1 : 0));
-  shopBox.innerHTML = '<h2>🛒 Shop</h2><div class="shophead"><span>' + TEAM[turn].name + '</span><span>🪙 ' + coins[turn] + '</span><span>⚓ ' + alive(turn).length + '/' + slots[turn] + ' ships</span></div><div class="cards">' +
+  shopBox.innerHTML = '<h2>🛒 Shop</h2><div class="shophead"><span>' + TEAM[turn].name + '</span><span>🪙 ' + fmtK(coins[turn]) + '</span><span>⚓ ' + alive(turn).length + '/' + slots[turn] + ' ships</span></div><div class="cards">' +
     items.map(it => it.mv ? moveCard(it) : it.exp
-      ? '<button class="card" data-exp="1"' + (coins[turn] < 5000 ? ' disabled' : '') + '><span class="ic">🧩</span><b>Expansion</b><span class="stats">+3 ship slots</span><span class="price">🪙 5000</span><small>Room for a bigger fleet</small></button>'
-      : '<button class="card" data-i="' + it.i + '"' + (coins[turn] < it.cost || full ? ' disabled' : '') + '><span class="ic">' + it.T.icon + '</span><b>' + it.T.name + '</b><span class="stats">♥ ' + it.T.hp + ' &nbsp; 💥 ' + (it.T.sub ? '🎲' : it.T.dmg) + '</span><span class="price">🪙 ' + it.cost.toLocaleString() + '</span><small>' + it.T.note + '</small></button>').join('') +
+      ? '<button class="card" data-exp="1"' + (coins[turn] < 5000 ? ' disabled' : '') + '><span class="ic">🧩</span><b>Expansion</b><span class="stats">+3 ship slots</span><span class="price">🪙 5k</span><small>Room for a bigger fleet</small></button>'
+      : '<button class="card" data-i="' + it.i + '"' + (coins[turn] < it.cost || full ? ' disabled' : '') + '><span class="ic">' + it.T.icon + '</span><b>' + it.T.name + '</b><span class="stats">♥ ' + it.T.hp + ' &nbsp; 💥 ' + (it.T.sub ? '🎲' : it.T.dmg) + '</span><span class="price">🪙 ' + fmtK(it.cost) + '</span><small>' + it.T.note + '</small></button>').join('') +
     '</div><div class="hint">Tap a card = buy 1 · Two-finger click (or hold) = type how many</div><button id="shopclose" class="close">Close (S)</button>';
   shopBox.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => buy(+b.dataset.i));
   shopBox.querySelector('button[data-exp]').onclick = () => buyExpansion();
@@ -273,7 +292,7 @@ function fleetUI() {
   panel.style.display = fleetPick ? 'flex' : 'none';
   if (!fleetPick) return;
   const n = fleetSet.size, cost = 1000 * n, poor = coins[turn] < cost;
-  document.getElementById('fleettxt').textContent = '🚢 ' + n + ' ship' + (n === 1 ? '' : 's') + ' × 🪙1000 = 🪙' + cost + (poor ? '  (not enough coins!)' : '');
+  document.getElementById('fleettxt').textContent = '🚢 ' + n + ' ship' + (n === 1 ? '' : 's') + ' × 🪙1k = 🪙' + fmtK(cost) + (poor ? '  (not enough coins!)' : '');
   document.getElementById('fleetgo').disabled = n === 0 || poor;
   document.getElementById('fleetall').textContent = n === alive(turn).length ? '☐ Select none' : '☑ Select all';
 }
@@ -305,9 +324,9 @@ function fleetAdvance(list) {
     }
     if (!best) continue;
     moved++; sh.gx = best.c; sh.gy = best.r; sh.surfaced = false;
-    if (reachedShore(sh, best.c)) { sh.docked = true; docked++; floatText(best.c, best.r, '+🪙' + (TYPES[sh.type].cost + 5000)); coins[turn] += TYPES[sh.type].cost + 5000; sh.hp = 0; }
+    if (reachedShore(sh, best.c)) { sh.docked = true; docked++; floatText(best.c, best.r, '+🪙' + fmtK(TYPES[sh.type].cost + 5000)); coins[turn] += TYPES[sh.type].cost + 5000; sh.hp = 0; }
   }
-  say('🚢 Fleet sailed forward! ' + moved + ' moved' + (docked ? ' · ' + docked + ' docked, money back + 5000 each! 💰' : ''));
+  say('🚢 Fleet sailed forward! ' + moved + ' moved' + (docked ? ' · ' + docked + ' docked, money back + 5k each! 💰' : ''));
   phase = 'busy'; busy = 70; selected = null; reach = null; attackable = []; updateUI();
 }
 
@@ -431,7 +450,7 @@ function endTurn() {
 function floatText(x, y, text) { floats.push({ x, y, text, life: 120 }); } // little "+coins" popups
 function doMove(s, c, r) { s.acted = true; s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
   if (s.surfaced) s.surfaced = false; // sub dives again when it moves
-  if (reachedShore(s, c)) { s.docked = true; floatText(c, r, '+🪙' + (TYPES[s.type].cost + 5000)); coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5000: +' + (TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
+  if (reachedShore(s, c)) { s.docked = true; floatText(c, r, '+🪙' + fmtK(TYPES[s.type].cost + 5000)); coins[turn] += TYPES[s.type].cost + 5000; say('🏝️ Docked! Money back + 5k: +' + fmtK(TYPES[s.type].cost + 5000) + ' coins! 💰'); sfx(900, .5); } updateUI(); }
 
 function doAttack(a, e) {
   a.acted = true;
@@ -448,7 +467,7 @@ function doAttack(a, e) {
   if (TYPES[a.type].sub) a.surfaced = true;
   e.hitFlash = 30;
   if (e.hp === 0) coins[turn] += Math.round(TYPES[e.type].cost / 2);
-  say(e.hp > 0 ? '💥 Hit for ' + dmgDone.toLocaleString() + '! ' + TEAM[e.team].name + ' lost 🪙' + lost + '. ' + TYPES[e.type].name + ' has ' + e.hp + ' health left.' : '💥 ' + TYPES[e.type].name + ' sunk! 🌊 -🪙' + lost);
+  say(e.hp > 0 ? '💥 Hit for ' + dmgDone.toLocaleString() + '! ' + TEAM[e.team].name + ' lost 🪙' + fmtK(lost) + '. ' + TYPES[e.type].name + ' has ' + e.hp + ' health left.' : '💥 ' + TYPES[e.type].name + ' sunk! 🌊 -🪙' + fmtK(lost));
   phase = 'busy'; busy = 60; selected = null; reach = null; attackable = [];
   sfx(e.hp > 0 ? 120 : 70, .4, 'sawtooth');
   updateUI();
@@ -599,7 +618,7 @@ function draw() {
   ctx.textAlign = 'left'; ctx.font = '700 20px system-ui'; ctx.fillStyle = TEAM[turn].color;
   ctx.fillText('● ' + TEAM[turn].name + '\'s turn', W / 2 - 100, dy + 12);
   ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
-  ctx.fillText('🪙 P1: ' + coins[0] + ' (⚓' + alive(0).length + '/' + slots[0] + ')' + mvTxt(0) + '    🪙 ' + (botOn ? 'Bot' : 'P2') + ': ' + coins[1] + ' (⚓' + alive(1).length + '/' + slots[1] + ')' + mvTxt(1), W / 2 - 100, dy + 40);
+  ctx.fillText('🪙 P1: ' + fmtK(coins[0]) + ' (⚓' + alive(0).length + '/' + slots[0] + ')' + mvTxt(0) + '    🪙 ' + (botOn ? 'Bot' : 'P2') + ': ' + fmtK(coins[1]) + ' (⚓' + alive(1).length + '/' + slots[1] + ')' + mvTxt(1), W / 2 - 100, dy + 40);
 }
 
 // Fixed 60-updates-per-second loop
@@ -618,6 +637,7 @@ function setPause(p) {
 document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = () => roll();
 document.getElementById('fleetbtn').onclick = startFleet;
+document.getElementById('giftbtn').onclick = openGift;
 document.getElementById('fleetgo').onclick = fleetCash;
 document.getElementById('fleetall').onclick = fleetAll;
 document.getElementById('fleetno').onclick = fleetCancel;
@@ -639,7 +659,7 @@ addEventListener('keydown', e => {
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPause(!paused);
   else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') camT -= 3;
   else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') camT += 3;
-  else if (e.key === 'c' || e.key === 'C') { coins[botOn ? 0 : turn] += 10000000000000; say('💰 +10,000,000,000,000 coins!'); sfx(900, .3); if (shopEl.style.display === 'grid') renderShop(); }
+  else if (e.key === 'c' || e.key === 'C') { coins[botOn ? 0 : turn] += 10000000000000; say('💰 +10,000,000,000k coins!'); sfx(900, .3); if (shopEl.style.display === 'grid') renderShop(); }
   else if (e.key === 's' || e.key === 'S') { if (shopEl.style.display === 'grid') closeShop(); else openShop(); }
   else if (e.key === ' ') { e.preventDefault(); roll(); }
 });
