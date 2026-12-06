@@ -8,6 +8,12 @@ const RESERVED = ['jwtb']; // nicknames only the game boss can have (add more he
 // ranks: every 5000 points = one rank up (Silver is the lowest, Diamond the best)
 const TIERS = ['Silver', 'Gold', 'Platinum', 'Diamond'];
 const tierOf = pts => TIERS[Math.max(0, Math.min(TIERS.length - 1, Math.floor(pts / 5000)))];
+const OK_CODE = /^[A-Za-z0-9]{1,10}$/; // a player's secret code: 1 to 10 letters or numbers
+async function hashCode(code, salt) { // the code is never stored, only a scrambled version of it
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 20000 }, key, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 const total = p => Math.max(0, (p.earned || 0) + (p.bonus || 0));
 
 function cors(h = {}) { return { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', ...h }; }
@@ -38,9 +44,26 @@ export default {
       if (reserved && !isAdmin(request, env)) return err(403, 'That nickname belongs to the game boss.');
       if (old && reserved) return json({ name: old.name, token: old.token }); // the boss signing in again (new computer)
       if (old) return err(409, 'That nickname is taken. Pick another!');
-      const token = crypto.randomUUID() + crypto.randomUUID().slice(0, 8), now = Date.now();
-      await kv.put(k, JSON.stringify({ name, token, created: now, seen: now, earned: 0, bonus: 0 }));
+      const code = String(b.code || '');
+      if (!reserved && !OK_CODE.test(code)) return err(400, 'Make a secret code: 1 to 10 letters or numbers.');
+      const token = crypto.randomUUID() + crypto.randomUUID().slice(0, 8), now = Date.now(), rec = { name, token, created: now, seen: now, earned: 0, bonus: 0 };
+      if (!reserved) { rec.salt = crypto.randomUUID(); rec.hash = await hashCode(code, rec.salt); }
+      await kv.put(k, JSON.stringify(rec));
       return json({ name, token });
+    }
+    // sign in on another computer / switch accounts: nickname + secret code -> your token and your saved progress
+    if (request.method === 'POST' && path === '/login') {
+      const b = await body(request); if (!b) return err(400, 'bad request');
+      const key = keyOf(String(b.name || '')), k = 'p:' + key, p = await kv.get(k, 'json');
+      if (!p) return err(404, 'no account with that nickname');
+      if (!p.hash) return err(400, 'this account has no code (ask the game boss)');
+      const fk = 'f:' + key, f = (await kv.get(fk, 'json')) || { n: 0, t: 0 }, now = Date.now();
+      if (f.n >= 5 && now - f.t < 600000) return err(429, 'too many tries');
+      if (now - f.t >= 600000) f.n = 0;
+      const h = await hashCode(String(b.code || ''), p.salt);
+      if (!safeEqual(h, p.hash)) { f.n++; f.t = now; await kv.put(fk, JSON.stringify(f)); return err(403, 'wrong code'); }
+      await kv.delete(fk); p.seen = now; await kv.put(k, JSON.stringify(p));
+      return json({ name: p.name, token: p.token, save: p.save || '', points: total(p), tier: tierOf(total(p)) });
     }
     // a player's game asks "did the boss send me anything?" (needs their secret token)
     if (request.method === 'POST' && path === '/claim') {
@@ -48,6 +71,7 @@ export default {
       const k = 'p:' + keyOf(String(b.name || '')), p = await kv.get(k, 'json');
       if (!p || !safeEqual(p.token, b.token)) return err(403, 'unknown player');
       p.seen = Date.now();
+      if (typeof b.save === 'string' && b.save.length <= 8000) p.save = b.save; // progress saved to the account
       const e = Math.floor(+b.earned); if (Number.isFinite(e) && e > (p.earned || 0)) { p.earned = Math.min(e, 5000000); await kv.delete('board'); } // points the player earned by playing (never goes down)
       await kv.put(k, JSON.stringify(p));
       const gk = 'g:' + keyOf(p.name), gifts = (await kv.get(gk, 'json')) || [];
@@ -78,6 +102,13 @@ export default {
         const n = Math.trunc(+b.points); if (!Number.isFinite(n) || n === 0 || Math.abs(n) > 1000000) return err(400, 'points must be a number');
         p.bonus = Math.max(-1000000, Math.min(1000000, (p.bonus || 0) + n)); await kv.put(k, JSON.stringify(p)); await kv.delete('board');
         return json({ ok: true, name: p.name, points: total(p), tier: tierOf(total(p)) });
+      }
+      if (request.method === 'POST' && path === '/admin/code') { // forgot your code? the boss can set a new one
+        const b = await body(request); if (!b) return err(400, 'bad request');
+        const k = 'p:' + keyOf(String(b.name || '')), p = await kv.get(k, 'json'); if (!p) return err(404, 'no player with that nickname');
+        const code = String(b.code || ''); if (!OK_CODE.test(code)) return err(400, 'code must be 1 to 10 letters or numbers');
+        p.salt = crypto.randomUUID(); p.hash = await hashCode(code, p.salt); await kv.put(k, JSON.stringify(p)); await kv.delete('f:' + keyOf(p.name));
+        return json({ ok: true, name: p.name });
       }
       if (request.method === 'POST' && path === '/admin/gift') {
         const b = await body(request); if (!b) return err(400, 'bad request');
