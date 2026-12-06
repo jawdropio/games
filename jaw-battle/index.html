@@ -105,6 +105,7 @@
   </div>
   <button id="btnFire">🔥</button>
 </div>
+<script src="../lib/jaw.js"></script>
 <script>
 (() => {
   let W = 960, H = 600;
@@ -310,7 +311,7 @@
   try { const o = JSON.parse(localStorage.getItem('jawBattleStats') || 'null'); if (o && typeof o === 'object') for (const k in stats) stats[k] = +o[k] || 0; } catch (e) {}
   function bump(k, n) { stats[k] += n || 1; try { localStorage.setItem('jawBattleStats', JSON.stringify(stats)); } catch (e) {} }
   function showBoard() {
-    showOverlay(true, '🏆 Leaderboard', '<small>These are the records on <b>this computer</b>. (A leaderboard shared with everyone needs a game server, which this website does not have yet. Ask your dad if we can add one!)</small>', 'Back', () => showMenu(), false, p => {
+    showOverlay(true, '🏆 Leaderboard', '<small>These are <b>your</b> records on this computer. Press 🌍 to see the <b>top 10 of everyone</b>! To get on it, finish a streak and press the 🏆 button on the game-over screen. <i>Score = win streak × difficulty (Easy ×1, Medium ×2, Hard ×3, Insane ×5, Godlike ×8). You only type 3 letters, no names.</i></small>', 'Back', () => showMenu(), false, p => {
       const t = document.createElement('div'); t.className = 'board';
       let rows = '<table><tr><th>🔥 Best win streak</th><th></th></tr>';
       for (const k in DIFFS) { let b = 0; try { b = +localStorage.getItem('jawBattleBest_' + k) || 0; } catch (e) {} rows += '<tr><td>' + DIFFS[k].label + '</td><td><b>' + b + '</b></td></tr>'; }
@@ -320,6 +321,7 @@
         '<tr><td>🚩 Flag battles won / lost</td><td><b>' + stats.ctfWins + ' / ' + stats.ctfLosses + '</b></td></tr>' +
         '<tr><td>🌐 Online wins / losses</td><td><b>' + stats.onlineWins + ' / ' + stats.onlineLosses + '</b></td></tr></table>';
       t.innerHTML = rows; p.appendChild(t);
+      if ((typeof Jaw !== 'undefined' && Jaw)) { const g = document.createElement('button'); g.textContent = '🌍 Top 10 of everyone'; g.onclick = () => { Jaw.init({ game: 'jaw-battle' }); Jaw.scores.showBoard(); }; p.appendChild(g); }
     });
   }
   function saveStuff() { try { localStorage.setItem('jawBattleCoins', coins); localStorage.setItem('jawBattleGuns', JSON.stringify(owned)); localStorage.setItem('jawBattleLv', JSON.stringify(gunLv)); localStorage.setItem('jawBattleShovel', shovelLv); localStorage.setItem('jawBattleGhost', ghostOwned ? '1' : '0'); localStorage.setItem('jawBattleOrder', JSON.stringify(gunOrder)); localStorage.setItem('jawBattleSkin', skinId); localStorage.setItem('jawBattleSkins', JSON.stringify(skinsOwned)); } catch (e) {} }
@@ -665,69 +667,25 @@
     ctx.font = '700 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText('🧊 ' + Math.ceil(f.stun / 60) + 's', 0, -32);
     ctx.restore();
   }
-  // ---------- Online play with a friend (no server: you swap two secret codes) ----------
-  let netRole = null, netPC = null, netDC = null, netConnected = false, remoteIn = {}, guestN = 0, snapN = 0, obsN = 0, guestActs = { b: null, w: false };
-  const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-  const encCode = d => btoa(unescape(encodeURIComponent(JSON.stringify(d))));
-  const decCode = t => JSON.parse(decodeURIComponent(escape(atob(String(t).replace(/\s+/g, '')))));
-  function waitIce(pc) {
-    return new Promise(res => {
-      if (pc.iceGatheringState === 'complete') return res();
-      const done = () => { if (pc.iceGatheringState === 'complete') { pc.removeEventListener('icegatheringstatechange', done); res(); } };
-      pc.addEventListener('icegatheringstatechange', done); setTimeout(res, 5000);
-    });
+  // ---------- Online play with a friend (uses the arcade's room codes from lib/jaw.js) ----------
+  let netRole = null, netLink = null, netConnected = false, remoteIn = {}, guestN = 0, snapN = 0, obsN = 0, guestActs = { b: null, w: false };
+  if ((typeof Jaw !== 'undefined' && Jaw)) Jaw.init({ game: 'jaw-battle' });
+  function netSend(o) { try { if (netLink) netLink.send(o); } catch (e) {} }
+  function netClose() { netConnected = false; try { if (netLink) netLink.close(); } catch (e) {} netLink = null; netRole = null; remoteIn = {}; }
+  function netLost() { if (!netRole) return; netClose(); state = 'menu'; showMenu('🌐 The online game ended. Start a new one any time!'); }
+  function setupLink(l) { // l = the connection the arcade gives us after host / join
+    netLink = l; netConnected = true; netRole = l.isHost ? 'host' : 'guest'; remoteIn = {};
+    l.on('message', d => { try { handleNet(d); } catch (e) {} });
+    l.on(l.isHost ? 'leave' : 'close', () => { if (netRole) netLost(); });
+    if (netRole === 'host') { aimbot = false; aimPro = false; mode = '2p'; score1 = score2 = 0; startRound(); netSend({ t: 'start', seed: mapSeed }); } // the host's picked map
   }
-  function netSend(o) { try { if (netDC && netDC.readyState === 'open') netDC.send(JSON.stringify(o)); } catch (e) {} }
-  // Short codes need the little room-code server (see the server folder). Until a grown-up sets its address here, the long codes are used.
-  const SIGNAL_URL = '';
-  let useLong = false, pollT = null;
-  const sigUrl = () => { let u = ''; try { u = localStorage.getItem('jawBattleServer') || ''; } catch (e) {} return (u || SIGNAL_URL).replace(/\/+$/, ''); };
-  async function sig(path, body) {
-    const r = await fetch(sigUrl() + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    if (!r.ok) throw new Error('server ' + r.status);
-    return r.json();
-  }
-  async function hostShort() { // host: get a 4-digit code, then wait for the friend (no pasting)
-    netClose(); netRole = 'host'; netPC = new RTCPeerConnection(ICE);
-    setupChannel(netPC.createDataChannel('game'));
-    await netPC.setLocalDescription(await netPC.createOffer()); await waitIce(netPC);
-    const { code } = await sig('/host', { offer: netPC.localDescription });
-    let n = 0; clearInterval(pollT);
-    pollT = setInterval(async () => {
-      if (!netRole || netConnected || ++n > 400) { clearInterval(pollT); return; }
-      try { const r = await sig('/answer/' + code); if (r.answer) { clearInterval(pollT); await netPC.setRemoteDescription(r.answer); } } catch (e) {}
-    }, 1500);
-    return code;
-  }
-  async function joinShort(code) { // friend: type the 4 numbers
-    netClose(); netRole = 'guest'; netPC = new RTCPeerConnection(ICE);
-    netPC.ondatachannel = e => setupChannel(e.channel);
-    const { offer } = await sig('/offer/' + code);
-    await netPC.setRemoteDescription(offer);
-    await netPC.setLocalDescription(await netPC.createAnswer()); await waitIce(netPC);
-    await sig('/answer/' + code, { answer: netPC.localDescription });
-  }
-  function netClose() { clearInterval(pollT); netConnected = false; try { if (netDC) netDC.close(); } catch (e) {} try { if (netPC) netPC.close(); } catch (e) {} netDC = netPC = null; netRole = null; remoteIn = {}; }
-  function netLost() { if (!netRole) return; netClose(); state = 'menu'; showMenu('🌐 The connection ended. Start a new online game any time!'); }
-  function setupChannel(ch) {
-    netDC = ch;
-    ch.onopen = () => { netConnected = true; if (netRole === 'host') { aimbot = false; aimPro = false; mode = '2p'; score1 = score2 = 0; mapSeed = randMap(); startRound(); netSend({ t: 'start', seed: mapSeed }); } };
-    ch.onmessage = e => { try { handleNet(JSON.parse(e.data)); } catch (err) {} };
-    ch.onclose = () => { if (netRole && netConnected) netLost(); };
-  }
-  async function hostStart() {
-    netClose(); netRole = 'host'; netPC = new RTCPeerConnection(ICE);
-    setupChannel(netPC.createDataChannel('game'));
-    await netPC.setLocalDescription(await netPC.createOffer()); await waitIce(netPC);
-    return encCode(netPC.localDescription);
-  }
-  async function hostAccept(code) { await netPC.setRemoteDescription(decCode(code)); }
-  async function guestJoin(code) {
-    netClose(); netRole = 'guest'; netPC = new RTCPeerConnection(ICE);
-    netPC.ondatachannel = e => setupChannel(e.channel);
-    await netPC.setRemoteDescription(decCode(code));
-    await netPC.setLocalDescription(await netPC.createAnswer()); await waitIce(netPC);
-    return encCode(netPC.localDescription);
+  async function startOnline() {
+    if (!(typeof Jaw !== 'undefined' && Jaw)) { showOnline('Online play needs the arcade server tools, and they did not load.'); return; }
+    try {
+      Jaw.init({ game: 'jaw-battle' });
+      const l = await Jaw.link.lobby({ players: 2 });
+      if (l) setupLink(l); else showOnline();
+    } catch (e) { showOnline('Could not start: ' + e.message); }
   }
   // --- host: the friend is "player 2" ---
   function updateRemote() {
@@ -799,83 +757,17 @@
     });
   }
   // --- screens ---
-  function showOnline() {
-    showOverlay(true, '🌐 Play a friend online', '<small><b>How to join someone:</b> 1) the host presses <b>Host a game</b> and sends you their code. 2) You press <b>Join a game</b>, paste it, and press <b>Make my code</b>. 3) Send your code back, and the host presses <b>Connect</b>. That\'s it!<br>(No server, no chat, no names.) ⚠️ Only play with someone you know, and ask your dad first. Never share your codes with strangers. You both need to open the game from the same website.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
-      if (typeof RTCPeerConnection === 'undefined') { const d = document.createElement('div'); d.textContent = 'Sorry, this browser cannot do online play.'; p.appendChild(d); return; }
+  function showOnline(note) {
+    showOverlay(true, '🌐 Play a friend online', '<small>' + (note ? '<b style="color:#ff7a9c">' + note + '</b><br>' : '') + '<b>How it works:</b> press <b>Play together</b>. One of you picks <b>Host a game</b> and gets a <b>4-letter room code</b>. The other types that code and presses <b>Join</b>. The game starts by itself!<br>The host picks the map below. (No chat, no names.) ⚠️ Only play with someone you know, and ask your dad first.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
+      const mr = document.createElement('div'); mr.className = 'row';
+      const lab = document.createElement('span'); lab.style.cssText = 'min-width:250px;font-weight:800';
+      const upd = () => { lab.textContent = '🗺️ Map ' + mapSeed + ': ' + mapName(mapSeed); try { localStorage.setItem('jawBattleMap', mapSeed); } catch (e) {} };
+      const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { fn(); upd(); }; return b; };
+      mr.append(mk('◀', () => { mapSeed = (mapSeed + MAP_COUNT - 2) % MAP_COUNT + 1; }), lab, mk('▶', () => { mapSeed = mapSeed % MAP_COUNT + 1; }), mk('🎲 Random', () => { mapSeed = randMap(); }));
+      upd(); p.appendChild(mr);
       const row = document.createElement('div'); row.className = 'row';
-      const h = document.createElement('button'); h.textContent = '🏠 Host a game'; h.onclick = showHost;
-      const j = document.createElement('button'); j.textContent = '🔌 Join a game'; j.onclick = showJoin;
-      row.append(h, j); p.appendChild(row);
-      const sv = document.createElement('button'); sv.textContent = '⚙️ Server (for a grown-up)'; sv.style.cssText = 'font-size:12px;opacity:.7'; sv.onclick = showServerSetup; p.appendChild(sv);
-    });
-  }
-  function codeBox(p, label, readOnly) {
-    const l = document.createElement('div'); l.textContent = label; l.style.fontWeight = '700'; p.appendChild(l);
-    const t = document.createElement('textarea'); t.readOnly = !!readOnly; t.spellcheck = false; t.addEventListener('keydown', e => e.stopPropagation()); p.appendChild(t); return t;
-  }
-  function copyBtn(p, box) {
-    const b = document.createElement('button'); b.textContent = '📋 Copy';
-    b.onclick = () => { box.select(); try { navigator.clipboard.writeText(box.value); b.textContent = '✅ Copied!'; } catch (e) { try { document.execCommand('copy'); b.textContent = '✅ Copied!'; } catch (e2) {} } };
-    p.appendChild(b);
-  }
-  function showHostShort() {
-    showOverlay(true, '🏠 Host a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
-      const l = document.createElement('div'); l.textContent = 'Tell your friend this code:'; l.style.fontWeight = '700';
-      const big = document.createElement('div'); big.className = 'bigcode'; big.textContent = '....';
-      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700'; status.textContent = 'Making your code...';
-      const alt = document.createElement('button'); alt.textContent = '📋 Use long codes instead'; alt.onclick = () => { useLong = true; netClose(); showHost(); };
-      p.append(l, big, status, alt);
-      hostShort().then(c => { big.textContent = c; status.textContent = 'Waiting for your friend to join... (keep this screen open)'; }).catch(() => { big.textContent = '—'; status.textContent = "Couldn't reach the room-code server. Try the long codes instead."; });
-    });
-  }
-  function showJoinShort() {
-    showOverlay(true, '🔌 Join a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
-      const l = document.createElement('div'); l.textContent = "Type your friend's 4-digit code:"; l.style.fontWeight = '700';
-      const inp = document.createElement('input'); inp.className = 'codein'; inp.inputMode = 'numeric'; inp.maxLength = 4; inp.placeholder = '1234';
-      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
-      const go = document.createElement('button'); go.textContent = '🔌 Join!';
-      const run = async () => {
-        const code = inp.value.trim();
-        if (!/^\d{4}$/.test(code)) { status.textContent = 'The code is 4 numbers.'; return; }
-        try { status.textContent = 'Joining...'; await joinShort(code); status.textContent = 'Connected! Waiting for the host to start the game...'; }
-        catch (e) { netClose(); status.textContent = "That code didn't work. Check the numbers, or ask your friend for a new one."; }
-      };
-      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') run(); }); go.onclick = run;
-      const alt = document.createElement('button'); alt.textContent = '📋 Use long codes instead'; alt.onclick = () => { useLong = true; netClose(); showJoin(); };
-      p.append(l, inp, go, status, alt);
-    });
-  }
-  function showServerSetup() { // for the grown-up: where is the room-code server?
-    showOverlay(true, '⚙️ Room-code server', '<small>For a grown-up. Paste the https:// address of the room-code server (see the server folder). Leave it empty to use long codes.</small>', 'Back', showOnline, false, p => {
-      const inp = document.createElement('input'); inp.style.width = '320px'; inp.placeholder = 'https://your-server.example.com'; try { inp.value = localStorage.getItem('jawBattleServer') || ''; } catch (e) {}
-      inp.addEventListener('keydown', e => e.stopPropagation());
-      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
-      const save = document.createElement('button'); save.textContent = '💾 Save'; save.onclick = () => { try { localStorage.setItem('jawBattleServer', inp.value.trim()); useLong = false; status.textContent = inp.value.trim() ? 'Saved! Short codes are on.' : 'Cleared. Long codes are used.'; } catch (e) { status.textContent = 'Could not save.'; } };
-      const test = document.createElement('button'); test.textContent = '🧪 Test'; test.onclick = async () => { try { const r = await fetch(inp.value.trim().replace(/\/+$/, '') + '/'); const j = await r.json(); status.textContent = j && j.ok ? '✅ The server answered!' : 'Something answered, but it is not the room-code server.'; } catch (e) { status.textContent = '❌ Could not reach it.'; } };
-      p.append(inp, save, test, status);
-    });
-  }
-  function showHost() {
-    if (sigUrl() && !useLong) { showHostShort(); return; }
-    showOverlay(true, '🏠 Host a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
-      const code = codeBox(p, '1. Send this code to your friend:', true); code.value = 'Making your code...'; copyBtn(p, code);
-      const reply = codeBox(p, "2. Paste your friend's code here:", false);
-      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
-      const go = document.createElement('button'); go.textContent = '🔗 Connect!';
-      go.onclick = async () => { try { status.textContent = 'Connecting...'; await hostAccept(reply.value); status.textContent = 'Waiting for your friend to connect...'; } catch (e) { status.textContent = "That code didn't work. Ask your friend to make a new one."; } };
-      p.append(go, status);
-      hostStart().then(c => { code.value = c; }).catch(() => { code.value = ''; status.textContent = 'Could not make a code. Is the internet on?'; });
-    });
-  }
-  function showJoin() {
-    if (sigUrl() && !useLong) { showJoinShort(); return; }
-    showOverlay(true, '🔌 Join a game', '', 'Back', () => { netClose(); showOnline(); }, false, p => {
-      const hostCode = codeBox(p, "1. Paste the host's code here:", false);
-      const status = document.createElement('div'); status.style.cssText = 'min-height:22px;font-weight:700';
-      const go = document.createElement('button'); go.textContent = '✅ Make my code';
-      const mine = codeBox(p, '2. Send this code back to the host:', true);
-      go.onclick = async () => { try { status.textContent = 'Making your code...'; mine.value = await guestJoin(hostCode.value); status.textContent = 'Now send your code to the host. When they press Connect, the game starts!'; } catch (e) { status.textContent = "That code didn't work. Ask the host for a new one."; } };
-      p.insertBefore(go, mine.previousSibling); copyBtn(p, mine); p.appendChild(status);
+      const go = document.createElement('button'); go.textContent = '🔗 Play together'; go.style.fontSize = '22px'; go.onclick = startOnline;
+      row.appendChild(go); p.appendChild(row);
     });
   }
   // ---------- Practice Range ----------
@@ -972,6 +864,11 @@
       (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
     setMenuFlag(true);
   }
+  const streakScore = () => wins * ({ easy: 1, medium: 2, hard: 3, insane: 5, godlike: 8 }[diffName] || 1);
+  const loseBtns = p => { // after a loss: put your streak on the shared leaderboard
+    if (wins > 0 && (typeof Jaw !== 'undefined' && Jaw)) { const sc = streakScore(), b = document.createElement('button'); b.textContent = '🏆 Put my score on the leaderboard (' + sc + ')'; b.className = 'on'; b.onclick = () => { Jaw.init({ game: 'jaw-battle' }); Jaw.scores.show(sc); }; p.appendChild(b); }
+    mainMenuBtn(p);
+  };
   const mainMenuBtn = p => { const b = document.createElement('button'); b.textContent = '🏠 Main menu'; b.onclick = () => showMenu(); p.appendChild(b); };
   function showHowTo() {
     showOverlay(true, '❓ How to play',
@@ -2076,7 +1973,7 @@
       showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), 'Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
     } else {
       bump('losses'); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
-      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, mainMenuBtn);
+      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, loseBtns);
     }
   }
 
