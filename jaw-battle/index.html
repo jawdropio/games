@@ -677,15 +677,44 @@
     netLink = l; netConnected = true; netRole = l.isHost ? 'host' : 'guest'; remoteIn = {};
     l.on('message', d => { try { handleNet(d); } catch (e) {} });
     l.on(l.isHost ? 'leave' : 'close', () => { if (netRole) netLost(); });
-    if (netRole === 'host') { aimbot = false; aimPro = false; mode = '2p'; score1 = score2 = 0; startRound(); netSend({ t: 'start', seed: mapSeed }); } // the host's picked map
+    aimbot = false; aimPro = false;
+    if (netRole === 'guest') { showOverlay(true, '🔗 Connected!', 'Waiting for the host to start the game...', 'Leave', () => leaveMatch(true), false); netSend({ t: 'hello' }); }
+    else showOverlay(true, '🔗 Your friend joined!', 'Starting the game...', 'Leave', () => leaveMatch(true), false);
   }
-  async function startOnline() {
-    if (!(typeof Jaw !== 'undefined' && Jaw)) { showOnline('Online play needs the arcade server tools, and they did not load.'); return; }
-    try {
-      Jaw.init({ game: 'jaw-battle' });
-      const l = await Jaw.link.lobby({ players: 2 });
-      if (l) setupLink(l); else showOnline();
-    } catch (e) { showOnline('Could not start: ' + e.message); }
+  function hostBegin() { mode = '2p'; score1 = score2 = 0; mapSeed = randMap(); startRound(); netSend({ t: 'start', seed: mapSeed }); } // the host's picked map
+  const hasJaw = () => typeof Jaw !== 'undefined' && Jaw;
+  let hostPending = null;
+  async function doHost(onCode, onJoined) { // host a room: get a 4-letter code, then wait for one friend
+    Jaw.init({ game: 'jaw-battle' });
+    const l = await Jaw.link.host({ onCode });
+    hostPending = l; let done = false;
+    l.on('join', () => { if (done) return; done = true; hostPending = null; try { l.lock(); } catch (e) {} onJoined(l); });
+    return l;
+  }
+  async function doJoin(code) { Jaw.init({ game: 'jaw-battle' }); return Jaw.link.join(code); }
+  function cancelHost() { try { if (hostPending) hostPending.close(); } catch (e) {} hostPending = null; }
+  function showHostWait() {
+    showOverlay(true, '🏠 Host', '', 'Cancel', () => { cancelHost(); showOnline(); }, false, p => {
+      const big = document.createElement('div'); big.className = 'bigcode'; big.textContent = '....';
+      const st = document.createElement('div'); st.style.cssText = 'min-height:22px;font-weight:700'; st.textContent = 'Waiting for your friend...';
+      p.append(big, st);
+      doHost(c => { big.textContent = c; }, l => setupLink(l)).catch(e => { st.textContent = e.message; });
+    });
+  }
+  function showJoinEntry() {
+    showOverlay(true, '🔌 Join', '', 'Back', () => showOnline(), false, p => {
+      const inp = document.createElement('input'); inp.className = 'codein'; inp.maxLength = 4; inp.placeholder = 'CODE'; inp.autocomplete = 'off'; inp.spellcheck = false;
+      const st = document.createElement('div'); st.style.cssText = 'min-height:22px;font-weight:700';
+      const go = document.createElement('button'); go.textContent = '🔌 Join'; go.style.fontSize = '22px';
+      const run = async () => {
+        go.disabled = true; st.textContent = 'Joining...';
+        try { setupLink(await doJoin(inp.value)); } catch (e) { st.textContent = e.message; go.disabled = false; }
+      };
+      inp.addEventListener('input', () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); });
+      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') run(); });
+      go.onclick = run; p.append(inp, go, st);
+      setTimeout(() => inp.focus(), 50);
+    });
   }
   // --- host: the friend is "player 2" ---
   function updateRemote() {
@@ -741,7 +770,8 @@
   }
   function guestTick() { if (toast && toast.t > 0) toast.t--; if ((guestN++ & 1) === 0) netSend(guestInput()); }
   function handleNet(m) {
-    if (m.t === 'i') remoteIn = m;
+    if (m.t === 'hello' && netRole === 'host') { if (state !== 'play') hostBegin(); else netSend({ t: 'start', seed: mapSeed }); }
+    else if (m.t === 'i') remoteIn = m;
     else if (m.t === 'start' && netRole === 'guest') guestStart(m.seed);
     else if (m.t === 's' && netRole === 'guest') applySnap(m);
     else if (m.t === 'over' && netRole === 'guest') {
@@ -757,17 +787,12 @@
     });
   }
   // --- screens ---
-  function showOnline(note) {
-    showOverlay(true, '🌐 Play a friend online', '<small>' + (note ? '<b style="color:#ff7a9c">' + note + '</b><br>' : '') + '<b>How it works:</b> press <b>Play together</b>. One of you picks <b>Host a game</b> and gets a <b>4-letter room code</b>. The other types that code and presses <b>Join</b>. The game starts by itself!<br>The host picks the map below. (No chat, no names.) ⚠️ Only play with someone you know, and ask your dad first.</small>', 'Back', () => { netClose(); showModes(); }, false, p => {
-      const mr = document.createElement('div'); mr.className = 'row';
-      const lab = document.createElement('span'); lab.style.cssText = 'min-width:250px;font-weight:800';
-      const upd = () => { lab.textContent = '🗺️ Map ' + mapSeed + ': ' + mapName(mapSeed); try { localStorage.setItem('jawBattleMap', mapSeed); } catch (e) {} };
-      const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { fn(); upd(); }; return b; };
-      mr.append(mk('◀', () => { mapSeed = (mapSeed + MAP_COUNT - 2) % MAP_COUNT + 1; }), lab, mk('▶', () => { mapSeed = mapSeed % MAP_COUNT + 1; }), mk('🎲 Random', () => { mapSeed = randMap(); }));
-      upd(); p.appendChild(mr);
+  function showOnline(note) { // just two buttons: Host or Join
+    showOverlay(true, '🌐 Online', note ? '<small><b style="color:#ff7a9c">' + note + '</b></small>' : '', 'Back', () => { cancelHost(); netClose(); showModes(); }, false, p => {
       const row = document.createElement('div'); row.className = 'row';
-      const go = document.createElement('button'); go.textContent = '🔗 Play together'; go.style.fontSize = '22px'; go.onclick = startOnline;
-      row.appendChild(go); p.appendChild(row);
+      const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.style.fontSize = '24px'; b.onclick = fn; return b; };
+      if (!hasJaw()) { const d = document.createElement('div'); d.textContent = 'Online play needs the arcade server tools, and they did not load.'; p.appendChild(d); return; }
+      row.append(mk('🏠 Host', showHostWait), mk('🔌 Join', showJoinEntry)); p.appendChild(row);
     });
   }
   // ---------- Practice Range ----------
@@ -827,7 +852,7 @@
     showOverlay(false);
   }
 
-  function newGame() { round = 1; wins = 0; layoutIdx = startMap; startRound(); }
+  function newGame() { round = 1; wins = 0; layoutIdx = startMap; mapSeed = randMap(); startRound(); } // every game gets a surprise map
 
   // ---------- overlay ----------
   let ovAction = newGame;
@@ -887,15 +912,9 @@
   function newTeam(n) { mode = 'team'; teamSize = n; newGame(); }
   function showModes() {
     showOverlay(true, '🎮 Choose a Mode', '', 'Back', () => showMenu(), true, p => {
-      const mr = document.createElement('div'); mr.className = 'row';
-      const lab = document.createElement('span'); lab.style.cssText = 'min-width:250px;font-weight:800';
-      const upd = () => { lab.textContent = '🗺️ Map ' + mapSeed + ' of ' + MAP_COUNT + ': ' + mapName(mapSeed); try { localStorage.setItem('jawBattleMap', mapSeed); } catch (e) {} };
-      const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { fn(); upd(); }; return b; };
-      mr.append(mk('◀', () => { mapSeed = (mapSeed + MAP_COUNT - 2) % MAP_COUNT + 1; }), lab, mk('▶', () => { mapSeed = mapSeed % MAP_COUNT + 1; }), mk('🎲 Random', () => { mapSeed = randMap(); }));
-      upd(); p.appendChild(mr);
       const grid = document.createElement('div'); grid.className = 'cards';
       for (const [icon, name, sub, fn] of [
-        ['🌐', 'Online with a friend', 'host or join • swap codes', showOnline], ['🎯', 'Practice Range', 'try every gun, no pressure', newPractice], ['⚔️', 'Duel', '1 vs 1 against a bot', newGame1P], ['🚩', 'Capture the Flag', '1 vs 1 • dig tunnels', newCTF], ['👥', 'Local 2 Players', 'same computer', newGame2P],
+        ['🌐', 'Online with a friend', 'host or join with a room code', () => showOnline()], ['🎯', 'Practice Range', 'try every gun, no pressure', newPractice], ['⚔️', 'Duel', '1 vs 1 against a bot', newGame1P], ['🚩', 'Capture the Flag', '1 vs 1 • dig tunnels', newCTF], ['👥', 'Local 2 Players', 'same computer', newGame2P],
         ['🤝', '2 vs 2', 'you + 1 bot vs 2 bots', () => newTeam(2)], ['🛡️', '3 vs 3', 'you + 2 bots vs 3 bots', () => newTeam(3)], ['🏰', '4 vs 4', 'you + 3 bots vs 4 bots', () => newTeam(4)],
       ]) { const b = document.createElement('button'); b.className = 'card'; b.innerHTML = '<span style="font-size:32px">' + icon + '</span><br><b>' + name + '</b><br><small>' + sub + '</small>'; b.onclick = fn; grid.appendChild(b); }
       p.appendChild(grid);
@@ -1021,7 +1040,7 @@
     dr.appendChild(db); p.appendChild(dr);
     const row = document.createElement('div'); row.className = 'row';
     const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
-    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🌐 Play with a friend', showOnline), mk('❓ How to play', showHowTo), mk('🕹️ Arcade', goArcade));
+    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🌐 Play with a friend', () => showOnline()), mk('🕹️ Arcade', goArcade));
     p.appendChild(row);
   }
 
