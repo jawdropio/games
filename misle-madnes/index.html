@@ -561,6 +561,47 @@ function drawDie(x, y, size, n) {
   for (const [a, b] of p) { ctx.beginPath(); ctx.arc(x + size * (0.25 + a * 0.25), y + size * (0.25 + b * 0.25), size * 0.08, 0, 7); ctx.fill(); }
 }
 
+// 👑 The Mega Ship: glowing armored warship with gold trim, a bridge, a flag and 6 big guns
+function drawMega(s, L, Wd) {
+  const tc = TEAM[s.team].color, pulse = 0.5 + 0.5 * Math.sin(t / 15);
+  // foamy wake behind it
+  ctx.fillStyle = '#ffffff55'; ctx.beginPath(); ctx.moveTo(-L / 2, -Wd * 0.3);
+  ctx.lineTo(-L / 2 - L * 0.25, -Wd * 0.1 + Math.sin(t / 8) * 2); ctx.lineTo(-L / 2 - L * 0.25, Wd * 0.1 + Math.cos(t / 8) * 2); ctx.lineTo(-L / 2, Wd * 0.3); ctx.fill();
+  // hull with a pulsing golden glow
+  ctx.shadowColor = '#ffd23f'; ctx.shadowBlur = 10 + 10 * pulse;
+  const g = ctx.createLinearGradient(0, -Wd / 2, 0, Wd / 2);
+  g.addColorStop(0, '#b9c6da'); g.addColorStop(0.5, '#5b6c88'); g.addColorStop(1, '#27324a');
+  ctx.fillStyle = g; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-L / 2, -Wd * 0.42); ctx.lineTo(L * 0.2, -Wd / 2); ctx.lineTo(L / 2, -Wd * 0.08);
+  ctx.lineTo(L / 2, Wd * 0.08); ctx.lineTo(L * 0.2, Wd / 2); ctx.lineTo(-L / 2, Wd * 0.42);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur = 0;
+  // armor plate lines
+  ctx.strokeStyle = '#ffffff30'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let i = -4; i <= 3; i++) { const x = L * i * 0.11; ctx.moveTo(x, -Wd * 0.4); ctx.lineTo(x, -Wd * 0.14); ctx.moveTo(x, Wd * 0.14); ctx.lineTo(x, Wd * 0.4); }
+  ctx.stroke();
+  // team color stripe with gold edges
+  ctx.fillStyle = tc; ctx.fillRect(-L * 0.42, -Wd * 0.09, L * 0.8, Wd * 0.18);
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(-L * 0.42, -Wd * 0.11, L * 0.8, Wd * 0.025); ctx.fillRect(-L * 0.42, Wd * 0.085, L * 0.8, Wd * 0.025);
+  // 6 big guns
+  for (const tx of [0.34, 0.2, -0.32]) for (const ty of [-0.28, 0.28]) {
+    const gx = L * tx, gy = Wd * ty;
+    ctx.fillStyle = '#1d2433'; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(gx, gy, Wd * 0.1, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#10141f'; ctx.fillRect(gx, gy - Wd * 0.025, L * 0.12, Wd * 0.05);
+  }
+  // bridge tower with glowing windows
+  ctx.fillStyle = '#2b3652'; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 2;
+  ctx.fillRect(-L * 0.22, -Wd * 0.2, L * 0.2, Wd * 0.4); ctx.strokeRect(-L * 0.22, -Wd * 0.2, L * 0.2, Wd * 0.4);
+  ctx.fillStyle = '#3d4b70'; ctx.fillRect(-L * 0.19, -Wd * 0.13, L * 0.12, Wd * 0.26);
+  ctx.fillStyle = '#9fe8ff'; for (let i = 0; i < 3; i++) ctx.fillRect(-L * 0.18 + i * L * 0.035, -Wd * 0.04, L * 0.022, Wd * 0.08);
+  // antenna, team flag and a blinking red light
+  ctx.strokeStyle = '#dde'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-L * 0.13, 0); ctx.lineTo(-L * 0.13, -Wd * 0.38); ctx.stroke();
+  ctx.fillStyle = tc; ctx.beginPath(); ctx.moveTo(-L * 0.13, -Wd * 0.38); ctx.lineTo(-L * 0.23, -Wd * 0.33); ctx.lineTo(-L * 0.13, -Wd * 0.28); ctx.fill();
+  if (t % 40 < 20) { ctx.fillStyle = '#ff3b3b'; ctx.beginPath(); ctx.arc(-L * 0.13, -Wd * 0.4, Math.max(2, Wd * 0.03), 0, 7); ctx.fill(); }
+}
+
 function drawShip(s) {
   const T = TYPES[s.type], px = ox + (s.x + (T.w || 1) / 2) * cell, py = oy + (s.y + (T.h || 1) / 2) * cell;
   let L = T.size * cell * 0.95, Wd = T.size * cell * 0.5; const dir = s.team === 0 ? 1 : -1;
@@ -569,15 +610,41 @@ function drawShip(s) {
   ctx.save(); ctx.translate(px, py + bob); ctx.scale(dir, 1);
   if (s.hitFlash > 0) { s.hitFlash--; ctx.globalAlpha = s.hitFlash % 6 < 3 ? 0.4 : 1; }
   ctx.fillStyle = TEAM[s.team].color; ctx.strokeStyle = '#223'; ctx.lineWidth = 2;
-  if (T.id === 'sub') { // submarine (see-through while hidden underwater)
-    ctx.globalAlpha *= s.surfaced ? 1 : 0.55;
-    ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
-    ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
+  if (T.id === 'sub') { // submarine
+    const base = ctx.globalAlpha;
+    if (s.surfaced) { // up on top of the water: solid, with a little wake
+      ctx.fillStyle = '#ffffff55'; ctx.beginPath(); ctx.moveTo(-L / 2, -Wd * 0.2); ctx.lineTo(-L * 0.8, Math.sin(t / 8) * 2); ctx.lineTo(-L / 2, Wd * 0.2); ctx.fill();
+      ctx.fillStyle = TEAM[s.team].color; ctx.strokeStyle = '#223';
+      ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
+      ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
+    } else { // underwater: a light, glowy, almost-ghost version
+      ctx.fillStyle = '#bff3ff';
+      for (const [off, al] of [[-0.36, 0.1], [-0.2, 0.18]]) { // faint ghost trail behind it
+        ctx.globalAlpha = base * al; ctx.beginPath(); ctx.ellipse(L * off, 0, L / 2, Wd * 0.42, 0, 0, 7); ctx.fill();
+      }
+      ctx.globalAlpha = base * (0.42 + 0.08 * Math.sin(t / 12));
+      ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 16; ctx.setLineDash([4, 3]);
+      ctx.fillStyle = '#d6f6ff'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
+      ctx.setLineDash([]); ctx.shadowBlur = 0;
+      ctx.fillStyle = TEAM[s.team].color; ctx.fillRect(-L * 0.3, -Wd * 0.06, L * 0.4, Wd * 0.12); // team color band so you know it's yours
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) { // bubbles floating up
+        const ph = ((t / 70) + i / 3) % 1;
+        ctx.globalAlpha = base * 0.7 * (1 - ph); ctx.beginPath();
+        ctx.arc(-L * 0.3 - i * L * 0.1 + Math.sin(ph * 9 + i) * 2, -Wd * 0.1 - ph * Wd * 0.9, 1.5 + i * 0.6, 0, 7); ctx.stroke();
+      }
+      ctx.globalAlpha = base;
+    }
   } else if (T.fly) { // bomber and jet
     ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(-L / 2, -Wd * 0.9); ctx.lineTo(-L * 0.25, 0); ctx.lineTo(-L / 2, Wd * 0.9);
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.ellipse(L * 0.1, 0, L * 0.12, Wd * 0.14, 0, 0, 7); ctx.fill();
+  } else if (T.id === 'mega') {
+    drawMega(s, L, Wd);
   } else {
     ctx.beginPath();
     ctx.moveTo(-L / 2, -Wd / 2); ctx.lineTo(L / 2 - Wd / 2, -Wd / 2); ctx.lineTo(L / 2, 0);
@@ -588,11 +655,6 @@ function drawShip(s) {
     ctx.fillStyle = '#555'; ctx.fillRect(-L * 0.45, -Wd * 0.4, L * 0.75, Wd * 0.8);
     ctx.fillStyle = '#fff'; ctx.fillRect(-L * 0.38, -Wd * 0.04, L * 0.6, Wd * 0.08);
     ctx.fillStyle = TEAM[s.team].color; ctx.fillRect(L * 0.1, -Wd * 0.48, L * 0.12, Wd * 0.2);
-  }
-  if (T.id === 'mega') { // gold stripe + 6 big guns
-    ctx.fillStyle = '#ffd23f'; ctx.fillRect(-L * 0.45, -Wd * 0.05, L * 0.8, Wd * 0.1);
-    ctx.fillStyle = '#2b2b2b';
-    for (const tx of [-0.3, 0, 0.3]) for (const ty of [-0.25, 0.25]) { ctx.beginPath(); ctx.arc(L * tx, Wd * ty, Wd * 0.11, 0, 7); ctx.fill(); }
   }
   if (T.id === 'battleship' || T.id === 'cruiser') { ctx.fillStyle = '#333'; ctx.fillRect(L * 0.2, -Wd * 0.12, L * 0.2, Wd * 0.24); ctx.fillRect(-L * 0.4, -Wd * 0.12, L * 0.2, Wd * 0.24); }
   ctx.restore();
