@@ -111,7 +111,7 @@ const TEAM = [
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), krMode = false, krShip = null, krQueue = [], krPlan = [], krBudget = 0, krIdx = 0, krStage = '', krTimer = 0, moveLv = [0, 0], floats = [], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let botOn = true, botT = 0, fleet = false, fleetPick = false, fleetSet = new Set(), ghostDead = new Set(), krMode = false, krShip = null, krQueue = [], krPlan = [], krBudget = 0, krIdx = 0, krStage = '', krTimer = 0, moveLv = [0, 0], floats = [], slots, coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
@@ -143,7 +143,7 @@ function focusCam(gx, force) { const vis = W / cell; if (force || gx < camT + 1 
 addEventListener('resize', resize); resize();
 
 const isLandCell = c => c < LAND || c >= COLS - LAND;
-const shipAt = (c, r) => ships.find(s => s.hp > 0 && c >= s.gx && c < s.gx + (TYPES[s.type].w || 1) && r >= s.gy && r < s.gy + (TYPES[s.type].h || 1));
+const shipAt = (c, r) => ships.find(s => s.hp > 0 && !ghostDead.has(s) && c >= s.gx && c < s.gx + (TYPES[s.type].w || 1) && r >= s.gy && r < s.gy + (TYPES[s.type].h || 1));
 const dist = (a, b) => Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy);
 // Subs stay underwater (hidden from the other player) until they attack
 const visible = e => e.hp > 0 && (!TYPES[e.type].sub || e.team === turn || e.surfaced);
@@ -648,16 +648,20 @@ function buyTiny(i, n) { // tiny boats: fill the stacks at your dock first (50,0
 
 // ---------- 🗡️ KILL RUN: tap the enemies you want, spend your energy, then watch your ship take them out one by one ----------
 const fmtE = n => isFinite(n) ? Math.round(n).toLocaleString() : '∞';
-function krBuild(queue) { // plan the trip: for each target, the nearest square beside it and how much energy it costs
+function krBuild(queue) {
   const sh = krShip; let pc = sh.gx, pr = sh.gy, left = krBudget; const plan = [];
-  for (const t of queue) {
-    const rc = computeReach(sh, pc, pr, left);
-    let best = null, bd = Infinity;
-    for (const k of nbrs(t)) if (rc.has(k) && rc.get(k) < bd) { bd = rc.get(k); best = k; }
-    if (!best) return { ok: false };
-    const [c, r] = best.split(',').map(Number); plan.push({ t, c, r, cost: bd }); left -= bd; pc = c; pr = r;
-  }
-  return { ok: true, plan, left };
+  ghostDead = new Set(); // ships we will have sunk by then count as gone, so you can tap the ship BEHIND them
+  try {
+    for (const t of queue) {
+      const rc = computeReach(sh, pc, pr, left);
+      let best = null, bd = Infinity;
+      for (const k of nbrs(t)) if (rc.has(k) && rc.get(k) < bd) { bd = rc.get(k); best = k; }
+      if (!best) return { ok: false };
+      const [c, r] = best.split(',').map(Number); plan.push({ t, c, r, cost: bd }); left -= bd; pc = c; pr = r;
+      if (powerOf(sh) >= t.hp) ghostDead.add(t); // strong enough to sink it? then the way behind it opens up
+    }
+    return { ok: true, plan, left };
+  } finally { ghostDead = new Set(); }
 }
 function krUI() {
   document.getElementById('krpanel').style.display = krMode ? 'flex' : 'none';
@@ -677,10 +681,14 @@ function startKR() {
 function krTap(hit) {
   if (!hit || hit.team === turn || !visible(hit)) { say('Tap the ENEMY ships you want to take out!'); return; }
   const i = krQueue.indexOf(hit);
-  if (i >= 0) { krQueue.splice(i, 1); const r = krBuild(krQueue); krPlan = r.ok ? r.plan : []; }
+  if (i >= 0) { // untap: anything that was only reachable through it goes too
+    krQueue.splice(i, 1); let r = krBuild(krQueue);
+    while (!r.ok && krQueue.length) { krQueue.pop(); r = krBuild(krQueue); }
+    krPlan = r.ok ? r.plan : [];
+  }
   else {
     const r = krBuild([...krQueue, hit]);
-    if (!r.ok) { say('Not enough energy to reach that one!'); sfx(150, .15); return; }
+    if (!r.ok) { say('Can not reach that one! Not enough energy, or a ship is in the way (tap the ship in front of it first).'); sfx(150, .15); return; }
     krQueue.push(hit); krPlan = r.plan; sfx(600, .06);
   }
   krUI();
