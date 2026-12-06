@@ -147,11 +147,14 @@ async function api(path, body) {
     return j;
   } finally { clearTimeout(to); }
 }
-let tToken = "", tServerOK = null, tSrvBoard = null;
-try { tToken = localStorage.getItem("tt_token") || ""; } catch (e) {}
+let tToken = "", tServerOK = null, tSrvBoard = null, tJoining = false;
+const kvGet = k => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) {} const m = (typeof document.cookie === "string" ? document.cookie : "").match(new RegExp("(?:^|; )" + k + "=([^;]*)")); return m ? decodeURIComponent(m[1]) : null; };
+const kvSet = (k, v, pub) => { try { localStorage.setItem(k, v); } catch (e) {} if (pub) { try { document.cookie = k + "=" + encodeURIComponent(v) + "; max-age=31536000; path=/; SameSite=Lax"; } catch (e) {} } };
+const kvDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
+tToken = kvGet("tt_token") || "";
 let tName = "", tCounted = false, tCheat = false, tNewBest = false, tPoints = 0, tMyBest = 0, tMeIdx = -1, tBoard = [], tBonus = {}, nameOpen = false;
 const cleanName = s => (s || "").replace(/[^A-Za-z0-9 ]/g, "").replace(/\s+/g, " ").trim().slice(0, 16);
-try { tName = cleanName(localStorage.getItem("tt_name")); } catch (e) {}
+tName = cleanName(kvGet("tt_name"));
 const lbLoad = () => { try { return JSON.parse(localStorage.getItem("tt_board_v2")) || {}; } catch (e) { return {}; } };
 // Bonus points you give to nicknames: edit assets/points.json (see the note inside it)
 try {
@@ -198,8 +201,16 @@ function sendScoreToServer() {   // tell the server our best points (it only eve
   if (!tToken || !tName) return;
   api("/claim", {name: tName, token: tToken, earned: tMyBest}).then(() => refreshServerBoard()).catch(() => {});
 }
+async function autoJoin() {
+  const code = kvGet("tt_code"); if (tToken || !tName || !code || tJoining) return;
+  tJoining = true;
+  try {
+    let r; try { r = await api("/login", {name: tName, code}); } catch (e) { if (e.status === 404 && e.message !== "not found") r = await api("/players/jaw-battle", {name: tName, code}); else throw e; }
+    tToken = r.token; tServerOK = true; kvSet("tt_token", tToken); refreshServerBoard(); sendScoreToServer();
+  } catch (e) {} finally { tJoining = false; }
+}
 function showBoard() { buildBoard(); tState = "board"; refreshServerBoard(); }
-if (tToken) refreshServerBoard();
+if (tToken) refreshServerBoard(); else autoJoin();
 function openName() { nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = ""; const i = $("nameIn"); i.value = tName; i.readOnly = !!tName;   // once you have a nickname it is locked
    setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50); }
 function closeName() { nameOpen = false; $("nameBox").classList.remove("on"); try { $("nameIn").blur(); $("codeIn").blur(); } catch (e) {} }
@@ -214,12 +225,12 @@ async function submitName(mode) {
   try {
     const r = mode === "signin" ? await api("/login", {name: nn, code}) : await api("/players/jaw-battle", {name: nn, code});
     tName = r.name; tToken = r.token; tServerOK = true;
-    try { localStorage.setItem("tt_name", tName); localStorage.setItem("tt_token", tToken); } catch (e) {}
+    kvSet("tt_name", tName, true); kvSet("tt_token", tToken); kvSet("tt_code", code);   // remembered: you won't be asked again
     closeName(); refreshServerBoard(); sendScoreToServer();
   } catch (e) {
     const real = e.status && e.message !== "not found" && !(e.status >= 500);
     if (real) err(e.status === 409 ? "That nickname is taken. If it's yours, tap \"I already have one\"." : e.message);
-    else { tServerOK = false; tName = nn; tToken = ""; try { localStorage.setItem("tt_name", tName); localStorage.removeItem("tt_token"); } catch (x) {} closeName(); }   // server not reachable: play on this device
+    else { tServerOK = false; tName = nn; tToken = ""; kvSet("tt_name", tName, true); kvSet("tt_code", code); kvDel("tt_token"); closeName(); }   // server not reachable: play on this device
   } finally { $("nameOk").disabled = false; }
 }
 function tOver() {
@@ -321,7 +332,7 @@ function tGravity() {
   if (tDiff === 1) return guideRate(L);         // Medium: exactly like the real game
   return guideRate(L + 7);                      // Hard: starts at the real game's level 8 speed
 }
-function startDiff(i) { if (!tName || (tName && !tToken && tServerOK === null)) { openName(); return; } tDiff = i; tNew(); }   // you need a nickname before you can play
+function startDiff(i) { if (!tName) { openName(); return; } if (!tToken) autoJoin(); tDiff = i; tNew(); }   // you need a nickname before you can play
 function tUpdate() {
   tick++;
   if (tSwtbT > 0) tSwtbT--;
@@ -627,7 +638,7 @@ cv.addEventListener("pointerup", e => {
   if (moved || longDone) return;
   if (maxD > 12) return;   // a wobbly finger is not a tap
   if (tState === "board") toLevels();
-  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); else if (tName && !tToken) openName(); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
   else if (tState === "over") tNew(); else tRotate(1);
 });
 cv.addEventListener("pointercancel", () => { clearLP(); tFinger = false; });
