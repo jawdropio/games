@@ -33,7 +33,7 @@
 <body>
 <div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Levels</button><button id="fsbtn">⛶</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
-<div id="nameBox"><div class="card"><h2>🎅 Pick a nickname</h2><p>Use a made-up <b>nickname</b>, not your real name!</p><input id="nameIn" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nickname (3-16 letters or numbers)"><input id="codeIn" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Secret code (1-10 letters or numbers)"><div id="nameErr"></div><button id="nameOk">Let's play ✔</button><button id="nameSign" class="ghost">I already have one</button><small>The secret code keeps other people from using your nickname. Don't tell anyone your code!</small></div></div>
+<div id="nameBox"><div class="card"><h2 id="nameTitle">🎅 Pick a nickname</h2><p>Use a made-up <b>nickname</b>, not your real name!</p><input id="nameIn" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nickname (3-16 letters or numbers)"><input id="codeIn" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Secret code (1-10 letters or numbers)"><div id="nameErr"></div><button id="nameOk">Let's play ✔</button><button id="nameSign" class="ghost">I already have one</button><button id="nameCancel" class="ghost" style="display:none">Cancel</button><small>The secret code keeps other people from using your nickname. Don't tell anyone your code!</small></div></div>
 <script>
 const W = 19, H = 21, C = 24, HUD = 44, FOOT = 32;
 const $ = id => document.getElementById(id);
@@ -211,8 +211,14 @@ async function autoJoin() {
 }
 function showBoard() { buildBoard(); tState = "board"; refreshServerBoard(); }
 if (tToken) refreshServerBoard(); else autoJoin();
-function openName() { nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = ""; const i = $("nameIn"); i.value = tName; i.readOnly = !!tName;   // once you have a nickname it is locked
-   setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50); }
+// mode "new" = first time, "join" = you have a nickname (locked) and want to join online, "switch" = sign in to an account you already have (needs its secret code)
+function openName(mode) {
+  mode = mode || "new"; nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = "";
+  const i = $("nameIn"); i.value = mode === "switch" ? "" : tName; i.readOnly = mode !== "switch" && !!tName;   // a nickname can't be changed, only signed in to
+  $("nameTitle").textContent = mode === "switch" ? "🔑 Sign in" : "🎅 Pick a nickname";
+  $("nameOk").style.display = mode === "switch" ? "none" : ""; $("nameCancel").style.display = tName ? "" : "none";
+  setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50);
+}
 function closeName() { nameOpen = false; $("nameBox").classList.remove("on"); try { $("nameIn").blur(); $("codeIn").blur(); } catch (e) {} }
 // mode "new" = make a new account, "signin" = I already have this nickname + code
 async function submitName(mode) {
@@ -224,6 +230,7 @@ async function submitName(mode) {
   $("nameOk").disabled = true; err("One second…");
   try {
     const r = mode === "signin" ? await api("/login", {name: nn, code}) : await api("/players/jaw-battle", {name: nn, code});
+    if (tName && r.name.toLowerCase() !== tName.toLowerCase()) { tMyBest = 0; tSrvBoard = null; }
     tName = r.name; tToken = r.token; tServerOK = true;
     kvSet("tt_name", tName, true); kvSet("tt_token", tToken); kvSet("tt_code", code);   // remembered: you won't be asked again
     closeName(); refreshServerBoard(); sendScoreToServer();
@@ -433,7 +440,7 @@ function drawDiff() {
   xmasBg();
   g.save(); g.translate(0, oy());
   xmasLights(20); txt("🎅 PICK A LEVEL 🎅", 228, 70, 34, "#ffe03a");
-  txt("👤 " + (tName || "?") + (tServerOK === false ? " 📴" : ""), 130, 98, 15, "#9fd8c4"); txt("🏆 Leaderboard" + (TOUCH ? "" : "  (B)"), 335, 98, 15, "#ffd84d");
+  txt("👤 " + (tName || "?") + (isBoss() ? " 🔑" : "") + (tServerOK === false ? " 📴" : ""), 130, 98, 15, "#9fd8c4"); txt("🏆 Leaderboard" + (TOUCH ? "" : "  (B)"), 335, 98, 15, "#ffd84d");
   const D = [["1  EASY", "#5be07a", "Slower. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Just like the real game!"], ["3  HARD", "#ff5b5b", ""], ];
   D.forEach((d, i) => {
     const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
@@ -576,7 +583,7 @@ const idle = () => tState === "over" || tState === "diff" || tState === "board";
 function setPause(p) { if (idle()) return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
 addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (nameOpen) { if (k === "Enter") { e.preventDefault(); submitName("new"); } return; }   // typing your name: the game keys stay quiet
+  if (nameOpen) { if (k === "Enter") { e.preventDefault(); submitName($("nameOk").style.display === "none" ? "signin" : "new"); } else if (k === "Escape" && tName) closeName(); return; }   // typing your name: the game keys stay quiet
   if (k === "m") { toLevels(); return; }
   if (k === "p" || k === "Escape") { setPause(!paused); return; }
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
@@ -642,7 +649,7 @@ cv.addEventListener("pointerup", e => {
   if (moved || longDone) return;
   if (maxD > 12) return;   // a wobbly finger is not a tap
   if (tState === "board") toLevels();
-  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); else if (tName && !tToken) openName(); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); else openName(tName && !tToken ? "join" : "switch"); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
   else if (tState === "over") tNew(); else tRotate(1);
 });
 cv.addEventListener("pointercancel", () => { clearLP(); tFinger = false; });
@@ -654,6 +661,7 @@ let lastEnd = 0;
 document.addEventListener("touchend", e => { const n = Date.now(); if (n - lastEnd < 400 && !inName(e)) e.preventDefault(); lastEnd = n; }, {passive: false});
 $("nameOk").onclick = () => submitName("new");
 $("nameSign").onclick = () => submitName("signin");
+$("nameCancel").onclick = () => closeName();
 $("menubtn").onclick = () => toLevels();
 $("fsbtn").onclick = () => { try { const d = document, el = d.documentElement; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) {} };
 if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("fsbtn").style.display = "none";
