@@ -208,7 +208,7 @@ function updateUI() {
   const n = TEAM[turn].name;
   if (phase === 'roll') say(alive(turn).length ? n + ': roll the dice! 🎲' : n + ': you have no ships! Open the 🛒 shop (S)');
   else if (phase === 'rolling') say('Rolling...');
-  else if (phase === 'pick') say(krMode ? '🗡️ Kill Run! Tap the enemy ships you want to take out.' : fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + (moveMult(turn) > 1 ? ' ⚡x' + moveMult(turn) : '') + '! Pick a ship, then a square.');
+  else if (phase === 'pick') say(krMode ? '🗡️ Kill Run! Tap the enemy ships you want to take out.' : fleetPick ? '🚢 Click the ships you want to move, then cash out!' : fleet ? '🚢 Fleet move! Rolled ' + rolled + '. Ships left: ' + alive(turn).filter(x => !x.acted).length : n + ': you rolled ' + rolled + (moveMult(turn) > 1 ? ' ⚡x' + moveMult(turn).toLocaleString() : '') + '! Pick a ship, then a square.');
 }
 
 const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
@@ -219,7 +219,7 @@ let qtyFor = null, qtyMax = 1;
 function askQty(i) {
   const gift = i === -3, exp = i === -1, mv = i === -2, cost = gift ? 1000 : mv ? 10000 : exp ? 5000 : TYPES[i].cost;
   let max = Math.floor(coins[turn] / cost);
-  if (mv) max = Math.min(max, MAXLV - moveLv[turn]);
+  if (mv) { if (moveLv[turn] === Infinity) return; max = Math.min(max, MAXLV - moveLv[turn]); }
   else if (!exp && !gift) max = Math.min(max, TYPES[i].stack ? 50000 * Math.max(1, slots[turn] - alive(turn).length) : slots[turn] - alive(turn).length, TYPES[i].stack ? 5000000 : 200);
   if (max < 1 && !gift) { return; }
   qtyFor = i; qtyMax = max;
@@ -230,6 +230,10 @@ function askQty(i) {
   if (!gift && isFinite(max)) { // a MAX button so you don't have to type huge numbers
     const q = document.getElementById('qtyquick'); q.style.display = 'flex'; q.innerHTML = '';
     const mb = document.createElement('button'); mb.textContent = 'MAX'; mb.onclick = () => { const bx = document.getElementById('qtyin'); bx.value = max; bx.select(); }; q.appendChild(mb);
+  }
+  if (mv && coins[turn] === Infinity) { // infinite coins can buy an infinite multiplier
+    const q = document.getElementById('qtyquick'); q.style.display = 'flex'; q.innerHTML = '';
+    const ib = document.createElement('button'); ib.textContent = '♾️ INFINITE'; ib.onclick = buyInfinite; q.appendChild(ib);
   }
   document.getElementById('giftships').style.display = 'none'; document.getElementById('giftnote').textContent = '';
   document.getElementById('qtybox').classList.remove('check');
@@ -304,13 +308,17 @@ document.getElementById('qtyno').onclick = qtyHide;
 // ⚡ Move upgrade: stacks x2, x4, x6, x8 (each one costs more)
 const moveMult = t => moveLv[t] ? moveLv[t] * 2 : 1;
 const mvTxt = t => moveMult(t) > 1 ? ' ⚡x' + moveMult(t).toLocaleString() : '';
-const MAXLV = 50000000000000000000000000; // 5e25 steps of x2 = x100,000,000,000,000,000,000,000,000
+const MAXLV = Infinity; // no limit on the multiplier!
 const moveCost = t => moveLv[t] >= MAXLV ? Infinity : 10000;
 function moveCard(it) {
   const maxed = it.cost === Infinity, next = ((moveLv[turn] + 1) * 2).toLocaleString();
   return '<button class="card" data-mv="1"' + (maxed || coins[turn] < it.cost ? ' disabled' : '') + '><span class="ic">⚡</span><b>' + (maxed ? 'Speed x' + (MAXLV * 2).toLocaleString() : 'Move x' + next) + '</b><span class="stats">' + (maxed ? 'MAX speed!' : 'Ships go ' + next + ' times as far') + '</span><span class="price">' + (maxed ? 'MAXED' : '🪙 ' + fmtK(it.cost)) + '</span><small>Lasts this turn only! Moves AND hits go x2, x4, x6... up to x' + (MAXLV * 2).toLocaleString() + ' (now x' + moveMult(turn).toLocaleString() + '). Two-finger click to buy lots!</small></button>';
 }
+function buyInfinite() { // needs infinite coins: the multiplier becomes INFINITE for this turn
+  qtyHide(); moveLv[turn] = Infinity; sfx(900, .4); say('♾️ INFINITE multiplier for this turn!'); renderShop();
+}
 function buyMove(n = 1) {
+  if (moveLv[turn] === Infinity) return;
   const c = moveCost(turn);
   n = Math.min(n, MAXLV - moveLv[turn], Math.floor(coins[turn] / 10000));
   if (c === Infinity || n < 1) return;
