@@ -24,13 +24,16 @@
   #nameBox h2 { margin:0 0 6px; font-size:24px; } #nameBox p { margin:0 0 12px; color:#ffe9a8; }
   #nameBox input { width:100%; font-size:22px; padding:10px; border-radius:10px; border:2px solid #7fd8ff; background:#0a1f2c; color:#fff; text-align:center; font-weight:800; }
   #nameBox button { margin:12px 0 6px; font-size:20px; padding:10px 28px; background:#ffd84d; color:#0a1f2c; }
+  #nameBox input + input { margin-top:10px; }
+  #nameBox #nameErr { color:#ff9ab0; min-height:1.3em; margin-top:8px; font-weight:700; }
+  #nameBox button.ghost { background:#2b2060; color:#f4f1ff; font-size:15px; padding:8px 14px; }
   #nameBox small { display:block; color:#9fd8c4; }
 </style>
 </head>
 <body>
-<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Levels</button><button id="fsbtn">⛶</button><button id="botbtn">🤖 Bot: OFF</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
+<div class="top"><a href="../">← Arcade</a><div><button id="menubtn">☰ Levels</button><button id="fsbtn">⛶</button><button id="snd">🔊</button><button id="pbtn">⏸ Pause</button></div></div>
 <canvas id="c"></canvas>
-<div id="nameBox"><div class="card"><h2>🎅 What's your name?</h2><p>Use a <b>nickname</b>, not your real name!</p><input id="nameIn" maxlength="10" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Your nickname"><button id="nameOk">OK ✔</button><small>Your scores stay on this device.</small></div></div>
+<div id="nameBox"><div class="card"><h2 id="nameTitle">🎅 Pick a nickname</h2><p>Use a made-up <b>nickname</b>, not your real name!</p><input id="nameIn" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Nickname (3-16 letters or numbers)"><input id="codeIn" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Secret code (1-10 letters or numbers)"><div id="nameErr"></div><button id="nameOk">Let's play ✔</button><button id="nameSign" class="ghost">I already have one</button><button id="nameCancel" class="ghost" style="display:none">Cancel</button><small>The secret code keeps other people from using your nickname. Don't tell anyone your code!</small></div></div>
 <script>
 const W = 19, H = 21, C = 24, HUD = 44, FOOT = 32;
 const $ = id => document.getElementById(id);
@@ -98,10 +101,11 @@ function tFits(cells, x, y) {
   return cells.every(([cx, cy]) => { const X = x + cx, Y = y + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !tg[Y][X]); });
 }
 function tNew() {
+  if (tToken) refreshServerBoard();   // load the online board while you play, so your rank is right when the game ends
   try { tHi = +localStorage.getItem("tt_hi_" + tDiff) || 0; } catch (e) { tHi = 0; }
   tg = Array.from({length: TH}, () => Array(TW).fill(null));
   tBag = []; tNext = [tBagNext(), tBagNext(), tBagNext(), tBagNext(), tBagNext()]; tHold = null; tCanHold = true;
-  tScore = 0; tLines = 0; tLevel = 1; tCheat = tBot; tRank = -1; tSkip = 0; tGarbage = 0; tCombo = 0; tB2B = false; tLastRot = false; tGravAcc = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
+  tScore = 0; tLines = 0; tLevel = 1; tCheat = false; tSkip = 0; tGarbage = 0; tCombo = 0; tB2B = false; tLastRot = false; tGravAcc = 0; tSwtbT = 0; tState = "play"; tClear = []; tDas = {dir: 0, t: 0}; tSoft = false; tMsgT = 0;
   paused = false; $("pbtn").textContent = "⏸ Pause"; tSpawn(); setTimeout(jingle, 250);
 }
 // Hard mode: every 7th level adds 1 or 2 random "coal" rows at the bottom
@@ -127,27 +131,117 @@ function tSpawn(type) {
   tGravAcc = 0; tLastRot = false; tLock = 0; tResets = 0;
   if (!tFits(tp.cells, tp.x, tp.y)) tOver();
 }
-// ---------- Name + leaderboard (saved on this device only) ----------
-let tName = "", tRank = -1, tCounted = false, tCheat = false, tBoard = [], nameOpen = false;
-const cleanName = s => (s || "").replace(/[^\p{L}\p{N} _\-!.]/gu, "").trim().slice(0, 10);
-try { tName = cleanName(localStorage.getItem("tt_name")); } catch (e) {}
-const lbLoad = () => { try { return JSON.parse(localStorage.getItem("tt_board_v1")) || {}; } catch (e) { return {}; } };
-function tAddScore() {
-  const all = lbLoad(), key = String(tDiff), list = all[key] || [];
-  tRank = -1; tCounted = !tCheat && !tBot && tScore > 0;
-  if (tCounted) {
-    const entry = {n: tName || "Player", s: tScore, l: tLines};
-    list.push(entry); list.sort((a, b) => b.s - a.s);
-    all[key] = list.slice(0, 10); tRank = all[key].indexOf(entry);
-    try { localStorage.setItem("tt_board_v1", JSON.stringify(all)); } catch (e) {}
-  }
-  tBoard = (all[key] || list).slice(0, 10);
+// ---------- Name + ONE leaderboard for all levels (saved on this device) ----------
+// Lower levels earn fewer points so every level is about equal: Easy x0.5, Medium x1, Hard x2
+const DIFF_W = [0.5, 1, 2], DIFF_NAME = ["EASY", "MEDIUM", "HARD"];
+// The players server (the same one JAW BATTLE uses: nicknames, secret codes, points the boss can give).
+// PLAYER_API = its address. If JAW BATTLE was set up in this browser, we use that address too. Empty/unreachable = play on this device only.
+const PLAYER_API = "https://jaw-api.mjwest.workers.dev";
+const papi = () => { let u = ""; try { u = localStorage.getItem("jawBattlePlayerApi") || ""; } catch (e) {} return (u || PLAYER_API).replace(/\/+$/, ""); };
+async function api(path, body) {
+  const ctl = typeof AbortController === "function" ? new AbortController() : null, to = setTimeout(() => ctl && ctl.abort(), 7000);
+  try {
+    const r = await fetch(papi() + path, Object.assign({signal: ctl && ctl.signal}, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {}));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || ("Error " + r.status)); e.status = r.status; throw e; }
+    return j;
+  } finally { clearTimeout(to); }
 }
-function openName() { nameOpen = true; $("nameBox").classList.add("on"); const i = $("nameIn"); i.value = tName; setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50); }
-function submitName() {
-  tName = cleanName($("nameIn").value) || "Player";
-  try { localStorage.setItem("tt_name", tName); } catch (e) {}
-  nameOpen = false; $("nameBox").classList.remove("on"); try { $("nameIn").blur(); } catch (e) {}
+let tToken = "", tServerOK = null, tSrvBoard = null, tJoining = false;
+const kvGet = k => { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (e) {} const m = (typeof document.cookie === "string" ? document.cookie : "").match(new RegExp("(?:^|; )" + k + "=([^;]*)")); return m ? decodeURIComponent(m[1]) : null; };
+const kvSet = (k, v, pub) => { try { localStorage.setItem(k, v); } catch (e) {} if (pub) { try { document.cookie = k + "=" + encodeURIComponent(v) + "; max-age=31536000; path=/; SameSite=Lax"; } catch (e) {} } };
+const kvDel = k => { try { localStorage.removeItem(k); } catch (e) {} };
+tToken = kvGet("tt_token") || "";
+let tName = "", tCounted = false, tCheat = false, tNewBest = false, tPoints = 0, tMyBest = 0, tMeIdx = -1, tBoard = [], tBonus = {}, nameOpen = false;
+const cleanName = s => (s || "").replace(/[^A-Za-z0-9 ]/g, "").replace(/\s+/g, " ").trim().slice(0, 16);
+tName = cleanName(kvGet("tt_name"));
+const lbLoad = () => { try { return JSON.parse(localStorage.getItem("tt_board_v2")) || {}; } catch (e) { return {}; } };
+// Bonus points you give to nicknames: edit assets/points.json (see the note inside it)
+try {
+  fetch("assets/points.json?" + Date.now()).then(r => r.json()).then(j => {
+    for (const k in (j && j.bonus) || {}) { const nm = cleanName(k), v = Math.round(Number(j.bonus[k])); if (nm && isFinite(v)) tBonus[nm] = Math.max(0, Math.min(10000000, v)); }
+  }).catch(() => {});
+} catch (e) {}
+// Everyone is ranked by points, best at the top. You are always on the board: if you're not in the top 10, your own row (with your real rank) shows at the bottom.
+let tMyRank = 0;
+function buildBoard() {
+  let all;
+  if (tSrvBoard) {   // the real, shared board from the server
+    all = tSrvBoard.map(r => Object.assign({}, r));
+    if (tToken && tName && tMyBest > 0) {   // show your new best right away, before the server answers
+      const me = all.find(r => r.k === tName.toLowerCase());
+      if (me) { if (me.pts < tMyBest) me.pts = tMyBest; } else all.push({k: tName.toLowerCase(), n: tName, pts: tMyBest, bonus: 0});
+    }
+  } else {
+    const store = lbLoad(), map = {};
+    for (const k in store) map[k] = {n: store[k].n, pts: store[k].s, bonus: 0};
+    for (const nm in tBonus) { const k = nm.toLowerCase(); if (!map[k]) map[k] = {n: nm, pts: 0, bonus: 0}; map[k].pts += tBonus[nm]; map[k].bonus = tBonus[nm]; }
+    all = Object.keys(map).map(k => Object.assign({k}, map[k])).filter(r => r.pts > 0);
+  }
+  all.sort((x, y) => y.pts - x.pts || x.n.localeCompare(y.n));
+  all.forEach((r, i) => { r.rank = i + 1; });
+  const idx = tName ? all.findIndex(r => r.k === tName.toLowerCase()) : -1;
+  tBoard = idx >= 10 ? all.slice(0, 9).concat([all[idx]]) : all.slice(0, 10);
+  tMyRank = idx + 1; tMeIdx = idx < 0 ? -1 : (idx >= 10 ? 9 : idx);
+}
+function tAddScore() {
+  tPoints = Math.round(tScore * DIFF_W[tDiff]); tCounted = tScore > 0;   // cheat keys are allowed and your score still counts tNewBest = false;
+  const store = lbLoad(), k = tName.toLowerCase();
+  if (tCounted && tName) {
+    if (!store[k] || tPoints > store[k].s) { store[k] = {n: tName, s: tPoints, l: tLines, d: tDiff}; tNewBest = true; try { localStorage.setItem("tt_board_v2", JSON.stringify(store)); } catch (e) {} }
+  }
+  tMyBest = store[k] ? store[k].s : 0; buildBoard();
+  if (tCounted) sendScoreToServer();
+}
+function refreshServerBoard() {
+  if (tServerOK === false) return;
+  api("/board").then(j => { tSrvBoard = (j.board || []).map(r => ({k: String(r.name).toLowerCase(), n: String(r.name), pts: Math.round(r.points), bonus: 0})); tServerOK = true; buildBoard(); }).catch(() => {});
+}
+function sendScoreToServer() {   // tell the server our best points (it only ever goes up); the boss can add bonus points there
+  if (!tToken || !tName) return;
+  api("/claim", {name: tName, token: tToken, earned: tMyBest}).then(() => refreshServerBoard()).catch(() => {});
+}
+async function autoJoin() {
+  const code = kvGet("tt_code"); if (tToken || !tName || !code || tJoining) return;
+  tJoining = true;
+  try {
+    let r; try { r = await api("/login", {name: tName, code}); } catch (e) { if (e.status === 404 && e.message !== "not found") r = await api("/players/jaw-battle", {name: tName, code}); else throw e; }
+    tToken = r.token; tServerOK = true; kvSet("tt_token", tToken); refreshServerBoard(); sendScoreToServer();
+  } catch (e) {} finally { tJoining = false; }
+}
+function showBoard() { buildBoard(); tState = "board"; refreshServerBoard(); }
+if (tToken) refreshServerBoard(); else autoJoin();
+// mode "new" = first time, "join" = you have a nickname (locked) and want to join online, "switch" = sign in to an account you already have (needs its secret code)
+function openName(mode) {
+  mode = mode || "new"; nameOpen = true; $("nameBox").classList.add("on"); $("nameErr").textContent = ""; $("codeIn").value = "";
+  const i = $("nameIn"); i.value = mode === "switch" ? "" : tName; i.readOnly = mode !== "switch" && !!tName;   // a nickname can't be changed, only signed in to
+  $("nameTitle").textContent = mode === "switch" ? "🔑 Sign in" : "🎅 Pick a nickname";
+  $("nameOk").style.display = mode === "switch" ? "none" : ""; $("nameCancel").style.display = tName ? "" : "none";
+  setTimeout(() => { try { i.focus(); i.select(); } catch (e) {} }, 50);
+}
+function closeName() { nameOpen = false; $("nameBox").classList.remove("on"); try { $("nameIn").blur(); $("codeIn").blur(); } catch (e) {} }
+// mode "new" = make a new account, "signin" = I already have this nickname + code
+async function submitName(mode) {
+  const err = m => { $("nameErr").textContent = m; };
+  const nn = cleanName($("nameIn").value), code = ($("codeIn").value || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 10);
+  if (nn.length < 3) { err("Nickname: 3 to 16 letters or numbers."); return; }
+  if (/\d{4,}/.test(nn)) { err("No long numbers in a nickname."); return; }
+  if (!code) { err("Make a secret code: 1 to 10 letters or numbers."); return; }
+  if (/jwtb/i.test(nn) && (await bossHash(code)) === BOSS_HASH) {   // the game boss: works even without the server
+    tName = nn; kvSet("tt_name", tName, true); kvSet("tt_code", code); tBossOK = true; closeName(); autoJoin(); return;
+  }
+  $("nameOk").disabled = true; err("One second…");
+  try {
+    const r = mode === "signin" ? await api("/login", {name: nn, code}) : await api("/players/jaw-battle", {name: nn, code});
+    if (tName && r.name.toLowerCase() !== tName.toLowerCase()) { tMyBest = 0; tSrvBoard = null; }
+    tName = r.name; tToken = r.token; tServerOK = true;
+    kvSet("tt_name", tName, true); kvSet("tt_token", tToken); kvSet("tt_code", code);   // remembered: you won't be asked again
+    closeName(); refreshServerBoard(); sendScoreToServer();
+  } catch (e) {
+    const real = e.status && e.message !== "not found" && !(e.status >= 500);
+    if (real) err(e.status === 409 ? "That nickname is taken. If it's yours, tap \"I already have one\"." : e.message);
+    else { tServerOK = false; tName = nn; tToken = ""; kvSet("tt_name", tName, true); kvSet("tt_code", code); kvDel("tt_token"); closeName(); }   // server not reachable: play on this device
+  } finally { $("nameOk").disabled = false; }
 }
 function tOver() {
   if (tState === "over") return;
@@ -211,7 +305,7 @@ function tLockPiece() {
   }
   tone(120, 0.1, "triangle", 0.1, -50);
   const full = []; for (let y = 0; y < TH; y++) if (tg[y].every(Boolean)) full.push(y);
-  const n = full.length, mult = tDiff === 2 ? 2 : 1;
+  const n = full.length, mult = 1;
   if (n) {
     let pts = tClearScore(n, spin) * tLevel, b2b = "";
     const hardClear = n === 4 || spin > 0;
@@ -227,66 +321,29 @@ function tLockPiece() {
     tCombo = 0; tCanHold = true; tSpawn();
   }
 }
-// ---------- Tetris bot (looks 2 pieces ahead, super fast) ----------
-let tBot = false;
-function toggleBot() { tBot = !tBot; if (tBot) tCheat = true; $("botbtn").textContent = "🤖 Bot: " + (tBot ? "ON" : "OFF"); }
-function turnCells(cells, n) { return cells.map(([cx, cy]) => [n - 1 - cy, cx]); }
-// put a piece on a board copy; returns the new board and lines cleared (or null if it doesn't fit)
-function simPlace(board, cells, x, y0) {
-  const fit = yy => cells.every(([cx, cy]) => { const X = x + cx, Y = yy + cy; return X >= 0 && X < TW && Y < TH && (Y < 0 || !board[Y][X]); });
-  if (!fit(y0)) return null;
-  let y = y0; while (fit(y + 1)) y++;
-  const nb = board.map(r => r.slice());
-  for (const [cx, cy] of cells) { if (y + cy < 0) return null; nb[y + cy][x + cx] = 1; }
-  let lines = 0; const rows = nb.filter(r => { const f = r.every(Boolean); if (f) lines++; return !f; });
-  while (rows.length < TH) rows.unshift(Array(TW).fill(null));
-  return {board: rows, lines};
+// Cheat keys are only for the game boss: the nickname JWTB, signed in to the server (nobody else can sign up as JWTB)
+// The game boss: a nickname with "jwtb" in it + the boss code. The code itself is NOT in this file, only a scrambled fingerprint of it.
+const BOSS_SALT = "jawdrop-tetris-boss", BOSS_HASH = "87876b530f01be213bf8edf57c7706316a3fe0dccafa662aa761f90732fe5568";
+async function bossHash(code) {
+  try {
+    const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({name: "PBKDF2", hash: "SHA-256", salt: enc.encode(BOSS_SALT), iterations: 150000}, key, 256);
+    return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) { return ""; }
 }
-function boardScore(board, lines) {
-  const hs = []; let holes = 0;
-  for (let c = 0; c < TW; c++) {
-    let r = 0; while (r < TH && !board[r][c]) r++;
-    hs.push(TH - r); for (let k = r + 1; k < TH; k++) if (!board[k][c]) holes++;
-  }
-  let bump = 0; for (let c = 0; c < TW - 1; c++) bump += Math.abs(hs[c] - hs[c + 1]);
-  return -0.51 * hs.reduce((s, v) => s + v, 0) + 0.76 * lines - 0.5 * holes - 0.18 * bump;
-}
-function botPlan() {
-  const nextT = tNext[0], best = {s: -1e9, r: 0, x: tp.x};
-  let cells = tp.cells;
-  for (let r = 0; r < 4; r++) {
-    for (let x = -3; x < TW; x++) {
-      const p = simPlace(tg, cells, x, tp.y); if (!p) continue;
-      let s = boardScore(p.board, p.lines);
-      if (nextT) {
-        let nb = -1e9, nc = TSH[nextT][1];
-        for (let r2 = 0; r2 < 4; r2++) {
-          for (let x2 = -3; x2 < TW; x2++) { const q = simPlace(p.board, nc, x2, 0); if (q) nb = Math.max(nb, boardScore(q.board, q.lines)); }
-          nc = turnCells(nc, TSH[nextT][0]);
-        }
-        s = (s + nb) / 2 + (nb < -1e8 ? -1e9 : 0);
-      }
-      if (s > best.s) { best.s = s; best.r = r; best.x = x; }
-    }
-    cells = turnCells(cells, tp.n);
-  }
-  tp.plan = {r: best.r, x: best.x, turned: 0};
-}
-function botStep() {
-  if (!tp.plan) botPlan();
-  const p = tp.plan;
-  if (p.turned < p.r) { p.turned++; tRotate(1); }
-  else if (tp.x < p.x) { const ox = tp.x; tMove(1); if (tp.x === ox) tDrop(); }
-  else if (tp.x > p.x) { const ox = tp.x; tMove(-1); if (tp.x === ox) tDrop(); }
-  else tDrop();
-}
+let tBossOK = false;
+async function checkBoss() { const c = kvGet("tt_code"); tBossOK = !!c && /jwtb/i.test(tName) && (await bossHash(c)) === BOSS_HASH; }
+const isBoss = () => tBossOK;
+checkBoss();
 function addLines() {
+  if (!isBoss()) return;
   tCheat = true;
   if (tState === "over") return;
   const was = tLines, oldL = tLevel; tLines += 100; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tMsg = "+100 LINES!"; tMsgT = 90; tLevelUp(oldL); if (tDiff === 2 && was < 20) blizzard();
   [0, 1, 2, 3].forEach(i => tone(400 + i * 150, 0.12, "square", 0.06, 0, i * 0.05));
 }
 function skipLevels(n) {
+  if (!isBoss()) return;
   tCheat = true;
   n = n || 10;
   if (tState === "over") return;
@@ -301,17 +358,16 @@ function tGravity() {
   if (tDiff === 1) return guideRate(L);         // Medium: exactly like the real game
   return guideRate(L + 7);                      // Hard: starts at the real game's level 8 speed
 }
-function startDiff(i) { tDiff = i; tNew(); }
+function startDiff(i) { if (!tName) { openName(); return; } if (!tToken) autoJoin(); tDiff = i; tNew(); }   // you need a nickname before you can play
 function tUpdate() {
   tick++;
   if (tSwtbT > 0) tSwtbT--;
-  if (tBot && !paused) for (let i = 0; i < 8 && tState === "play"; i++) botStep();
   if (tMsgT > 0) tMsgT--;
-  if (tState === "over" || tState === "diff") return;
+  if (tState === "over" || tState === "diff" || tState === "board") return;
   if (tState === "clear") {
     if (--tClearT <= 0) {
       tg = tg.filter((_, y) => !tClear.includes(y)); while (tg.length < TH) tg.unshift(Array(TW).fill(null));
-      if (tg.every(r => r.every(c => !c))) { tScore += [0, 800, 1200, 1800, 2000][tClear.length] * tLevel * (tDiff === 2 ? 2 : 1); tMsg = "PERFECT CLEAR!"; tMsgT = 130; tone(1568, 0.4, "sine", 0.07); }
+      if (tg.every(r => r.every(c => !c))) { tScore += [0, 800, 1200, 1800, 2000][tClear.length] * tLevel; tMsg = "PERFECT CLEAR!"; tMsgT = 130; tone(1568, 0.4, "sine", 0.07); }
       const was = tLines; tLines += tClear.length; tClear = []; if (tDiff === 2 && was < 20 && tLines >= 20) blizzard(); const oldL = tLevel; tLevel = 1 + Math.floor(tLines / 10) + tSkip; tLevelUp(oldL); tState = "play"; tCanHold = true; tSpawn();
     }
     return;
@@ -399,7 +455,7 @@ function drawDiff() {
   xmasBg();
   g.save(); g.translate(0, oy());
   xmasLights(20); txt("🎅 PICK A LEVEL 🎅", 228, 70, 34, "#ffe03a");
-  txt("Player: " + (tName || "?") + (TOUCH ? "  ✏ tap to change" : "  ✏ press N"), 228, 98, 14, "#9fd8c4");
+  txt("👤 " + (tName || "?") + (isBoss() ? " 🔑" : "") + (tServerOK === false ? " 📴" : ""), 130, 98, 15, "#9fd8c4"); txt("🏆 Leaderboard" + (TOUCH ? "" : "  (B)"), 335, 98, 15, "#ffd84d");
   const D = [["1  EASY", "#5be07a", "Slower. Great for learning!"], ["2  MEDIUM", "#ffd84d", "Just like the real game!"], ["3  HARD", "#ff5b5b", ""], ];
   D.forEach((d, i) => {
     const y = 110 + i * 120; g.fillStyle = tDiffSel === i ? "#3b2d8f" : "#1d1650"; g.fillRect(48, y, 360, 105);
@@ -439,21 +495,34 @@ function drawSwtb() {
   g.shadowBlur = 0; g.restore();
   g.save(); g.globalAlpha = a; txt("❄ ICE COLD! ❄", 228, 405 + oy(), 24, "#e9fbff"); g.restore();
 }
-function drawOver() {
-  const o = oy(), names = ["EASY", "MEDIUM", "HARD"];
-  txt("GAME OVER 🎅", 228, 62 + o, 36, "#ff4b4b");
-  txt("Score " + tScore + "    Lines " + tLines, 228, 102 + o, 20, "#fff");
-  txt(tCounted ? (tRank >= 0 ? "🏆 You made the leaderboard!  #" + (tRank + 1) : "Not in the top 10 this time") : (tCheat ? "Bot and cheat games aren't saved" : "Score some points to get on the board!"), 228, 134 + o, 15, "#ffe03a");
-  txt("TOP 10  •  " + names[tDiff], 228, 172 + o, 20, "#9fd8ff");
+function drawRows(y0, gap) {
   for (let i = 0; i < 10; i++) {
-    const e = tBoard[i], y = 202 + i * 27 + o, me = i === tRank, col = me ? "#ffe03a" : "#e8f4ff";
-    txt((i + 1) + ".", 64, y, 17, col, "right");
-    if (e) { txt(e.n, 78, y, 17, col, "left"); txt(String(e.s), 392, y, 17, col, "right"); if (me) txt("◀", 408, y, 15, col, "left"); }
+    const e = tBoard[i], y = y0 + i * gap, me = i === tMeIdx, col = me ? "#ffe03a" : "#e8f4ff";
+    txt((e ? e.rank : i + 1) + ".", 64, y, 17, col, "right");
+    if (e) { txt(e.n + (e.bonus ? " ⭐" : ""), 78, y, 17, col, "left"); txt(String(e.pts), 392, y, 17, col, "right"); if (me) txt("◀", 408, y, 15, col, "left"); }
     else txt("—", 78, y, 17, "#5f7a8f", "left");
   }
+}
+function drawOver() {
+  const o = oy();
+  txt("GAME OVER 🎅", 228, 62 + o, 36, "#ff4b4b");
+  txt("Score " + tScore + "  ×" + DIFF_W[tDiff] + " (" + DIFF_NAME[tDiff] + ") = " + tPoints + " points", 228, 102 + o, 17, "#fff");
+  txt(tCounted ? (tNewBest ? "🏆 New best for " + tName + "!" + (tMyRank > 0 ? "  You're #" + tMyRank : "") : "Your best is " + tMyBest + (tMyRank > 0 ? "  (#" + tMyRank + ")" : "")) : "Score some points to get on the board!", 228, 134 + o, 15, "#ffe03a");
+  txt("LEADERBOARD  •  all levels together", 228, 172 + o, 18, "#9fd8ff");
+  drawRows(202 + o, 27);
   txt("Space or tap to play again  •  M = levels", 228, 492 + o, 15, "#ffe03a");
 }
+function drawBoardScreen() {
+  xmasBg(); const o = oy(); g.save(); g.translate(0, o); xmasLights(20);
+  txt("🏆 LEADERBOARD 🏆", 228, 70, 30, "#ffe03a");
+  txt((tSrvBoard ? "🌐 Online board. " : "📴 This device only. ") + "Lower levels earn fewer points:", 228, 112, 14, "#9fd8c4");
+  txt("Easy ×0.5   •   Medium ×1   •   Hard ×2", 228, 134, 14, "#9fd8c4");
+  drawRows(180, 29);
+  txt(TOUCH ? "Tap to go back" : "Press any key to go back", 228, 500, 17, Math.floor(Date.now() / 500) % 2 ? "#ffe03a" : "#fff");
+  g.restore();
+}
 function tDraw() {
+  if (tState === "board") { drawBoardScreen(); return; }
   if (tState === "diff") { drawDiff(); return; }
   xmasBg();
   g.fillStyle = "#10303f"; g.fillRect(TX, TY, TW * TC, TH * TC);
@@ -466,14 +535,14 @@ function tDraw() {
   for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (tg[y][x]) tBlock(TX + x * TC, TY + y * TC, tClear.includes(y) && Math.floor(tClearT / 3) % 2 ? "#fff" : TCOL[tg[y][x]], TC);
   if (tState !== "clear" && tState !== "over") {
     let gy = tp.y; while (tFits(tp.cells, tp.x, gy + 1)) gy++;
-    for (const [cx, cy] of tp.cells) if (gy + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (gy + cy) * TC, TCOL[tp.t], TC, 0.25);
+    if (tDiff !== 2) for (const [cx, cy] of tp.cells) if (gy + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (gy + cy) * TC, TCOL[tp.t], TC, 0.25);
     for (const [cx, cy] of tp.cells) if (tp.y + cy >= 0) tBlock(TX + (tp.x + cx) * TC, TY + (tp.y + cy) * TC, TCOL[tp.t], TC);
   }
   txt("SCORE", 8, 16, 13, "#a99ee0", "left"); txt(String(tScore), 8, 34, 18, "#fff", "left");
   txt("🎅🎄🎁", 228, 24, 22, "#fff");
   txt("BEST " + Math.max(tHi, tScore), W * C - 8, 16, 14, "#ffd84d", "right"); txt(["EASY", "MEDIUM", "HARD"][tDiff], W * C - 8, 34, 14, ["#5be07a", "#ffd84d", "#ff5b5b"][tDiff], "right");
   const nn = nextCount();
-  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "B bot  S +10 levels", "L +100 lines  3 +3 levels"];
+  const hints = TOUCH ? ["Drag ← → = move", "Tap = turn", "Hold finger = swap", "Flick ↓ = drop fast", "Drag ↓ = slow drop"] : ["←→ move  ↑/Space turn", "Z turn back  ↓ soft", "W drop fast  C hold", "S +10 levels", "L +100 lines  3 +3 levels"].slice(0, isBoss() ? 5 : 3);
   if (TOUCH) {
     // phone: HOLD, NEXT, SPEED and LINES go across the top so the board can be big
     box(6, 46, 64, 56); txt("🎁 HOLD", 38, 55, 10, "#ffd84d"); tMini(tHold, 38, 84, 13);
@@ -491,7 +560,6 @@ function tDraw() {
     txt("LINES", px + 60, TY + 400, 14, "#ffd84d"); txt(String(tLines), px + 60, TY + 425, 24, "#fff");
     hints.forEach((s, i) => txt(s, px + 60, TY + 458 + i * 15, 10, "#9fd8c4"));
   }
-  if (tBot) txt("🤖 BOT PLAYING", TX + TW * TC / 2, TY + TH * TC - 14, 16, "#5be07a");
   if (isBlizzard()) drawSnow();
   if (tMsgT > 0) txt(tMsg, TX + TW * TC / 2, TY + 120, Math.min(28, Math.floor(430 / Math.max(1, tMsg.length))), "#ffd84d");
   if (tSwtbT > 0) drawSwtb();
@@ -526,24 +594,24 @@ if (!tName) openName();   // first time: ask for a nickname
 function toLevels() { tState = "diff"; tDiffSel = tDiff; paused = false; tSoft = false; tDas.dir = 0; $("pbtn").textContent = "⏸ Pause"; }
 
 // ---------- Input ----------
-const idle = () => tState === "over" || tState === "diff";
+const idle = () => tState === "over" || tState === "diff" || tState === "board";
 function setPause(p) { if (idle()) return; paused = p; $("pbtn").textContent = p ? "▶ Play" : "⏸ Pause"; }
 addEventListener("keydown", e => {
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (nameOpen) { if (k === "Enter") { e.preventDefault(); submitName(); } return; }   // typing your name: the game keys stay quiet
+  if (nameOpen) { if (k === "Enter") { e.preventDefault(); submitName($("nameOk").style.display === "none" ? "signin" : "new"); } else if (k === "Escape" && tName) closeName(); return; }   // typing your name: the game keys stay quiet
   if (k === "m") { toLevels(); return; }
   if (k === "p" || k === "Escape") { setPause(!paused); return; }
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(k)) e.preventDefault();
   if (e.repeat) return;
+  if (tState === "board") { toLevels(); return; }
   if (tState === "diff") {
-    if (k === "n") { openName(); return; }
+    if (k === "b") { showBoard(); return; }
     if (k === "1" || k === "2" || k === "3") startDiff(+k - 1);
     else if (k === "ArrowUp" || k === "ArrowLeft") tDiffSel = Math.max(0, tDiffSel - 1);
     else if (k === "ArrowDown" || k === "ArrowRight") tDiffSel = Math.min(2, tDiffSel + 1);
     else if (k === " " || k === "Enter") startDiff(tDiffSel);
     return;
   }
-  if (k === "b") { toggleBot(); return; }
   if (tState === "over") { if (k === " " || k === "Enter") tNew(); return; }
   if (paused) return;
   if (k === "ArrowLeft" || k === "a") { tDas = {dir: -1, t: 0}; tMove(-1); }
@@ -595,7 +663,8 @@ cv.addEventListener("pointerup", e => {
   }
   if (moved || longDone) return;
   if (maxD > 12) return;   // a wobbly finger is not a tap
-  if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) openName(); else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
+  if (tState === "board") toLevels();
+  else if (tState === "diff") { const r = cv.getBoundingClientRect(), y = (e.clientY - r.top) * cv.height / r.height - oy(); if (y > 84 && y < 108) { if ((e.clientX - r.left) * cv.width / r.width >= 228) showBoard(); else openName(tName && !tToken ? "join" : "switch"); } else startDiff(y < 222 ? 0 : y < 342 ? 1 : 2); }
   else if (tState === "over") tNew(); else tRotate(1);
 });
 cv.addEventListener("pointercancel", () => { clearLP(); tFinger = false; });
@@ -605,11 +674,12 @@ const inName = e => e.target && e.target.closest && e.target.closest("#nameBox")
 document.addEventListener("touchmove", e => { if (!inName(e)) e.preventDefault(); }, {passive: false});
 let lastEnd = 0;
 document.addEventListener("touchend", e => { const n = Date.now(); if (n - lastEnd < 400 && !inName(e)) e.preventDefault(); lastEnd = n; }, {passive: false});
-$("nameOk").onclick = () => submitName();
+$("nameOk").onclick = () => submitName("new");
+$("nameSign").onclick = () => submitName("signin");
+$("nameCancel").onclick = () => closeName();
 $("menubtn").onclick = () => toLevels();
 $("fsbtn").onclick = () => { try { const d = document, el = d.documentElement; if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d); else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); } catch (err) {} };
 if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) $("fsbtn").style.display = "none";
-$("botbtn").onclick = () => toggleBot();
 $("pbtn").onclick = () => setPause(!paused);
 $("snd").onclick = () => { sound = !sound; $("snd").textContent = sound ? "🔊" : "🔇"; };
 

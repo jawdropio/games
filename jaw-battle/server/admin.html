@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JAW BATTLE – game boss page</title>
+<style>
+  body { font-family: system-ui, sans-serif; background:#120b2e; color:#f4f1ff; max-width:700px; margin:20px auto; padding:0 14px; }
+  input, button { font:inherit; padding:8px 10px; border-radius:8px; border:2px solid #4b3a9e; background:#1d1445; color:#fff; margin:3px 0; }
+  button { background:#6c4cff; font-weight:800; cursor:pointer; } label { display:block; margin-top:10px; font-weight:700; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; } td, th { padding:4px 8px; border-bottom:1px solid #3a2f7a; text-align:left; }
+  tr.pick { cursor:pointer; } tr.pick:hover { background:#241a55; }
+  #msg { min-height:24px; font-weight:700; margin-top:8px; }
+</style></head><body>
+<h1>🎮 JAW BATTLE – game boss page</h1>
+<p>For the game maker. Your secret admin token is only typed here and is <b>not saved</b> anywhere.</p>
+<label>Server address <input id="api" size="40" placeholder="https://your-worker.example.workers.dev"></label>
+<label>Admin token <input id="tok" type="password" size="40" autocomplete="off"></label>
+<button id="list">📋 Show players</button>
+<div id="players"></div>
+<h2>⬆️ Move someone up or down a rank</h2>
+<p>Every <b>5000 points</b> = one rank: 🥈 Silver → 🥇 Gold → 🔷 Platinum → 💎 Diamond. (Click a player above to fill in the name.)</p>
+<label>Player nickname <input id="who" placeholder="FrostyOtter42"></label>
+<button id="up">⬆️ Rank up (+5000)</button> <button id="down">⬇️ Rank down (−5000)</button>
+<label>or any number of points (can be negative) <input id="pts" type="number" placeholder="2500"></label>
+<button id="addpts">➕ Change points</button>
+<h2>🔑 Forgot a secret code?</h2>
+<label>New code for the nickname above (1-10 letters or numbers) <input id="newcode" maxlength="10"></label>
+<button id="setcode">🔑 Set new code</button>
+<h2>🎁 Give something</h2>
+<label>Coins <input id="coins" type="number" min="0" max="100000" placeholder="500"></label>
+<label>Skin (optional, like <code>lava</code>, <code>gold</code>, <code>tux</code>) <input id="skin" placeholder="lava"></label>
+<label>Gun number (optional, 0-9) <input id="gun" type="number" min="0" max="9" placeholder="8"></label>
+<button id="give">🎁 Send gift</button>
+<div id="msg"></div>
+<script>
+const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; };
+const base = () => $('api').value.trim().replace(/\/+$/, ''), esc = s => String(s).replace(/[<>&"]/g, '');
+const ICON = { Silver: '🥈', Gold: '🥇', Platinum: '🔷', Diamond: '💎' };
+async function call(path, body) {
+  const r = await fetch(base() + path, { method: body ? 'POST' : 'GET', headers: { 'Authorization': 'Bearer ' + $('tok').value, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Error ' + r.status); return j;
+}
+async function show() {
+  const j = await call('/admin/players'); j.players.sort((a, b) => b.points - a.points);
+  $('players').innerHTML = '<table><tr><th>#</th><th>Nickname</th><th>Rank</th><th>Points</th><th>Last seen</th></tr>' + j.players.map((p, i) => '<tr class="pick" data-n="' + esc(p.name) + '"><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + ICON[p.tier] + ' ' + p.tier + '</td><td>' + p.points + (p.bonus ? ' <small>(' + (p.bonus > 0 ? '+' : '') + p.bonus + ' from you)</small>' : '') + '</td><td>' + new Date(p.seen).toLocaleString() + '</td></tr>').join('') + '</table><p>' + j.players.length + ' players</p>';
+  for (const tr of $('players').querySelectorAll('tr.pick')) tr.onclick = () => { $('who').value = tr.dataset.n; };
+}
+$('list').onclick = async () => { try { await show(); say(''); } catch (e) { say('❌ ' + e.message); } };
+async function move(n) { try { const j = await call('/admin/points', { name: $('who').value, points: n }); say('✅ ' + j.name + ' now has ' + j.points + ' points: ' + ICON[j.tier] + ' ' + j.tier); await show(); } catch (e) { say('❌ ' + e.message); } }
+$('up').onclick = () => move(5000); $('down').onclick = () => move(-5000);
+$('addpts').onclick = () => move(+$('pts').value);
+$('setcode').onclick = async () => { try { const j = await call('/admin/code', { name: $('who').value, code: $('newcode').value }); say('✅ New code set for ' + j.name + '. Tell them (and only them).'); $('newcode').value = ''; } catch (e) { say('❌ ' + e.message); } };
+$('give').onclick = async () => { try { const j = await call('/admin/gift', { name: $('who').value, coins: $('coins').value, skin: $('skin').value.trim() || undefined, gun: $('gun').value === '' ? undefined : $('gun').value }); say('✅ Sent to ' + j.to + '! They get it the next time their game opens.'); } catch (e) { say('❌ ' + e.message); } };
+</script></body></html>

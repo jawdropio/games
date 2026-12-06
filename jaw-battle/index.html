@@ -87,8 +87,8 @@
   </div>
 </div>
 
-<button id="aceBtn">🕶️ Operator</button>
-<div id="acePanel"><input id="aceIn" maxlength="12" placeholder="Operator code"> <button id="aceGo">OK</button><div id="aceMsg"></div></div>
+<button id="aceBtn">🔑 Code</button>
+<div id="acePanel"><input id="aceIn" maxlength="12" placeholder="Code"> <button id="aceGo">OK</button><div id="aceMsg"></div></div>
 <div id="practiceUI">
   <b>🎯 Practice Range</b> <small>(all guns unlocked here!)</small>
   <div id="pGuns"></div>
@@ -279,7 +279,7 @@
     return 'JAW' + String(1000 + ((h >>> 0) % 9000));
   }
   function showDaily() {
-    showOverlay(true, '🎁 Daily Reward', 'Ask Operator for today\'s secret code!' + (aimbot ? '<br>🕶️ <small>Operator sees today\'s code: <b>' + dailyCode() + '</b></small>' : ''), 'Back', () => showMenu(), false, p => {
+    showOverlay(true, '🎁 Daily Reward', 'Ask the game boss for today\'s secret code!', 'Back', () => showMenu(), false, p => {
       const row = document.createElement('div'); row.className = 'row';
       const inp = document.createElement('input'); inp.placeholder = 'Daily code'; inp.maxLength = 24;
       const go = document.createElement('button'); go.textContent = '🎁 Claim!';
@@ -306,22 +306,173 @@
     [660, 880, 1100].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'square', 0.07), i * 90));
     showMenu('🎁 You got ' + gain + ' coins! Day ' + streak + ' in a row.');
   }
+  // ---------- nickname + gifts from the game boss ----------
+  // PLAYER_API = the address of the players server (see the server folder). Empty = nicknames stay in this browser only.
+  const PLAYER_API = '';
+  let nick = '', ptoken = '', lastClaim = 0;
+  try { nick = localStorage.getItem('jawBattleName') || ''; ptoken = localStorage.getItem('jawBattleToken') || ''; } catch (e) {}
+  const papi = () => { let u = ''; try { u = localStorage.getItem('jawBattlePlayerApi') || ''; } catch (e) {} return (u || PLAYER_API).replace(/\/+$/, ''); };
+  async function papiCall(path, body, bossPw) {
+    if (!papi()) { const e = new Error('no server'); e.status = 0; throw e; }
+    const headers = { 'Content-Type': 'application/json' }; if (bossPw) headers.Authorization = 'Bearer ' + bossPw; // the boss password is only sent, never saved
+    const r = await fetch(papi() + path, { method: 'POST', headers, body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const e = new Error(j.error || ('Error ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  function badNick(n) {
+    if (n.length < 3 || n.length > 16) return 'Use 3 to 16 letters or numbers.';
+    if (!/^[A-Za-z0-9 ]+$/.test(n)) return 'Only letters, numbers and spaces, please.';
+    if (/\d{4,}/.test(n)) return 'No long numbers (they could look like a phone number).';
+    return '';
+  }
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const randNick = () => pick(['Frosty', 'Zippy', 'Sneaky', 'Mighty', 'Cosmic', 'Turbo', 'Fuzzy', 'Sparky', 'Jolly', 'Brave']) + pick(['Otter', 'Panda', 'Falcon', 'Walrus', 'Yeti', 'Fox', 'Penguin', 'Moose', 'Wolf', 'Lynx']) + (10 + Math.floor(Math.random() * 90));
+  function saveNick() { try { localStorage.setItem('jawBattleName', nick); localStorage.setItem('jawBattleToken', ptoken); } catch (e) {} }
+  const RESERVED = ['jwtb']; // nicknames only the game boss can use
+  const isReserved = n => RESERVED.includes(String(n).toLowerCase().replace(/ /g, ''));
+  const badCode = c => /^[A-Za-z0-9]{1,10}$/.test(c) ? '' : 'Make a secret code: 1 to 10 letters or numbers.';
+  const SAVE_SKIP = ['jawBattleToken', 'jawBattleName', 'jawBattlePlayerApi', 'jawBattleCodeLocal'];
+  function buildSave() { // everything about this player's progress (coins, guns, skins, points...)
+    const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('jawBattle') && !SAVE_SKIP.includes(k)) o[k] = localStorage.getItem(k); } } catch (e) {} return o;
+  }
+  function wipeLocal() { try { const rm = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('jawBattle') && k !== 'jawBattlePlayerApi') rm.push(k); } rm.forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+  function restoreSave(save, name, token) { // sign in to an account: load its progress, then restart the game
+    wipeLocal();
+    try { for (const k in save) if (k.startsWith('jawBattle') && !SAVE_SKIP.includes(k) && typeof save[k] === 'string') localStorage.setItem(k, save[k]); localStorage.setItem('jawBattleName', name); localStorage.setItem('jawBattleToken', token); } catch (e) {}
+    location.reload();
+  }
+  async function registerNick(n, bossPw, code) { // tell the server about this nickname (if there is a server)
+    const j = await papiCall('/players/jaw-battle', { name: n, code }, bossPw); nick = j.name || n; ptoken = j.token || ''; saveNick();
+  }
+  function showNickScreen(first) {
+    let inp = null, msg = null, pw = null, code = null;
+    const submit = async () => {
+      const n = inp.value.trim().replace(/\s+/g, ' '), bad = badNick(n); if (bad) { msg.textContent = bad; return; }
+      let boss = '';
+      if (isReserved(n)) { // that nickname belongs to the game boss
+        if (!papi()) { msg.textContent = 'That nickname belongs to the game boss.'; return; }
+        pw.style.display = ''; boss = pw.value; if (!boss) { msg.textContent = 'That nickname belongs to the game boss. Type the boss password:'; pw.focus(); return; }
+      } else { const bc = badCode(code.value.trim()); if (bc) { msg.textContent = bc; code.focus(); return; } }
+      msg.textContent = 'Saving...';
+      try { await registerNick(n, boss, code.value.trim()); try { localStorage.removeItem('jawBattleCodeLocal'); } catch (e) {} }
+      catch (e) {
+        if (e.status === 409) { msg.textContent = 'That nickname is taken. Pick another!'; return; }
+        if (e.status === 400) { msg.textContent = e.message; return; }
+        if (e.status === 403 || e.status === 401) { msg.textContent = isReserved(n) ? 'Wrong boss password.' : e.message; return; }
+        nick = n; ptoken = ''; saveNick(); try { localStorage.setItem('jawBattleCodeLocal', code.value.trim()); } catch (e2) {} // no server right now: keep it here, try the server again next time
+      }
+      showMenu('👋 Welcome, ' + nick + '!'); claimGifts();
+    };
+    showOverlay(true, '🙋 Make up a nickname', '', "Let's go!", submit, false, p => {
+      inp = document.createElement('input'); inp.maxLength = 16; inp.placeholder = 'Your nickname'; inp.value = ''; inp.style.cssText = 'font-size:24px;text-align:center;width:260px';
+      code = document.createElement('input'); code.maxLength = 10; code.placeholder = 'Secret code (1-10 letters or numbers)'; code.autocomplete = 'off'; code.style.cssText = 'font-size:18px;text-align:center;width:260px';
+      pw = document.createElement('input'); pw.type = 'password'; pw.placeholder = 'Boss password'; pw.autocomplete = 'off'; pw.style.cssText = 'display:none;font-size:18px;text-align:center;width:260px';
+      msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
+      const dice = document.createElement('button'); dice.textContent = '🎲 Surprise me'; dice.onclick = () => { inp.value = randNick(); };
+      const have = document.createElement('button'); have.textContent = '🔑 I already have an account'; have.onclick = showSignIn;
+      for (const el of [inp, code, pw]) el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+      p.append(inp, code, pw, dice, have, msg); setTimeout(() => inp.focus(), 50);
+    });
+  }
+  function showSignIn() { // type your nickname + secret code to get your account (and everything in it) back
+    let n = null, c = null, msg = null;
+    const go = async () => {
+      const name = n.value.trim().replace(/\s+/g, ' '), cd = c.value.trim();
+      if (badNick(name)) { msg.textContent = 'Type your nickname.'; return; }
+      msg.textContent = 'Signing in...';
+      try {
+        if (isReserved(name)) { await registerNick(name, cd); showMenu('👑 Welcome back, ' + nick + '!'); claimGifts(); return; } // the boss uses the boss password
+        const j = await papiCall('/login', { name, code: cd });
+        let save = {}; try { save = JSON.parse(j.save || '{}'); } catch (e) {}
+        restoreSave(save, j.name, j.token);
+      } catch (e) { msg.textContent = e.status === 0 ? 'The game server is not set up yet.' : e.status === 404 ? 'No account with that nickname.' : e.status === 429 ? 'Too many tries. Wait 10 minutes.' : e.status === 403 ? 'Wrong code.' : (e.message || "Couldn't sign in."); }
+    };
+    showOverlay(true, '🔑 Sign in', '', 'Sign in', go, false, p => {
+      n = document.createElement('input'); n.maxLength = 16; n.placeholder = 'Your nickname'; n.style.cssText = 'font-size:22px;text-align:center;width:260px';
+      c = document.createElement('input'); c.type = 'password'; c.maxLength = 10; c.placeholder = 'Your secret code'; c.autocomplete = 'off'; c.style.cssText = 'font-size:20px;text-align:center;width:260px';
+      msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
+      for (const el of [n, c]) el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+      const back = document.createElement('button'); back.textContent = '← Back'; back.onclick = () => showNickScreen(true);
+      p.append(n, c, back, msg); setTimeout(() => n.focus(), 50);
+    });
+  }
+  // switch to a different account (your progress stays safe in your account)
+  function showSwitch() {
+    showOverlay(true, '🔄 Switch account', '<small>' + (ptoken ? 'Your progress is saved in your account. Use your secret code to get back to it later.' : '⚠️ This account is not saved on the server yet, so switching will erase it from this computer.') + '</small>', 'Cancel', () => showMenu(), false, p => {
+      const b = document.createElement('button'); b.textContent = '🔄 Yes, switch'; const st = document.createElement('div'); st.style.cssText = 'min-height:22px;font-weight:700';
+      b.onclick = async () => {
+        if (ptoken) { st.textContent = 'Saving your progress...'; lastClaim = 0; await claimGifts(); lastClaim = 0; if (!(await claimGifts())) { st.textContent = "Couldn't save to the server. Try again in a moment."; return; } }
+        wipeLocal(); location.reload();
+      };
+      p.append(b, st);
+    });
+  }
+  function showBossSignIn() { // the boss's nickname was saved before the server was on: sign in to get the real, protected one
+    let pw = null, msg = null;
+    const go = async () => {
+      if (!pw.value) { msg.textContent = 'Type the boss password.'; return; }
+      msg.textContent = 'Signing in...';
+      try { await registerNick(nick, pw.value); showMenu('👑 Welcome back, ' + nick + '!'); claimGifts(); }
+      catch (e) { msg.textContent = (e.status === 403 || e.status === 401) ? 'Wrong boss password.' : "Couldn't reach the server."; }
+    };
+    showOverlay(true, '🔑 Boss sign-in', '<small>The nickname <b>' + nick + '</b> belongs to the game boss.</small>', 'Sign in', go, false, p => {
+      pw = document.createElement('input'); pw.type = 'password'; pw.placeholder = 'Boss password'; pw.autocomplete = 'off'; pw.style.cssText = 'font-size:20px;text-align:center;width:260px';
+      msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
+      pw.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+      const other = document.createElement('button'); other.textContent = "I'm not the boss: pick a different nickname"; other.onclick = () => { nick = ''; ptoken = ''; saveNick(); showNickScreen(true); };
+      p.append(pw, other, msg); setTimeout(() => pw.focus(), 50);
+    });
+  }
+  const TIERS = [{ n: 'Silver', i: '🥈' }, { n: 'Gold', i: '🥇' }, { n: 'Platinum', i: '🔷' }, { n: 'Diamond', i: '💎' }];
+  let earned = 0, bonus = 0, rankNote = '';
+  try { earned = +localStorage.getItem('jawBattleEarned') || 0; bonus = +localStorage.getItem('jawBattleBonus') || 0; } catch (e) {}
+  const totalPts = () => Math.max(0, earned + bonus);
+  const tierIdx = p => Math.max(0, Math.min(3, Math.floor(p / 5000)));
+  const tierLabel = (p = totalPts()) => TIERS[tierIdx(p)].i + ' ' + TIERS[tierIdx(p)].n;
+  const pointMult = () => ({ easy: 1, medium: 2, hard: 3, insane: 5, godlike: 8 }[diffName] || 1);
+  function savePts() { try { localStorage.setItem('jawBattleEarned', earned); localStorage.setItem('jawBattleBonus', bonus); } catch (e) {} }
+  function awardPoints(n) { // points for playing; every 5000 is a new rank
+    n = Math.round(n); if (n <= 0) return 0;
+    const before = tierIdx(totalPts()); earned += n; savePts();
+    if (tierIdx(totalPts()) > before) rankNote = '⬆️ RANK UP! You are ' + tierLabel() + '!';
+    claimGifts(); return n;
+  }
+  async function claimGifts() { // pick up anything the game boss sent you (also saves your progress to your account)
+    if (!nick || !ptoken || Date.now() - lastClaim < 20000) return false; lastClaim = Date.now();
+    try {
+      let saveStr = ''; try { saveStr = JSON.stringify(buildSave()); } catch (e) {} if (saveStr.length > 7500) saveStr = '';
+      const j = await papiCall('/claim', { name: nick, token: ptoken, earned, save: saveStr || undefined }), got = [], before = tierIdx(totalPts());
+      if (typeof j.bonus === 'number' && j.bonus !== bonus) { bonus = j.bonus; savePts(); if (tierIdx(totalPts()) > before) { rankNote = '⬆️ RANK UP! The game boss moved you up to ' + tierLabel() + '!'; sfx.win(); if (state === 'menu') showMenu(); } }
+      for (const g of (j.gifts || [])) {
+        if (+g.coins > 0) { const c = Math.min(100000, Math.floor(+g.coins)); coins += c; got.push('🪙 ' + c + ' coins'); }
+        if (typeof g.skin === 'string' && SKINS.some(k => k.id === g.skin) && !skinsOwned.includes(g.skin)) { skinsOwned.push(g.skin); got.push('🎨 the ' + skinById(g.skin).name + ' skin'); }
+        if (Number.isInteger(g.gun) && g.gun >= 0 && g.gun < GUNS.length && !owned[g.gun]) { owned[g.gun] = true; got.push('🔫 the ' + GUNS[g.gun].name); }
+      }
+      if (got.length) { saveStuff(); sfx.win(); if (state === 'menu') showMenu('🎁 The game boss sent you: ' + got.join(', ') + '!'); else toast = { text: '🎁 Gift from the game boss: ' + got.join(', '), t: 200 }; }
+      return true;
+    } catch (e) { if (e.status === 403) { ptoken = ''; saveNick(); } return false; } // server forgot us: register again next time
+  }
   // ---------- your records (a leaderboard for this computer) ----------
   let stats = { wins: 0, losses: 0, kos: 0, ctfWins: 0, ctfLosses: 0, onlineWins: 0, onlineLosses: 0 };
   try { const o = JSON.parse(localStorage.getItem('jawBattleStats') || 'null'); if (o && typeof o === 'object') for (const k in stats) stats[k] = +o[k] || 0; } catch (e) {}
   function bump(k, n) { stats[k] += n || 1; try { localStorage.setItem('jawBattleStats', JSON.stringify(stats)); } catch (e) {} }
+  async function fetchBoard() { if (!papi()) throw new Error('no server'); const r = await fetch(papi() + '/board'); if (!r.ok) throw new Error('board ' + r.status); return (await r.json()).board || []; }
+  const escH = t => String(t).replace(/[<>&"']/g, '');
   function showBoard() {
-    showOverlay(true, '🏆 Leaderboard', '<small>These are <b>your</b> records on this computer. Press 🌍 to see the <b>top 10 of everyone</b>! To get on it, finish a streak and press the 🏆 button on the game-over screen. <i>Score = win streak × difficulty (Easy ×1, Medium ×2, Hard ×3, Insane ×5, Godlike ×8). You only type 3 letters, no names.</i></small>', 'Back', () => showMenu(), false, p => {
-      const t = document.createElement('div'); t.className = 'board';
-      let rows = '<table><tr><th>🔥 Best win streak</th><th></th></tr>';
-      for (const k in DIFFS) { let b = 0; try { b = +localStorage.getItem('jawBattleBest_' + k) || 0; } catch (e) {} rows += '<tr><td>' + DIFFS[k].label + '</td><td><b>' + b + '</b></td></tr>'; }
-      rows += '<tr><th>📊 Totals</th><th></th></tr>' +
-        '<tr><td>🏅 Duel / team wins</td><td><b>' + stats.wins + '</b></td></tr><tr><td>💥 Duel / team losses</td><td><b>' + stats.losses + '</b></td></tr>' +
-        '<tr><td>🎯 Enemies knocked out</td><td><b>' + stats.kos + '</b></td></tr>' +
-        '<tr><td>🚩 Flag battles won / lost</td><td><b>' + stats.ctfWins + ' / ' + stats.ctfLosses + '</b></td></tr>' +
-        '<tr><td>🌐 Online wins / losses</td><td><b>' + stats.onlineWins + ' / ' + stats.onlineLosses + '</b></td></tr></table>';
-      t.innerHTML = rows; p.appendChild(t);
-      if ((typeof Jaw !== 'undefined' && Jaw)) { const g = document.createElement('button'); g.textContent = '🌍 Top 10 of everyone'; g.onclick = () => { Jaw.init({ game: 'jaw-battle' }); Jaw.scores.showBoard(); }; p.appendChild(g); }
+    const pts = totalPts(), nextT = TIERS[tierIdx(pts) + 1];
+    showOverlay(true, '🏆 Leaderboard', '<small>Every <b>5000 points</b> = a new rank: 🥈 Silver → 🥇 Gold → 🔷 Platinum → 💎 Diamond</small>', 'Back', () => showMenu(), false, p => {
+      const me = document.createElement('div'); me.style.cssText = 'font-weight:800;font-size:18px';
+      me.innerHTML = '👤 ' + escH(nick) + ' &nbsp; ' + tierLabel() + ' &nbsp; ⭐ ' + pts + (nextT ? '<br><small>' + (5000 - pts % 5000) + ' more points to ' + nextT.i + ' ' + nextT.n + '</small>' : '<br><small>You are at the top rank!</small>');
+      const list = document.createElement('div'); list.className = 'board'; list.textContent = 'Loading...';
+      p.append(me, list);
+      fetchBoard().then(rows => {
+        if (!rows.length) { list.textContent = 'Nobody has played yet. Be the first!'; return; }
+        const mine = rows.findIndex(r => r.name.toLowerCase() === nick.toLowerCase());
+        let h = '<table><tr><th>#</th><th>Player</th><th>Rank</th><th>Points</th></tr>';
+        rows.slice(0, 30).forEach((r, i) => { const t = TIERS[tierIdx(r.points)]; h += '<tr' + (i === mine ? ' style="background:#3a2f7a"' : '') + '><td>' + (i + 1) + '</td><td>' + escH(r.name) + '</td><td>' + t.i + ' ' + t.n + '</td><td><b>' + r.points + '</b></td></tr>'; });
+        list.innerHTML = (mine >= 0 ? '<div style="margin:6px 0;font-weight:700">You are #' + (mine + 1) + ' of ' + rows.length + '</div>' : '') + h + '</table>';
+      }).catch(() => { list.innerHTML = '<small>The rank board turns on when the game server is set up.</small>'; });
     });
   }
   function saveStuff() { try { localStorage.setItem('jawBattleCoins', coins); localStorage.setItem('jawBattleGuns', JSON.stringify(owned)); localStorage.setItem('jawBattleLv', JSON.stringify(gunLv)); localStorage.setItem('jawBattleShovel', shovelLv); localStorage.setItem('jawBattleGhost', ghostOwned ? '1' : '0'); localStorage.setItem('jawBattleOrder', JSON.stringify(gunOrder)); localStorage.setItem('jawBattleSkin', skinId); localStorage.setItem('jawBattleSkins', JSON.stringify(skinsOwned)); } catch (e) {} }
@@ -775,13 +926,13 @@
     else if (m.t === 'start' && netRole === 'guest') guestStart(m.seed);
     else if (m.t === 's' && netRole === 'guest') applySnap(m);
     else if (m.t === 'over' && netRole === 'guest') {
-      state = 'over'; bump(m.hw ? 'onlineLosses' : 'onlineWins'); sfx[m.hw ? 'lose' : 'win']();
+      state = 'over'; bump(m.hw ? 'onlineLosses' : 'onlineWins'); awardPoints(m.hw ? 20 : 200); sfx[m.hw ? 'lose' : 'win']();
       showOverlay(true, m.hw ? '💥 Your friend wins!' : '🎉 You win!', 'Score: You <b>' + m.s2 + '</b> – <b>' + m.s1 + '</b> Friend<br>Waiting for the host to start the next round...', 'Leave', () => leaveMatch(true), false);
     }
   }
   function hostNext() { startRound(); netSend({ t: 'start', seed: mapSeed }); }
   function hostOver(won) {
-    won ? score1++ : score2++; bump(won ? 'onlineWins' : 'onlineLosses'); mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
+    won ? score1++ : score2++; bump(won ? 'onlineWins' : 'onlineLosses'); awardPoints(won ? 200 : 20); mapSeed = randMap(); sfx[won ? 'win' : 'lose'](); netSend({ t: 'over', hw: won, s1: score1, s2: score2 });
     showOverlay(true, won ? '🎉 You win!' : '💥 Your friend wins!', 'Score: You <b>' + score1 + '</b> – <b>' + score2 + '</b> Friend', 'Next round', hostNext, false, p => {
       const b = document.createElement('button'); b.textContent = '🚪 Stop playing'; b.onclick = () => leaveMatch(true); p.appendChild(b);
     });
@@ -885,8 +1036,10 @@
   }
   ovBtn.addEventListener('click', () => ovAction());
   function showMenu(note) {
+    if (!note && rankNote) { note = rankNote; rankNote = ''; }
     showOverlay(true, '🦷 JAW BATTLE ❄️',
-      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
+      (note ? '<b style="color:#ffb020">' + note + '</b><br>' : '') + '👤 <b>' + nick + '</b> &nbsp; ' + tierLabel() + ' ' + totalPts() + ' pts &nbsp; 🪙 <b>' + coinText() + '</b>' + (best ? ' &nbsp; 🏆 ' + best : ''), 'Play!', showModes, false, menuLinks);
+    claimGifts();
     setMenuFlag(true);
   }
   const streakScore = () => wins * ({ easy: 1, medium: 2, hard: 3, insane: 5, godlike: 8 }[diffName] || 1);
@@ -977,7 +1130,7 @@
     return { x: flags.p.x, y: flags.p.y };
   }
   function endCTF(won) {
-    state = 'over'; mapSeed = randMap(); bump(won ? 'ctfWins' : 'ctfLosses');
+    state = 'over'; mapSeed = randMap(); bump(won ? 'ctfWins' : 'ctfLosses'); awardPoints(won ? 150 * pointMult() : 10);
     const gain = Math.round((won ? 15 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] : 3) * goldMul());
     coins += gain; saveStuff();
     showOverlay(true, won ? '🏆 You win the flag battle!' : '💥 The bot captured 3 flags!',
@@ -1008,13 +1161,12 @@
   }
   function submitAce() {
     const c = aceIn.value.trim();
-    if (/^JAW-?1234$/i.test(c)) applyCode(true);
-    else if (normCode(c) === 'SWTB') unlockJagwire();
+    if (normCode(c) === 'SWTB') unlockJagwire();
     else if (normCode(c) === 'JWRESET') {
       if (Date.now() - resetAsk < 20000) { resetAsk = 0; doReset(); }
       else { resetAsk = Date.now(); aceMsg.textContent = '⚠️ This deletes ALL your coins and guns (skins stay) and gives you 10000 coins. Type the code again to confirm.'; }
     }
-    else aceMsg.textContent = 'Operator only.';
+    else aceMsg.textContent = 'Nothing happened.';
     aceIn.value = '';
   }
   aceIn.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submitAce(); });
@@ -1028,8 +1180,7 @@
   addEventListener('keydown', e => {
     if (!onMenu || e.key.length !== 1 || e.ctrlKey || e.metaKey) return;
     typed = (typed + e.key.toLowerCase()).slice(-10);
-    if (typed.endsWith('jaw1234')) { typed = ''; applyCode(true); }
-    else if (typed.endsWith('swtb')) { typed = ''; unlockJagwire(); }
+    if (typed.endsWith('swtb')) { typed = ''; unlockJagwire(); }
   });
   function menuLinks(p) {
     const dr = document.createElement('div'); dr.className = 'row';
@@ -1040,7 +1191,7 @@
     dr.appendChild(db); p.appendChild(dr);
     const row = document.createElement('div'); row.className = 'row';
     const mk = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; return b; };
-    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🌐 Play with a friend', () => showOnline()), mk('🕹️ Arcade', goArcade));
+    row.append(mk('💎 Armory', () => { shopTab = 'guns'; showShop(); }), mk('🏆 Leaderboard', showBoard), mk('🔄 Switch account', showSwitch),  mk('🌐 Play with a friend', () => showOnline()), mk('🕹️ Arcade', goArcade));
     p.appendChild(row);
   }
 
@@ -1444,6 +1595,7 @@
     return null;
   }
   function startBurrow(b, fo, near, hold) {
+    return false; // enemies can't dig underground any more: it made them get stuck in walls
     const spot = pickBurrowSpot(b, fo, near); if (!spot) return false;
     b.burrow = { ph: 'down', t: 0, T: 0, sx: b.x, sy: b.y, tx: spot[0], ty: spot[1], hold: !!hold }; b.digging = true; b.burrowCd = 900;
     burst(b.x, b.y, '#7a5230', 16); beep(120, 0.15, 'triangle', 0.07);
@@ -1984,15 +2136,15 @@
       return;
     }
     if (won) {
-      bump('wins');
+      bump('wins'); const pts = awardPoints(100 * pointMult() * (mode === 'team' ? 1 + 0.25 * (teamSize - 1) : 1));
       const gain = Math.round((10 + { easy: 0, medium: 5, hard: 10, insane: 20, godlike: 35 }[diffName] + (mode === 'team' ? 5 * (teamSize - 1) : 0)) * goldMul()); const refund = roundSpent; roundSpent = 0; coins += gain + refund; saveStuff();
       wins++; round++; layoutIdx++; mapSeed = randMap();
       if (wins > best) { best = wins; try { localStorage.setItem('jawBattleBest_' + diffName, best); } catch (e) {} }
       sfx.win();
-      showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), 'Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
+      showOverlay(true, (mode === 'team' ? '🎉 Your team wins!' : '🎉 You win!'), '⭐ +' + pts + ' points &nbsp; Win streak: <b>' + wins + '</b> &nbsp; 🏆 Best: ' + best + '<br>💰 +' + gain + ' coins' + (refund ? ' <b>+ ' + refund + ' back for your cannon!</b>' : '') + ' (you have ' + coinText() + ')<br>The next bot is a little tougher...', 'Next round', startRound);
     } else {
-      bump('losses'); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
-      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, loseBtns);
+      bump('losses'); awardPoints(10); const lostCannon = roundSpent; roundSpent = 0; sfx.lose(); coins += 2 * goldMul(); saveStuff();
+      showOverlay(true, (mode === 'team' ? '💥 Your team lost!' : '💥 Bot wins!'), 'You beat ' + wins + ' bot' + (wins === 1 ? '' : 's') + ' in a row.<br>🏆 Best: ' + best + '<br>💰 +' + (2 * goldMul()) + ' coins' + (lostCannon ? ' (the ' + lostCannon + ' you spent on a cannon is gone)' : '') + ' (you have ' + coinText() + ')<br>Change the difficulty if you like:', 'Try again', newGame, true, mainMenuBtn);
     }
   }
 
@@ -2436,7 +2588,8 @@
     while (acc >= STEP) { if (state === 'play') { if (netRole === 'guest') guestTick(); else update(); } else if (netRole === 'guest' && netConnected && (guestN++ % 6) === 0) netSend({ t: 'i', mx: 0, my: 0, fire: 0, gun: player ? player.gun : 0 }); acc -= STEP; }
     draw(t); syncTouchUI(); syncPracticeUI();
   }
-  showMenu();
+  if (nick && isReserved(nick) && !ptoken && papi()) showBossSignIn();
+  else if (nick) { showMenu(); if (!ptoken) { let lc = ''; try { lc = localStorage.getItem('jawBattleCodeLocal') || ''; } catch (e) {} registerNick(nick, '', lc).then(() => { try { localStorage.removeItem('jawBattleCodeLocal'); } catch (e) {} }).catch(() => {}); } } else showNickScreen(true);
   requestAnimationFrame(frame);
 })();
 </script>
