@@ -14,6 +14,11 @@
   #bar button { font-size:18px; font-weight:700; padding:10px 16px; border-radius:10px; border:2px solid #fff8; background:#0a2a5cdd; color:#fff; cursor:pointer; }
   #bar button:hover { background:#1553b0; }
   #bar button:disabled { opacity:.4; cursor:default; }
+  #shop { position:fixed; inset:0; display:none; place-items:center; background:#000b; }
+  #shopbox { background:#1a1450; border:3px solid #ffd23f; border-radius:16px; padding:16px 20px; display:grid; gap:8px; min-width:340px; }
+  #shopbox h2 { margin:0 0 6px; text-align:center; }
+  #shopbox button { font-size:17px; font-weight:700; padding:8px 12px; border-radius:10px; border:0; background:#ffd23f; cursor:pointer; text-align:left; }
+  #shopbox button:disabled { opacity:.35; cursor:default; }
   #paused, #over { position:fixed; inset:0; display:none; place-items:center; background:#000b; font-size:44px; font-weight:800; text-align:center; }
   #over button { font-size:22px; font-weight:700; padding:10px 20px; border-radius:10px; border:0; background:#ffd23f; cursor:pointer; margin-top:16px; }
 </style>
@@ -24,9 +29,11 @@
 <button id="pause">⏸ Pause</button>
 <div id="msg"></div>
 <div id="bar">
+  <button id="shopbtn">🛒 Shop (S)</button>
   <button id="roll">🎲 Roll (Space)</button>
   <button id="skip">⏭ Skip turn</button>
 </div>
+<div id="shop"><div id="shopbox"></div></div>
 <div id="paused">⏸ Paused</div>
 <div id="over"><div><div id="overtxt"></div><button id="again">Play again</button></div></div>
 <script>
@@ -35,20 +42,22 @@ const LAND = 2, WATER = 30, COLS = LAND + WATER + LAND, ROWS = 12;   // 30 water
 let W = 0, H = 0, cell = 30, ox = 0, oy = 0;
 
 const TYPES = [
-  { name: 'Speedboat',  hp: 2, dmg: 1, size: 0.55 },
-  { name: 'Destroyer',  hp: 4, dmg: 2, size: 0.75 },
-  { name: 'Battleship', hp: 6, dmg: 3, size: 0.95 },
-  { name: 'Submarine',  hp: 3, dmg: 2, size: 0.6 },              // hides from enemies unless they get close
-  { name: 'Carrier',    hp: 8, dmg: 1, size: 1.05, range: 4 },   // planes hit enemies up to 4 squares away
-  { name: 'Cruiser',    hp: 5, dmg: 2, size: 0.85 },
-  { name: 'Bomber Jet', hp: 2, dmg: 4, size: 0.75, fly: true },  // flies over ships and land, moves double, hits hard
+  { name: 'Speedboat',  hp: 2,  dmg: 1, size: 0.55, cost: 300 },
+  { name: 'Destroyer',  hp: 4,  dmg: 2, size: 0.75, cost: 600 },
+  { name: 'Battleship', hp: 6,  dmg: 3, size: 0.95, cost: 1500 },
+  { name: 'Submarine',  hp: 6,  dmg: 2, size: 0.6,  cost: 800 },               // hides unless an enemy gets close
+  { name: 'Carrier',    hp: 20, dmg: 1, size: 1.05, cost: 4000, range: 4 },    // planes hit enemies up to 4 squares away
+  { name: 'Cruiser',    hp: 10, dmg: 2, size: 0.85, cost: 1200 },
+  { name: 'Bomber',     hp: 3,  dmg: 4, size: 0.7,  cost: 900,  fly: true },   // flies over ships and land, moves double
+  { name: 'Jet',        hp: 9,  dmg: 2, size: 0.8,  cost: 1500, fly: true },   // tough flyer
 ];
+const MINCOST = Math.min(...TYPES.map(t => t.cost));
 const TEAM = [
   { name: 'Player 1', color: '#ffd23f' },
   { name: 'Player 2', color: '#ff5d5d' },
 ];
 
-let ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
+let coins, ships, turn, phase, rolled, dieShown, selected, reach, attackable, busy, t, winner, paused = false;
 // phases: 'roll' -> 'rolling' -> 'pick' -> 'busy'
 
 function newGame() {
@@ -56,12 +65,13 @@ function newGame() {
   const rows = [[1, 3, 6], [2, 4, 5]];
   for (let p = 0; p < 2; p++) {
     const col = p === 0 ? LAND : COLS - LAND - 1;
-    const order = p === 0 ? [0, 3, 1, 5, 4, 6, 2] : [2, 6, 4, 5, 1, 3, 0];
+    const order = p === 0 ? [0, 1, 2] : [2, 1, 0];
     order.forEach((ty, i) => {
-      const rr = [1, 3, 4, 6, 7, 9, 10][i];
+      const rr = [2, 5, 8][i];
       ships.push({ team: p, type: ty, hp: TYPES[ty].hp, gx: col, gy: rr, x: col, y: rr });
     });
   }
+  coins = [2000, 2000]; closeShop();
   turn = 0; phase = 'roll'; rolled = 0; dieShown = 1; selected = null; reach = null; attackable = []; busy = 0; t = 0; winner = null;
   document.getElementById('over').style.display = 'none';
   updateUI();
@@ -83,17 +93,40 @@ const shipAt = (c, r) => ships.find(s => s.hp > 0 && s.gx === c && s.gy === r);
 const dist = (a, b) => Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy);
 // Subs are hidden from the other player unless an enemy ship is within 2 squares
 const visible = e => e.hp > 0 && (TYPES[e.type].name !== 'Submarine' || e.team === turn || ships.some(o => o.hp > 0 && o.team !== e.team && dist(o, e) <= 2));
+const dockCol = team => team === 0 ? COLS - LAND : LAND - 1; // the enemy shore: reach it to win 5000 coins
 const alive = p => ships.filter(s => s.team === p && s.hp > 0);
 
 function say(m) { document.getElementById('msg').textContent = m; }
 function updateUI() {
   document.getElementById('roll').disabled = !(phase === 'roll') || !!winner;
+  document.getElementById('shopbtn').disabled = !(phase === 'roll') || !!winner;
   document.getElementById('skip').disabled = !(phase === 'pick') || !!winner;
   if (winner !== null) return;
   const n = TEAM[turn].name;
   if (phase === 'roll') say(n + ': roll the dice! 🎲');
   else if (phase === 'rolling') say('Rolling...');
   else if (phase === 'pick') say(n + ': you rolled ' + rolled + '! Pick a ship, then a square.');
+}
+
+const shopEl = document.getElementById('shop'), shopBox = document.getElementById('shopbox');
+function closeShop() { shopEl.style.display = 'none'; }
+function openShop() { if (phase !== 'roll' || paused || winner !== null) return; renderShop(); shopEl.style.display = 'grid'; }
+function renderShop() {
+  shopBox.innerHTML = '<h2>🛒 Shop · ' + TEAM[turn].name + ' · 🪙 ' + coins[turn] + '</h2>' +
+    TYPES.map((T, i) => '<button data-i="' + i + '"' + (coins[turn] < T.cost ? ' disabled' : '') + '>' + T.name + ' · ♥' + T.hp + ' · 💥' + T.dmg + ' · 🪙' + T.cost + '</button>').join('') +
+    '<button id="shopclose" style="background:#fff">Close</button>';
+  shopBox.querySelectorAll('button[data-i]').forEach(b => b.onclick = () => buy(+b.dataset.i));
+  document.getElementById('shopclose').onclick = closeShop;
+}
+function buy(i) {
+  const T = TYPES[i]; if (coins[turn] < T.cost) return;
+  const col = turn === 0 ? LAND : COLS - LAND - 1;
+  const rows = [...Array(ROWS).keys()].sort((a, b) => Math.abs(a - ROWS / 2) - Math.abs(b - ROWS / 2));
+  const r = rows.find(r => !shipAt(col, r));
+  if (r === undefined) { say('Your dock is full!'); return; }
+  coins[turn] -= T.cost;
+  ships.push({ team: turn, type: i, hp: T.hp, gx: col, gy: r, x: col, y: r });
+  sfx(700, .15); say('Bought a ' + T.name + '! 🛒'); renderShop();
 }
 
 function roll() {
@@ -113,15 +146,15 @@ function computeReach(s) {
     for (const [c, r] of frontier) for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1]]) {
       const nc = c + dc, nr = r + dr;
       if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS ) continue;
-      if (!fly && (isLandCell(nc) || shipAt(nc, nr))) continue;
+      if (!fly && (isLandCell(nc) && nc !== dockCol(s.team) || shipAt(nc, nr))) continue;
       if (dist.has(key(nc, nr))) continue;
-      dist.set(key(nc, nr), step); next.push([nc, nr]);
+      dist.set(key(nc, nr), step); if (fly || !isLandCell(nc)) next.push([nc, nr]);
     }
     frontier = next;
   }
   if (fly) for (const k of [...dist.keys()]) { // jets fly over anything but must land on empty water
     const [c, r] = k.split(',').map(Number);
-    if (!(c === s.gx && r === s.gy) && (isLandCell(c) || shipAt(c, r))) dist.delete(k);
+    if (!(c === s.gx && r === s.gy) && (isLandCell(c) && c !== dockCol(s.team) || shipAt(c, r))) dist.delete(k);
   }
   return dist;
 }
@@ -150,7 +183,8 @@ function update() { // exactly 60 times per second
 
 function endTurn() {
   selected = null; reach = null; attackable = [];
-  if (alive(1 - turn).length === 0) {
+  for (const sh of ships) if (sh.docked) sh.hp = 0; // ships that reached the enemy shore are done
+  if (alive(1 - turn).length === 0 && coins[1 - turn] < MINCOST) {
     winner = turn; phase = 'over'; updateUI();
     document.getElementById('overtxt').innerHTML = '🏆 ' + TEAM[turn].name + ' wins!<br>All enemy ships sunk!';
     document.getElementById('over').style.display = 'grid';
@@ -159,7 +193,8 @@ function endTurn() {
   turn = 1 - turn; phase = 'roll'; rolled = 0; updateUI();
 }
 
-function doMove(s, c, r) { s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵'); updateUI(); }
+function doMove(s, c, r) { s.gx = c; s.gy = r; phase = 'busy'; busy = 40; selected = null; reach = null; attackable = []; sfx(250, .2); say('Sailing! ⛵');
+  if (isLandCell(c)) { s.docked = true; coins[turn] += 5000; say('🏝️ Docked at the enemy island! +5000 coins! 💰'); sfx(900, .5); } updateUI(); }
 
 function doAttack(a, e) {
   const planes = TYPES[a.type].range && dist(a, e) <= TYPES[a.type].range;
@@ -172,6 +207,7 @@ function doAttack(a, e) {
   if (!planes) { a.gx = best[0]; a.gy = best[1]; }
   e.hp = Math.max(0, e.hp - TYPES[a.type].dmg);
   e.hitFlash = 30;
+  if (e.hp === 0) coins[turn] += Math.round(TYPES[e.type].cost / 2);
   say(e.hp > 0 ? '💥 Hit! ' + TYPES[e.type].name + ' has ' + e.hp + ' health left.' : '💥 ' + TYPES[e.type].name + ' sunk! 🌊');
   phase = 'busy'; busy = 60; selected = null; reach = null; attackable = [];
   sfx(e.hp > 0 ? 120 : 70, .4, 'sawtooth');
@@ -214,7 +250,7 @@ function drawShip(s) {
     ctx.beginPath(); ctx.ellipse(0, 0, L / 2, Wd * 0.45, 0, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4); ctx.strokeRect(-L * 0.05, -Wd * 0.75, L * 0.1, Wd * 0.4);
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(L * 0.25, 0, Wd * 0.14, 0, 7); ctx.fill();
-  } else if (s.type === 6) { // bomber jet
+  } else if ((s.type === 6 || s.type === 7)) { // bomber and jet
     ctx.beginPath(); ctx.moveTo(L / 2, 0); ctx.lineTo(-L / 2, -Wd * 0.9); ctx.lineTo(-L * 0.25, 0); ctx.lineTo(-L / 2, Wd * 0.9);
     ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.ellipse(L * 0.1, 0, L * 0.12, Wd * 0.14, 0, 0, 7); ctx.fill();
@@ -279,7 +315,7 @@ function draw() {
   ctx.textAlign = 'left'; ctx.font = '700 20px system-ui'; ctx.fillStyle = TEAM[turn].color;
   ctx.fillText('● ' + TEAM[turn].name + '\'s turn', W / 2 - 100, dy + 12);
   ctx.fillStyle = '#fff'; ctx.font = '14px system-ui';
-  ctx.fillText('Jet ♥2 · Speed ♥2 · Sub ♥3 · Destroyer ♥4 · Cruiser ♥5 · Battleship ♥6 · Carrier ♥8', W / 2 - 100, dy + 40);
+  ctx.fillText('🪙 Player 1: ' + coins[0] + '    🪙 Player 2: ' + coins[1], W / 2 - 100, dy + 40);
 }
 
 // Fixed 60-updates-per-second loop
@@ -297,10 +333,12 @@ function setPause(p) {
 }
 document.getElementById('pause').onclick = () => setPause(!paused);
 document.getElementById('roll').onclick = roll;
+document.getElementById('shopbtn').onclick = openShop;
 document.getElementById('skip').onclick = () => { if (phase === 'pick' && !paused) endTurn(); };
 document.getElementById('again').onclick = newGame;
 addEventListener('keydown', e => {
   if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') setPause(!paused);
+  else if (e.key === 's' || e.key === 'S') { if (shopEl.style.display === 'grid') closeShop(); else openShop(); }
   else if (e.key === ' ') { e.preventDefault(); roll(); }
 });
 
