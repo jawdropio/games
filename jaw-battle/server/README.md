@@ -16,7 +16,7 @@ Each player gets a secret token that stays inside their own browser, so nobody c
 5. Give gifts with `admin.html` (open it, paste the server address and your token). Players get gifts the next time the game opens.
 
 ## Routes
-- `POST /players/jaw-battle` `{name}` -> `{name, token}`  (409 if the nickname is taken)
+- `POST /players/jaw-battle` `{name}` -> `{name, token}`  (409 if the nickname is taken). Reserved nicknames (like JWTB, listed in `RESERVED`) need the boss password in the `Authorization` header, so only the game boss can have them.
 - `POST /claim` `{name, token}` -> `{gifts:[{coins?, skin?, gun?, note?}]}` (and clears them)
 - `GET /board` (anyone) = the rank board. `POST /claim` also takes `earned` (points the player earned by playing).
 - Ranks: every 5000 points is one rank (Silver, Gold, Platinum, Diamond). `POST /admin/points` `{name, points}` moves someone up or down.

@@ -4,6 +4,7 @@
 // Needs: a KV namespace bound as JAW_KV, and a secret called ADMIN_TOKEN (see README.md). Never put the token in the game files.
 const OK_NAME = /^[A-Za-z0-9 ]{3,16}$/;
 const keyOf = n => n.toLowerCase().replace(/ /g, '');
+const RESERVED = ['jwtb']; // nicknames only the game boss can have (add more here)
 // ranks: every 5000 points = one rank up (Silver is the lowest, Diamond the best)
 const TIERS = ['Silver', 'Gold', 'Platinum', 'Diamond'];
 const tierOf = pts => TIERS[Math.max(0, Math.min(TIERS.length - 1, Math.floor(pts / 5000)))];
@@ -33,7 +34,9 @@ export default {
       const b = await body(request); if (!b) return err(400, 'bad request');
       const name = String(b.name || '').trim().replace(/\s+/g, ' ');
       if (!OK_NAME.test(name) || /\d{4,}/.test(name)) return err(400, 'Pick 3 to 16 letters or numbers (no long numbers).');
-      const k = 'p:' + keyOf(name), old = await kv.get(k, 'json');
+      const k = 'p:' + keyOf(name), old = await kv.get(k, 'json'), reserved = RESERVED.includes(keyOf(name));
+      if (reserved && !isAdmin(request, env)) return err(403, 'That nickname belongs to the game boss.');
+      if (old && reserved) return json({ name: old.name, token: old.token }); // the boss signing in again (new computer)
       if (old) return err(409, 'That nickname is taken. Pick another!');
       const token = crypto.randomUUID() + crypto.randomUUID().slice(0, 8), now = Date.now();
       await kv.put(k, JSON.stringify({ name, token, created: now, seen: now, earned: 0, bonus: 0 }));

@@ -312,9 +312,10 @@
   let nick = '', ptoken = '', lastClaim = 0;
   try { nick = localStorage.getItem('jawBattleName') || ''; ptoken = localStorage.getItem('jawBattleToken') || ''; } catch (e) {}
   const papi = () => { let u = ''; try { u = localStorage.getItem('jawBattlePlayerApi') || ''; } catch (e) {} return (u || PLAYER_API).replace(/\/+$/, ''); };
-  async function papiCall(path, body) {
+  async function papiCall(path, body, bossPw) {
     if (!papi()) { const e = new Error('no server'); e.status = 0; throw e; }
-    const r = await fetch(papi() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const headers = { 'Content-Type': 'application/json' }; if (bossPw) headers.Authorization = 'Bearer ' + bossPw; // the boss password is only sent, never saved
+    const r = await fetch(papi() + path, { method: 'POST', headers, body: JSON.stringify(body) });
     let j = {}; try { j = await r.json(); } catch (e) {}
     if (!r.ok) { const e = new Error(j.error || ('Error ' + r.status)); e.status = r.status; throw e; }
     return j;
@@ -328,28 +329,53 @@
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const randNick = () => pick(['Frosty', 'Zippy', 'Sneaky', 'Mighty', 'Cosmic', 'Turbo', 'Fuzzy', 'Sparky', 'Jolly', 'Brave']) + pick(['Otter', 'Panda', 'Falcon', 'Walrus', 'Yeti', 'Fox', 'Penguin', 'Moose', 'Wolf', 'Lynx']) + (10 + Math.floor(Math.random() * 90));
   function saveNick() { try { localStorage.setItem('jawBattleName', nick); localStorage.setItem('jawBattleToken', ptoken); } catch (e) {} }
-  async function registerNick(n) { // tell the server about this nickname (if there is a server)
-    const j = await papiCall('/players/jaw-battle', { name: n }); nick = j.name || n; ptoken = j.token || ''; saveNick();
+  const RESERVED = ['jwtb']; // nicknames only the game boss can use
+  const isReserved = n => RESERVED.includes(String(n).toLowerCase().replace(/ /g, ''));
+  async function registerNick(n, bossPw) { // tell the server about this nickname (if there is a server)
+    const j = await papiCall('/players/jaw-battle', { name: n }, bossPw); nick = j.name || n; ptoken = j.token || ''; saveNick();
   }
   function showNickScreen(first) {
-    let inp = null, msg = null;
+    let inp = null, msg = null, pw = null;
     const submit = async () => {
       const n = inp.value.trim().replace(/\s+/g, ' '), bad = badNick(n); if (bad) { msg.textContent = bad; return; }
+      let boss = '';
+      if (isReserved(n)) { // that nickname belongs to the game boss
+        if (!papi()) { if (!aimbot) { msg.textContent = 'That nickname belongs to the game boss.'; return; } }
+        else { pw.style.display = ''; boss = pw.value; if (!boss) { msg.textContent = 'That nickname belongs to the game boss. Type the boss password:'; pw.focus(); return; } }
+      }
       msg.textContent = 'Saving...';
-      try { await registerNick(n); }
+      try { await registerNick(n, boss); }
       catch (e) {
         if (e.status === 409) { msg.textContent = 'That nickname is taken. Pick another!'; return; }
         if (e.status === 400) { msg.textContent = e.message; return; }
+        if (e.status === 403 || e.status === 401) { msg.textContent = isReserved(n) ? 'Wrong boss password.' : e.message; return; }
         nick = n; ptoken = ''; saveNick(); // no server right now: keep it in this browser, try the server again next time
       }
       showMenu('👋 Welcome, ' + nick + '!'); claimGifts();
     };
     showOverlay(true, '🙋 Make up a nickname', '', "Let's go!", submit, false, p => {
       inp = document.createElement('input'); inp.maxLength = 16; inp.placeholder = 'Your nickname'; inp.value = ''; inp.style.cssText = 'font-size:24px;text-align:center;width:260px';
+      pw = document.createElement('input'); pw.type = 'password'; pw.placeholder = 'Boss password'; pw.autocomplete = 'off'; pw.style.cssText = 'display:none;font-size:18px;text-align:center;width:260px';
       msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
       const dice = document.createElement('button'); dice.textContent = '🎲 Surprise me'; dice.onclick = () => { inp.value = randNick(); };
-      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
-      p.append(inp, dice, msg); setTimeout(() => inp.focus(), 50);
+      for (const el of [inp, pw]) el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+      p.append(inp, pw, dice, msg); setTimeout(() => inp.focus(), 50);
+    });
+  }
+  function showBossSignIn() { // the boss's nickname was saved before the server was on: sign in to get the real, protected one
+    let pw = null, msg = null;
+    const go = async () => {
+      if (!pw.value) { msg.textContent = 'Type the boss password.'; return; }
+      msg.textContent = 'Signing in...';
+      try { await registerNick(nick, pw.value); showMenu('👑 Welcome back, ' + nick + '!'); claimGifts(); }
+      catch (e) { msg.textContent = (e.status === 403 || e.status === 401) ? 'Wrong boss password.' : "Couldn't reach the server."; }
+    };
+    showOverlay(true, '🔑 Boss sign-in', '<small>The nickname <b>' + nick + '</b> belongs to the game boss.</small>', 'Sign in', go, false, p => {
+      pw = document.createElement('input'); pw.type = 'password'; pw.placeholder = 'Boss password'; pw.autocomplete = 'off'; pw.style.cssText = 'font-size:20px;text-align:center;width:260px';
+      msg = document.createElement('div'); msg.style.cssText = 'min-height:22px;font-weight:700;color:#ff7a9c';
+      pw.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') go(); });
+      const other = document.createElement('button'); other.textContent = "I'm not the boss: pick a different nickname"; other.onclick = () => { nick = ''; ptoken = ''; saveNick(); showNickScreen(true); };
+      p.append(pw, other, msg); setTimeout(() => pw.focus(), 50);
     });
   }
   const TIERS = [{ n: 'Silver', i: '🥈' }, { n: 'Gold', i: '🥇' }, { n: 'Platinum', i: '🔷' }, { n: 'Diamond', i: '💎' }];
@@ -2516,7 +2542,8 @@
     while (acc >= STEP) { if (state === 'play') { if (netRole === 'guest') guestTick(); else update(); } else if (netRole === 'guest' && netConnected && (guestN++ % 6) === 0) netSend({ t: 'i', mx: 0, my: 0, fire: 0, gun: player ? player.gun : 0 }); acc -= STEP; }
     draw(t); syncTouchUI(); syncPracticeUI();
   }
-  if (nick) { showMenu(); if (!ptoken) registerNick(nick).catch(() => {}); } else showNickScreen(true);
+  if (nick && isReserved(nick) && !ptoken && papi()) showBossSignIn();
+  else if (nick) { showMenu(); if (!ptoken) registerNick(nick).catch(() => {}); } else showNickScreen(true);
   requestAnimationFrame(frame);
 })();
 </script>
