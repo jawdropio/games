@@ -184,6 +184,7 @@
   <button class="btn cheat" id="cheatWin" data-cheat="1">🏆 Other player wins (cheat)</button>
   <button class="btn cheat" id="cheatGold" data-cheat="1">💰 Gold for me (cheat)</button>
   <button class="btn cheat" id="cheatYes" data-cheat="1">🤝 They say yes (cheat)</button>
+  <button class="btn cheat" id="cheat7" data-cheat="1">🎲 Roll a 7 (cheat)</button>
   <button class="btn small" id="chatBtn">💬 Chat & trade<b id="cbadge"></b></button>
   <button class="btn" id="pauseBtn">⏸ Pause</button>
 </div>
@@ -550,10 +551,13 @@
       const w = (p + 1) % G.n; G.phase = 'over'; G.winner = w; G.log = `🏆 ${pname(w)} wins! (cheat)`; sndDone();
       if (link && link.isHost) link.send(snapshot()); refreshUI(); return true;
     }
-    if ((m.k === 'cheatgold' || m.k === 'cheatyes') && ready() && G.phase !== 'over' && G.hands[p]) {   // CHEAT: test trading
+    if ((m.k === 'cheatgold' || m.k === 'cheatyes' || m.k === 'cheat7') && ready() && G.phase !== 'over' && G.hands[p]) {   // CHEAT: test trading
       if (m.k === 'cheatgold') {
         for (let q = 0; q < G.n; q++) for (const k of RKEYS) G.hands[q][k] += Math.max(0, Math.min(q === p ? 5 : 3, bankLeft(k)));
         G.log = '💰 Cheat: gold for you, and some cards for everybody else!';
+      } else if (m.k === 'cheat7') {   // CHEAT: the next roll is a 7 (rolls right now if it is the roll phase)
+        G.force7 = true; G.log = '🎲 Cheat: the next roll is a 7!';
+        if (G.phase === 'roll' && p === curPlayer()) return apply(p, { k: 'roll' });
       } else { G.cheatYes = !G.cheatYes; G.log = G.cheatYes ? '🤝 Cheat ON: everybody says YES to your trades' : 'Cheat OFF: they can say no again'; }
       return finish();
     }
@@ -632,7 +636,9 @@
 
     if (ph === 'roll') {
       if (m.k !== 'roll') return false;
-      const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6), sum = d1 + d2;
+      let d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6);
+      if (G.force7) { G.force7 = false; d1 = 1 + Math.floor(Math.random() * 6); d2 = 7 - d1; }   // CHEAT
+      const sum = d1 + d2;
       G.dice = [d1, d2]; G.rc++; G.lastRoll = sum; G.phase = 'main'; G.after = 'main'; startDice();
       if (sum === 7) {
         for (let q = 0; q < G.n; q++) if (cards(q) > 7) G.discard[q] = Math.floor(cards(q) / 2);
@@ -1584,6 +1590,7 @@
   const cheatAct = (k) => { if (!board || !G || !ready()) { say('Start a game first! 🎮'); return; } if (link && !link.isHost) link.send({ type: 'act', m: { k } }); else apply(actor(), { k }); };
   $('cheatGold').onclick = () => cheatAct('cheatgold');
   $('cheatYes').onclick = () => cheatAct('cheatyes');
+  $('cheat7').onclick = () => cheatAct('cheat7');
   $('cheatWin').onclick = () => {
     if (!board || !G || !ready()) { say('Start a game first! 🎮'); return; }
     if (link && !link.isHost) link.send({ type: 'act', m: { k: 'cheatwin' } }); else apply(actor(), { k: 'cheatwin' });
