@@ -136,6 +136,7 @@
   .felt.over { border-color:#7cfc00; background:rgba(60,160,60,.3); }
   .tray { min-width:150px; text-align:center; } .trow { display:flex; gap:8px; justify-content:center; min-height:calc(var(--cw) * .98); align-items:center; } .empty2 { opacity:.5; font-size:13px; }
   #modal .tcard.huge { width:var(--cw); height:calc(var(--cw) * 1.4); } #modal .tcard.mid { width:calc(var(--cw) * .7); height:calc(var(--cw) * .98); cursor:pointer; }
+  .gifthint { opacity:.8; font-size:12px; }
   .tfoot { display:flex; gap:12px; justify-content:center; align-items:center; padding-bottom:2px; }
   .thead { display:flex; justify-content:space-between; align-items:center; } .thead h3 { margin:0 !important; }
   .x2 { background:none; border:0; color:#fff; font-size:22px; cursor:pointer; }
@@ -510,8 +511,7 @@
     if (k === 'd') return G.deckN > 0 && RKEYS.every(r => G.hands[p][r] >= (COST.d[r] || 0));
     return RKEYS.every(r => G.hands[p][r] >= (COST[k][r] || 0)) && count(p, k) < LIMIT[k];
   }
-  const BANKN = 19;
-  const bankLeft = (k) => BANKN - G.hands.reduce((a, h) => a + h[k], 0);
+  const bankLeft = () => Infinity;   // the bank never runs out
   function rate(p, res) {   // 4:1 with the bank, 3:1 or 2:1 with a harbor
     let r = 4;
     for (const pt of board.ports) if (G.settles.some(s => s.p === p && (s.v === pt.a || s.v === pt.b))) { if (pt.type === 'any') r = Math.min(r, 3); else if (pt.type === res) r = 2; }
@@ -605,7 +605,7 @@
       if (!o || ph !== 'main' || p === o.from || (o.to >= 0 && o.to !== p)) return false;
       const give = emptyHand(), want = emptyHand(); let g = 0, w = 0;
       for (const k of RKEYS) { give[k] = Math.max(0, Math.floor(+(m.give || {})[k] || 0)); want[k] = Math.max(0, Math.floor(+(m.want || {})[k] || 0)); g += give[k]; w += want[k]; if (give[k] > H[k] || (give[k] && want[k])) return false; }
-      if (!g || !w) return false;
+      if (!g && !w) return false;   // a gift (or a free ask) is fine, an empty trade is not
       if (RKEYS.some(k => want[k] > G.hands[o.from][k])) return false;
       G.offer = { from: p, give, want, to: o.from, no: [] };
       sys(`${nm(p)} wants to change the offer: ${RKEYS.map(k => RICON[k].repeat(give[k])).join('')} for ${RKEYS.map(k => RICON[k].repeat(want[k])).join('')}`);
@@ -708,7 +708,7 @@
       for (const k of RKEYS) { give[k] = Math.max(0, Math.floor(+(m.give || {})[k] || 0)); want[k] = Math.max(0, Math.floor(+(m.want || {})[k] || 0)); g += give[k]; w += want[k];
         if (give[k] > H[k] || (give[k] && want[k])) return false; }
       const to = Number.isInteger(m.to) && m.to >= 0 && m.to < G.n && m.to !== p ? m.to : -1;
-      if (!g || !w) return false;
+      if (!g && !w) return false;   // a gift (or a free ask) is fine, an empty trade is not
       if (to >= 0 && RKEYS.some(k => want[k] > G.hands[to][k])) return false;   // they do not have that many
       G.offer = { from: p, give, want, to, no: [] }; sys(`${nm(p)} offers ${RKEYS.map(k => RICON[k].repeat(give[k])).join('')} for ${RKEYS.map(k => RICON[k].repeat(want[k])).join('')}${to >= 0 ? ' to ' + nm(to) : ''}`);
       return finish();
@@ -895,7 +895,7 @@
     if (!others.includes(tf.to)) tf.to = others[0];
     const q = tf.to, th = G.hands[q], P = PLAYERS[q], me2 = PLAYERS[v];
     for (const k of RKEYS) { tf.want[k] = Math.min(tf.want[k], th[k]); tf.give[k] = Math.min(tf.give[k], hand[k]); }   // you cannot ask for more than they have
-    const clash = RKEYS.some(k => tf.give[k] && tf.want[k]), ok = RKEYS.some(k => tf.give[k]) && RKEYS.some(k => tf.want[k]) && !clash;
+    const clash = RKEYS.some(k => tf.give[k] && tf.want[k]), ok = (RKEYS.some(k => tf.give[k]) || RKEYS.some(k => tf.want[k])) && !clash;
     const tabs = others.map(o => '<div class="ptab' + (o === q ? ' on' : '') + '" data-act="to" data-q="' + o + '" style="--pc:' + PLAYERS[o].c + '"><span class="av">' + PLAYERS[o].dot + '</span><b>' + pname(o) + (G.bots[o] ? ' 🤖' : '') + '</b></div>').join('');
     const theirs = RKEYS.map(k => '<div class="rc tcard huge slot' + (tf.want[k] ? ' sel' : '') + (th[k] ? '' : ' dim') + '"' + (th[k] ? ' data-drop="' + k + '" data-act="tw" data-r="' + k + '"' : '') + '>' + cardSVG(k) + '<b>' + tf.want[k] + '/' + th[k] + '</b></div>').join('');
     const mine = RKEYS.filter(k => hand[k]).map(k => '<div class="rc tcard huge drag' + (tf.give[k] ? ' sel' : '') + '" data-r="' + k + '">' + cardSVG(k) + '<b>' + tf.give[k] + '/' + hand[k] + '</b></div>').join('') || '<small>You have no cards yet</small>';
@@ -907,7 +907,7 @@
       '<div class="felt" data-drop="*"><div class="tray"><div class="ttl">You give</div><div class="trow">' + tray(tf.give, 'tg-') + '</div></div><div class="tarrow">⇄</div><div class="tray"><div class="ttl">You get</div><div class="trow">' + tray(tf.want, 'tw-') + '</div></div></div>' +
       '<div class="seat" style="--pc:' + P.c + '"><div class="nameplate"><span class="av big">' + P.dot + '</span><div><b>' + pname(q) + (G.bots[q] ? ' 🤖' : '') + '</b><small>Their cards. Tap or drop on the one you want</small></div></div><div class="hand">' + theirs + '</div></div>' +
       '</div>' +
-      '<div class="tfoot">' + (clash ? '<span class="warn">Same card on both sides!</span>' : '') + '<button class="btn" data-act="tsend" ' + (ok ? '' : 'disabled') + '>Ask ' + pname(q) + '! 📨</button><button class="btn" data-act="tclear">Clear</button></div></div>';
+      '<div class="tfoot">' + (clash ? '<span class="warn">Same card on both sides!</span>' : '') + '<button class="btn" data-act="tsend" ' + (ok ? '' : 'disabled') + '>Ask ' + pname(q) + '! 📨</button><button class="btn" data-act="tclear">Clear</button><small class="gifthint">Leave one side empty to give a gift 🎁 or ask for one!</small></div></div>';
   }
   function offerHTML() {
     const o = G.offer; if (!o || G.phase !== 'main') { lastOfferKey = ''; return ''; }
@@ -916,7 +916,7 @@
     if (!elig.length) return '';
     if (key !== lastOfferKey) { lastOfferKey = key; counterQ = -1; newOffer = true; }
     if (counterQ >= 0 && elig.includes(counterQ)) {   // changing the offer
-      const q = counterQ, clash = RKEYS.some(k => cf.give[k] && cf.want[k]), ok = RKEYS.some(k => cf.give[k]) && RKEYS.some(k => cf.want[k]) && !clash;
+      const q = counterQ, clash = RKEYS.some(k => cf.give[k] && cf.want[k]), ok = (RKEYS.some(k => cf.give[k]) || RKEYS.some(k => cf.want[k])) && !clash;
       return `<h3>✏️ Change the offer</h3><p>${me === -1 ? nm(q) + ': ' : ''}Trade with ${nm(o.from)}</p><div class="tr"><div><small>I give</small>${RKEYS.map(k => counter('cg', k, cf.give[k], G.hands[q][k])).join('')}</div><div><small>I want</small>${RKEYS.map(k => counter('cw', k, cf.want[k], G.hands[o.from][k])).join('')}</div></div><button class="btn" data-act="csend" ${ok ? '' : 'disabled'}>Send my offer 📨</button> <button class="btn no" data-act="cback">Back</button>`;
     }
     let h = `<h3>🤝 ${nm(o.from)} wants to trade!</h3><div class="tr"><div><small>You get</small><div class="tcards">${tcards(o.give)}</div></div><div class="arrow">⇄</div><div><small>You give</small><div class="tcards">${tcards(o.want)}</div></div></div>`;
@@ -1062,7 +1062,7 @@
     $('end').disabled = !(myTurn() && G.phase === 'main');
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
     fb.textContent = flipTarget ? '🔄 Put the board back' : '(╯°□°)╯︵ ┻━┻  Flip the board!'; fb.disabled = flipTarget ? fl.phase !== 'gone' : fl.phase !== 'idle';
-    $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 ${RKEYS.map(k => RICON[k] + bankLeft(k)).join(' ')}</div>` + Array.from({ length: G.n }, (_, p) =>
+    $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 Bank: ∞</div>` + Array.from({ length: G.n }, (_, p) =>
       `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.knights[p] ? ' · ⚔️' + G.knights[p] : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}</div>`).join('');
     if (diceT < 0) renderDice();
     layoutHud(); status(); renderModal(); renderTrade(); checkSteal(); scheduleBot();
