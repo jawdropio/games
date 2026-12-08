@@ -131,6 +131,14 @@
   .tcard b { position:absolute; right:-7px; bottom:-7px; background:#111; color:#fff; border-radius:50%; min-width:22px; height:22px; display:grid; place-items:center; font-size:12px; border:2px solid #fff; z-index:3; }
   .tcard.need { box-shadow:0 0 0 3px #7cfc00, 0 0 12px #7cfc00; }
   #modal .tblock { background:#0004; border-radius:12px; padding:8px 10px; margin-top:8px; }
+  #modal .tcard.big { width:60px; height:84px; }
+  .tcard.pick { cursor:pointer; transition:transform .12s; }
+  .tcard.pick:hover { transform:translateY(-6px); }
+  .tcard.sel { box-shadow:0 0 0 3px #ffd84a, 0 0 14px #ffd84a; transform:translateY(-8px); }
+  .tcard.dim { opacity:.4; }
+  .tcard .minus { position:absolute; left:-7px; top:-7px; width:22px; height:22px; border-radius:50%; background:#e53935; color:#fff; border:2px solid #fff; font-weight:900; cursor:pointer; z-index:4; display:grid; place-items:center; font-size:14px; padding:0; }
+  #modal .big2 { font-size:24px; margin:6px 0 10px; }
+  #modal small { display:block; opacity:.85; margin-top:6px; }
   #modal h3 { margin:0 0 6px; }
   #modal .row { display:flex; gap:8px; justify-content:center; margin:8px 0; }
   #modal .cnt { justify-content:center; }
@@ -191,7 +199,7 @@
   <div><div class="lbl" id="handLbl">Your cards</div><div class="stack" id="stack"></div></div>
   <div><div class="lbl">Dev cards</div><div class="stack dev" id="dstack"></div></div>
   <div><div class="bcard" id="build"></div></div>
-  <div class="dicebox"><div class="dice"><div class="die red" id="d1"></div><div class="die yel" id="d2"></div></div><div id="dsum"></div><div class="row"><button class="btn wood" id="roll">🎲 Roll</button><button class="btn wood" id="end">End turn ➡️</button></div></div>
+  <div class="dicebox"><div class="dice"><div class="die red" id="d1"></div><div class="die yel" id="d2"></div></div><div id="dsum"></div><div class="row"><button class="btn wood" id="roll">🎲 Roll</button><button class="btn wood" id="tradeBtn">🔁 Trade</button><button class="btn wood" id="end">End turn ➡️</button></div></div>
 </div>
 <div id="start"><div class="box">
   <h1>🏝️ Catan</h1>
@@ -866,6 +874,23 @@
   // ---------- pop-up questions (discard, steal, development cards) ----------
   let counterQ = -1, cf = { give: emptyHand(), want: emptyHand() }, lastOfferKey = '', newOffer = false;
   const tcards = (h, hl) => RKEYS.filter(k => h[k]).map(k => `<div class="rc tcard${hl && hl[k] ? ' need' : ''}">${cardSVG(k)}<b>×${h[k]}</b></div>`).join('') || '<small>nothing</small>';
+  let tradeOpen = false, tmode = 'p';
+  function makerHTML() {
+    const v = viewer(), hand = G.hands[v], mx = RKEYS.some(k => tf.give[k]) && RKEYS.some(k => tf.want[k]) && !RKEYS.some(k => tf.give[k] && tf.want[k]);
+    let h = `<h3>🔁 Trade</h3><div class="row"><span class="chip${tmode === 'p' ? ' sel' : ''}" data-act="tmode" data-r="p">👥 Ask a player</span><span class="chip${tmode === 'b' ? ' sel' : ''}" data-act="tmode" data-r="b">🏦 Bank & harbors</span></div>`;
+    if (tmode === 'p') {
+      h += `<small>Ask who?</small><div class="row"><span class="chip${tf.to < 0 ? ' sel' : ''}" data-act="to" data-q="-1">Everyone</span>` + Array.from({ length: G.n }, (_, q) => q).filter(q => q !== v).map(q => `<span class="chip${tf.to === q ? ' sel' : ''}" data-act="to" data-q="${q}">${nm(q)}</span>`).join('') + '</div>';
+      h += `<small>1. Tap the cards YOU give</small><div class="tcards">` + (RKEYS.filter(k => hand[k]).map(k => `<div class="rc tcard big pick${tf.give[k] ? ' sel' : ''}" data-act="tg" data-r="${k}">${cardSVG(k)}<b>${tf.give[k]}/${hand[k]}</b>${tf.give[k] ? `<button class="minus" data-act="tg-" data-r="${k}">−</button>` : ''}</div>`).join('') || '<small>You have no cards yet</small>') + '</div>';
+      h += `<small>2. Tap the cards you WANT</small><div class="tcards">` + RKEYS.map(k => `<div class="rc tcard big pick${tf.want[k] ? ' sel' : ''}" data-act="tw" data-r="${k}">${cardSVG(k)}${tf.want[k] ? `<b>×${tf.want[k]}</b><button class="minus" data-act="tw-" data-r="${k}">−</button>` : ''}</div>`).join('') + '</div>';
+      h += `<div class="big2">${icons(tf.give)} ➜ ${icons(tf.want)}</div><button class="btn" data-act="tsend" ${mx ? '' : 'disabled'}>Ask! 📨</button> <button class="btn no" data-act="tclose">Close</button><p class="small">They will tap yes or no.</p>`;
+    } else {
+      h += `<small>1. Tap the card you give (rate shown)</small><div class="tcards">` + RKEYS.map(k => { const r = rate(v, k); return `<div class="rc tcard big pick${tf.bGive === k ? ' sel' : ''}${hand[k] < r ? ' dim' : ''}" data-act="bg" data-r="${k}">${cardSVG(k)}<b>${r}:1</b></div>`; }).join('') + '</div>';
+      h += `<small>2. Tap the card you want</small><div class="tcards">` + RKEYS.map(k => `<div class="rc tcard big pick${tf.bGet === k ? ' sel' : ''}${bankLeft(k) < 1 ? ' dim' : ''}" data-act="bt" data-r="${k}">${cardSVG(k)}</div>`).join('') + '</div>';
+      const ok = tf.bGive && tf.bGet && tf.bGive !== tf.bGet && hand[tf.bGive] >= rate(v, tf.bGive) && bankLeft(tf.bGet) >= 1;
+      h += `<button class="btn" data-act="bank" ${ok ? '' : 'disabled'}>Trade with the bank 🏦</button> <button class="btn no" data-act="tclose">Close</button>`;
+    }
+    return h;
+  }
   function offerHTML() {
     const o = G.offer; if (!o || G.phase !== 'main') { lastOfferKey = ''; return ''; }
     const key = o.from + '|' + JSON.stringify(o.give) + '|' + JSON.stringify(o.want) + '|' + o.to;
@@ -897,8 +922,9 @@
       else h = `<h3>💰 Monopoly</h3><p>Pick a card. Everyone gives you all of theirs!</p><div class="row">` + RKEYS.map(k => `<span class="chip" data-act="pm" data-r="${k}">${RICON[k]}</span>`).join('') + `</div><button class="btn no" data-act="pcancel">Cancel</button>`;
     }
     let isOffer = false;
-    if (!h) { const oh = offerHTML(); if (oh) { h = oh; isOffer = true; } }
-    el.className = isOffer ? 'wide' : '';
+    let wide = false;
+    if (!h) { const oh = offerHTML(); if (oh) { h = oh; isOffer = true; wide = true; } else if (tradeOpen && myTurn() && G.phase === 'main') { h = makerHTML(); wide = true; } }
+    el.className = wide ? 'wide' : '';
     el.innerHTML = h; el.style.display = h ? 'block' : 'none';
     if (isOffer && newOffer) { newOffer = false; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); beep(660, 990, 0.14, 'triangle', 0.14); setTimeout(() => beep(990, 1320, 0.12, 'triangle', 0.12), 140); }
   }
@@ -914,9 +940,16 @@
     else if (a === 'pcancel') { pick = null; renderModal(); }
     else if (a === 'g+' || a === 'g-') { if (a === 'g+' && tf.give[r] < G.hands[v][r]) tf.give[r]++; if (a === 'g-' && tf.give[r] > 0) tf.give[r]--; renderTrade(); }
     else if (a === 'w+' || a === 'w-') { if (a === 'w+' && tf.want[r] < 9) tf.want[r]++; if (a === 'w-' && tf.want[r] > 0) tf.want[r]--; renderTrade(); }
-    else if (a === 'to') { tf.to = q; renderTrade(); }
+    else if (a === 'to') { tf.to = q; renderTrade(); renderModal(); }
     else if (a === 'send') { tryAct({ k: 'offer', give: tf.give, want: tf.want, to: tf.to }); tf.give = emptyHand(); tf.want = emptyHand(); }
     else if (a === 'cancel') tryAct({ k: 'cancel' }, true);
+    else if (a === 'tmode') { tmode = r; renderModal(); }
+    else if (a === 'tg') { if (tf.give[r] < G.hands[v][r]) tf.give[r]++; beep(500, 650, 0.05, 'triangle', 0.08); renderModal(); }
+    else if (a === 'tg-') { if (tf.give[r] > 0) tf.give[r]--; renderModal(); }
+    else if (a === 'tw') { if (tf.want[r] < 9) tf.want[r]++; beep(650, 800, 0.05, 'triangle', 0.08); renderModal(); }
+    else if (a === 'tw-') { if (tf.want[r] > 0) tf.want[r]--; renderModal(); }
+    else if (a === 'tsend') { tradeOpen = false; tryAct({ k: 'offer', give: tf.give, want: tf.want, to: tf.to }); tf.give = emptyHand(); tf.want = emptyHand(); renderModal(); }
+    else if (a === 'tclose') { tradeOpen = false; renderModal(); }
     else if (a === 'cwin') { const o = G.offer; if (!o) return; counterQ = q; cf.give = emptyHand(); cf.want = emptyHand(); for (const k of RKEYS) { cf.give[k] = Math.min(o.want[k] || 0, G.hands[q][k]); cf.want[k] = o.give[k] || 0; } renderModal(); }
     else if (a === 'cg+' || a === 'cg-') { if (a === 'cg+' && cf.give[r] < G.hands[counterQ][r]) cf.give[r]++; if (a === 'cg-' && cf.give[r] > 0) cf.give[r]--; renderModal(); }
     else if (a === 'cw+' || a === 'cw-') { if (a === 'cw+' && cf.want[r] < 9) cf.want[r]++; if (a === 'cw-' && cf.want[r] > 0) cf.want[r]--; renderModal(); }
@@ -924,9 +957,9 @@
     else if (a === 'cback') { counterQ = -1; renderModal(); }
     else if (a === 'acc') tryAct({ k: 'accept', by: q }, true);
     else if (a === 'dec') tryAct({ k: 'decline', by: q }, true);
-    else if (a === 'bg') { tf.bGive = r; renderTrade(); }
-    else if (a === 'bt') { tf.bGet = r; renderTrade(); }
-    else if (a === 'bank') { tryAct({ k: 'bank', give: tf.bGive, get: tf.bGet }); tf.bGive = ''; tf.bGet = ''; }
+    else if (a === 'bg') { tf.bGive = r; renderTrade(); renderModal(); }
+    else if (a === 'bt') { tf.bGet = r; renderTrade(); renderModal(); }
+    else if (a === 'bank') { tradeOpen = false; tryAct({ k: 'bank', give: tf.bGive, get: tf.bGet }); tf.bGive = ''; tf.bGet = ''; renderModal(); }
   }
 
   function status() {
@@ -1005,6 +1038,8 @@
       const can = myTurn() && G.phase === 'main' && canAfford(actor(), k);
       return `<div class="brow${can ? '' : ' dis'}${buildKind === k ? ' sel' : ''}" data-k="${k}">${pieceSVG(k, PLAYERS[actor()].c)}<span class="bn">${nmx} <i class="lf">${LIMIT[k] - count(actor(), k)} left</i></span><span class="costs">${RKEYS.map(r => mini(r, COST[k][r] || 0)).join('')}</span></div>`;
     }).join('') + `<div class="brow${myTurn() && G.phase === 'main' && canAfford(actor(), 'd') ? '' : ' dis'}" data-k="d"><svg viewBox="0 0 40 30"><rect x="9" y="2" width="22" height="26" rx="3" fill="#7a5a9a" stroke="#000" stroke-opacity=".8" stroke-width="2"/></svg><span class="bn">Dev card</span><span class="costs">${['pasture', 'fields', 'mountains'].map(r => mini(r, 1)).join('')}</span></div>`;
+    if (!(myTurn() && G.phase === 'main')) tradeOpen = false;
+    $('tradeBtn').disabled = !(myTurn() && G.phase === 'main');
     $('roll').disabled = !(myTurn() && G.phase === 'roll');
     $('end').disabled = !(myTurn() && G.phase === 'main');
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
@@ -1512,6 +1547,7 @@
   $('fan').addEventListener('click', (e) => { const c = e.target.closest('[data-dev]'); if (c && G) playDevUI(c.dataset.dev); });
   window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack, #dstack')) closeHand(); });
   $('roll').onclick = () => tryAct({ k: 'roll' });
+  $('tradeBtn').onclick = () => { if (!G || !(myTurn() && G.phase === 'main')) return; tradeOpen = !tradeOpen; closeHand(); renderModal(); };
   $('end').onclick = () => tryAct({ k: 'end' });
 
   // ---------- pause ----------
