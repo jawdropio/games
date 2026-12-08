@@ -80,22 +80,8 @@
         if (!edges.has(k)) { edges.set(k, [a, b]); verts[a].nb.push(b); verts[b].nb.push(a); }
       }
     });
-    // starting pieces: 2 settlements + 2 roads each, spread out like real Catan rules
-    const taken = [], pieces = [];
-    const order = [];
-    for (let p = 0; p < nPlayers; p++) order.push(p);
-    for (let p = nPlayers - 1; p >= 0; p--) order.push(p);
-    order.forEach(p => {
-      const cand = shuffle(verts.map((_, i) => i), r);
-      for (const v of cand) {
-        if (taken.includes(v) || verts[v].nb.some(n => taken.includes(n))) continue;
-        taken.push(v);
-        const to = verts[v].nb[Math.floor(r() * verts[v].nb.length)];
-        pieces.push({ p, v, to });
-        break;
-      }
-    });
-    return { hexes, verts, pieces };
+    hexes.forEach((h, i) => { h.seed = seed + i * 977; });
+    return { hexes };
   }
 
   // ---------- sounds (Web Audio) ----------
@@ -128,11 +114,7 @@
     let k = 0;
     board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
     t = t + k * TOKEN_GAP + TOKEN_DUR + 10;
-    board.pieces.forEach((pc, i) => {
-      pc.h0 = t + i * PIECE_GAP; pc.r0 = pc.h0 + HOUSE_DUR;
-      events.push({ at: pc.h0 + 6, f: sndHouse }, { at: pc.r0 + 6, f: sndRoad });
-    });
-    board.end = t + board.pieces.length * PIECE_GAP + 20;
+    board.end = t + 20;
     events.push({ at: board.end, f: () => { sndDone(); say('The island is ready! 🏝️'); } });
     say('Building the island… 🔨');
   }
@@ -151,37 +133,118 @@
   const easeOut = (x) => 1 - Math.pow(1 - x, 3);
   const back = (x) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 
-  function hexPath(cx, cy, s) {
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); const x = cx + s * Math.cos(a), y = cy + s * Math.sin(a); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
-    ctx.closePath();
+  function hexPath(c, cx, cy, s) {
+    c.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); const x = cx + s * Math.cos(a), y = cy + s * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.closePath();
+  }
+
+  // ---------- realistic tile pictures, painted once per tile (like a little texture) ----------
+  const texCache = new Map();
+  function paintTile(h, s, dpr, idx) {
+    const key = idx + ':' + Math.round(s) + ':' + dpr;
+    if (texCache.has(key)) return texCache.get(key);
+    const w = Math.ceil(S3 * s + 8), hh = Math.ceil(2 * s + 8);
+    const cvs = document.createElement('canvas'); cvs.width = w * dpr; cvs.height = hh * dpr;
+    const c = cvs.getContext('2d'); c.scale(dpr, dpr);
+    const cx = w / 2, cy = hh / 2, r = rng(h.seed);
+    const R = (a, b) => a + r() * (b - a);
+    hexPath(c, cx, cy, s * 0.97); c.save(); c.clip();
+    const base = {
+      forest: ['#2f7a3a', '#1c4f26'], pasture: ['#8fd45c', '#5da63a'], fields: ['#f0cf55', '#c99a22'],
+      hills: ['#d2693c', '#8e3b1e'], mountains: ['#a0a8b4', '#5f6672'], desert: ['#efd9a2', '#cfa968'],
+    }[h.type];
+    const g = c.createRadialGradient(cx - s * 0.3, cy - s * 0.35, s * 0.1, cx, cy, s * 1.05);
+    g.addColorStop(0, base[0]); g.addColorStop(1, base[1]); c.fillStyle = g; c.fillRect(0, 0, w, hh);
+    // grain / noise speckles
+    for (let i = 0; i < 420; i++) { c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)'; c.fillRect(cx + R(-s, s), cy + R(-s, s), R(1, 3), R(1, 3)); }
+    const spot = () => { const a = r() * 6.283, d = Math.sqrt(r()) * s * 0.82; return [cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.95]; };
+    if (h.type === 'forest') {
+      const pts = []; for (let i = 0; i < 26; i++) pts.push(spot()); pts.sort((a, b) => a[1] - b[1]);
+      for (const [x, y] of pts) { const t = R(0.13, 0.2) * s;
+        c.fillStyle = '#0006'; c.beginPath(); c.ellipse(x + t * 0.3, y + t * 0.25, t * 0.55, t * 0.2, 0, 0, 6.3); c.fill();
+        c.fillStyle = '#4a2e14'; c.fillRect(x - t * 0.08, y - t * 0.1, t * 0.16, t * 0.35);
+        for (let k = 0; k < 3; k++) { const yy = y - t * (0.1 + k * 0.5), ww = t * (0.7 - k * 0.16);
+          c.fillStyle = ['#1f6b2c', '#27883a', '#36a34a'][k]; c.beginPath(); c.moveTo(x, yy - t * 0.75); c.lineTo(x + ww, yy + t * 0.1); c.lineTo(x - ww, yy + t * 0.1); c.closePath(); c.fill(); }
+      }
+    } else if (h.type === 'pasture') {
+      c.lineWidth = 1.4; for (let i = 0; i < 150; i++) { const [x, y] = spot(); c.strokeStyle = r() < 0.5 ? '#3f8a2a' : '#b6ee82'; c.beginPath(); c.moveTo(x, y); c.lineTo(x + R(-2, 2), y - R(3, 7)); c.stroke(); }
+      for (let i = 0; i < 4; i++) { const [x, y] = spot(), t = s * 0.1;
+        c.fillStyle = '#0004'; c.beginPath(); c.ellipse(x + 2, y + t * 0.8, t * 1.1, t * 0.35, 0, 0, 6.3); c.fill();
+        c.fillStyle = '#f7f7f2'; for (const [dx, dy] of [[-0.5, 0], [0.4, 0], [0, -0.35], [0, 0.25], [-0.2, 0.1]]) { c.beginPath(); c.arc(x + dx * t, y + dy * t, t * 0.6, 0, 6.3); c.fill(); }
+        c.fillStyle = '#3b3b3b'; c.beginPath(); c.ellipse(x + t * 1, y - t * 0.1, t * 0.3, t * 0.38, 0, 0, 6.3); c.fill();
+      }
+    } else if (h.type === 'fields') {
+      c.save(); c.rotate(0.35); c.translate(-s * 0.2, -s * 0.9);
+      for (let i = 0; i < 16; i++) { c.fillStyle = i % 2 ? 'rgba(180,120,20,0.35)' : 'rgba(255,240,150,0.28)'; c.fillRect(0, i * s * 0.14, s * 2.2, s * 0.07); }
+      c.restore();
+      for (let i = 0; i < 70; i++) { const [x, y] = spot(); c.strokeStyle = '#a8741a'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - 7); c.stroke();
+        c.fillStyle = '#ffe27a'; c.beginPath(); c.ellipse(x, y - 8, 1.6, 3.4, 0, 0, 6.3); c.fill(); }
+    } else if (h.type === 'hills') {
+      for (let i = 0; i < 5; i++) { const [x, y] = spot(), t = R(0.2, 0.32) * s; const gg = c.createRadialGradient(x - t * 0.3, y - t * 0.4, 1, x, y, t);
+        gg.addColorStop(0, '#f0996a'); gg.addColorStop(1, '#8a3a1c'); c.fillStyle = gg; c.beginPath(); c.ellipse(x, y, t * 1.3, t * 0.75, 0, Math.PI, 0); c.fill(); }
+      for (let row = 0; row < 12; row++) for (let col = 0; col < 9; col++) { const x = cx - s + col * s * 0.24 + (row % 2) * s * 0.12, y = cy - s * 0.9 + row * s * 0.16;
+        c.strokeStyle = 'rgba(70,20,5,0.28)'; c.lineWidth = 1; c.strokeRect(x, y, s * 0.22, s * 0.14); }
+    } else if (h.type === 'mountains') {
+      const peaks = [[-0.45, 0.25, 0.55], [0.4, 0.3, 0.5], [0, 0.05, 0.75]];
+      for (const [px, py, pz] of peaks) { const x = cx + px * s, y = cy + py * s, t = pz * s;
+        c.fillStyle = '#0005'; c.beginPath(); c.ellipse(x + t * 0.4, y + t * 0.05, t * 0.9, t * 0.15, 0, 0, 6.3); c.fill();
+        c.fillStyle = '#7d8693'; c.beginPath(); c.moveTo(x, y - t); c.lineTo(x + t * 0.8, y); c.lineTo(x - t * 0.8, y); c.closePath(); c.fill();
+        c.fillStyle = '#4e5560'; c.beginPath(); c.moveTo(x, y - t); c.lineTo(x + t * 0.8, y); c.lineTo(x + t * 0.1, y); c.lineTo(x + t * 0.05, y - t * 0.4); c.closePath(); c.fill();
+        c.fillStyle = '#fbfdff'; c.beginPath(); c.moveTo(x, y - t); c.lineTo(x + t * 0.27, y - t * 0.66); c.lineTo(x + t * 0.08, y - t * 0.7); c.lineTo(x - t * 0.06, y - t * 0.6); c.lineTo(x - t * 0.27, y - t * 0.66); c.closePath(); c.fill(); }
+    } else {
+      c.lineWidth = 2; for (let i = 0; i < 6; i++) { c.strokeStyle = i % 2 ? 'rgba(255,255,255,0.3)' : 'rgba(150,100,40,0.3)';
+        c.beginPath(); c.moveTo(cx - s, cy - s * 0.6 + i * s * 0.25); c.quadraticCurveTo(cx, cy - s * 0.9 + i * s * 0.25, cx + s, cy - s * 0.5 + i * s * 0.25); c.stroke(); }
+      const x = cx - s * 0.5, y = cy + s * 0.35; c.fillStyle = '#2f7a3a'; c.fillRect(x - 3, y - s * 0.3, 6, s * 0.3); c.fillRect(x - 10, y - s * 0.22, 7, 4); c.fillRect(x + 3, y - s * 0.17, 7, 4);
+    }
+    c.restore();
+    // bevel: light top-left edge, dark bottom-right edge
+    c.lineWidth = 3;
+    c.save(); hexPath(c, cx, cy, s * 0.97); c.clip();
+    const bv = c.createLinearGradient(cx - s, cy - s, cx + s, cy + s); bv.addColorStop(0, 'rgba(255,255,255,0.55)'); bv.addColorStop(0.5, 'rgba(255,255,255,0)'); bv.addColorStop(1, 'rgba(0,0,0,0.5)');
+    c.strokeStyle = bv; c.lineWidth = 6; hexPath(c, cx, cy, s * 0.97); c.stroke(); c.restore();
+    const out = { cvs, w, hh }; texCache.set(key, out); return out;
   }
 
   function draw() {
     const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const g = ctx.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, Math.max(W, H) * 0.7);
-    g.addColorStop(0, '#1b7fb8'); g.addColorStop(1, '#0b3a5c');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); return; }
+    // deep sea with slow moving waves
+    const g = ctx.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, Math.max(W, H) * 0.75);
+    g.addColorStop(0, '#1f8cc4'); g.addColorStop(1, '#06223a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const wt = performance.now() / 1000;
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    for (let y = 30; y < H; y += 34) { ctx.beginPath(); for (let x = 0; x <= W; x += 20) { const yy = y + Math.sin(x * 0.02 + wt * 0.8 + y) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
 
-    const s = Math.min(W / (5 * S3 + 0.6), (H - 90) / 9.2), ox = W / 2, oy = H / 2 + 10;
+    const s = Math.min(W / 9.2, (H - 80) / 8.2), ox = W / 2, oy = H / 2 + 12;
     const P = (x, y) => [ox + x * s, oy + y * s];
 
-    // tiles
-    for (const h of board.hexes) {
-      const p = clamp((frame - h.t0) / TILE_DUR); if (p <= 0) continue;
-      const [cx, cy] = P(h.x, h.y), drop = (1 - bounce(p)) * H * 0.7;
-      ctx.globalAlpha = clamp(p * 4);
-      ctx.fillStyle = '#0006'; hexPath(cx + 3, cy + 7 + (1 - bounce(p)) * 10, s * 0.97); ctx.fill();
-      const res = RES[h.type];
-      hexPath(cx, cy - drop, s * 0.97); ctx.fillStyle = res.c; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = '#00000044'; ctx.stroke();
-      ctx.font = `${s * 0.5}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#000'; ctx.fillText(res.icon, cx, cy - drop - s * 0.32);
-      ctx.globalAlpha = 1;
+    if (board) {
+      // wooden frame with sea inside, fades in first
+      const fp = clamp(frame / 25), FR = 4.35;
+      ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.9 + 0.1 * fp, 0.9 + 0.1 * fp);
+      ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i; i ? ctx.lineTo(Math.cos(a) * FR * s, Math.sin(a) * FR * s) : ctx.moveTo(FR * s, 0); } ctx.closePath();
+      ctx.shadowColor = '#000b'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
+      ctx.fillStyle = '#2a8fc8'; ctx.fill(); ctx.shadowColor = 'transparent';
+      const wg = ctx.createLinearGradient(-FR * s, -FR * s, FR * s, FR * s); wg.addColorStop(0, '#b07a3c'); wg.addColorStop(0.5, '#7a4a1e'); wg.addColorStop(1, '#4a2a10');
+      ctx.lineJoin = 'round'; ctx.lineWidth = s * 0.34; ctx.strokeStyle = wg; ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,230,170,0.45)'; ctx.stroke();
+      ctx.restore();
     }
+    if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); vignette(W, H); return; }
+
+    // tiles: thick 3D slab + painted top, dropping with a bounce
+    board.hexes.forEach((h, i) => {
+      const p = clamp((frame - h.t0) / TILE_DUR); if (p <= 0) return;
+      const [cx, cy] = P(h.x, h.y), b = bounce(p), drop = (1 - b) * H * 0.7;
+      ctx.globalAlpha = clamp(p * 4);
+      ctx.fillStyle = `rgba(0,0,0,${0.15 + 0.2 * b})`; hexPath(ctx, cx + 4, cy + 10, s * (0.9 + 0.1 * b)); ctx.fill();
+      hexPath(ctx, cx, cy - drop + s * 0.09, s * 0.97); ctx.fillStyle = '#2b2118'; ctx.fill();
+      const t = paintTile(h, s, dpr, i);
+      ctx.drawImage(t.cvs, cx - t.w / 2, cy - drop - t.hh / 2, t.w, t.hh);
+      ctx.globalAlpha = 1;
+    });
     // number tokens spin up out of the board
     for (const h of board.hexes) {
       if (!h.num) continue;
@@ -190,33 +253,26 @@
       const lift = Math.sin(p * Math.PI) * s * 0.6;
       const spin = Math.abs(Math.cos((1 - e) * Math.PI * 5));
       const sc = Math.min(1, e * 1.4), rad = s * 0.3;
-      ctx.save(); ctx.translate(cx, cy + s * 0.22 - lift); ctx.scale(Math.max(0.05, spin) * sc, sc);
-      ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.fillStyle = '#fff3d6'; ctx.fill();
-      ctx.lineWidth = 2.5; ctx.strokeStyle = '#6b4a1e'; ctx.stroke();
+      ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - Math.sin(p * Math.PI) * 0.6)})`;
+      ctx.beginPath(); ctx.ellipse(cx + 2, cy + s * 0.25, rad * sc, rad * 0.5 * sc, 0, 0, 6.3); ctx.fill();
+      ctx.save(); ctx.translate(cx, cy + s * 0.1 - lift); ctx.scale(Math.max(0.05, spin) * sc, sc);
+      ctx.beginPath(); ctx.arc(0, 3, rad, 0, 6.3); ctx.fillStyle = '#b89a62'; ctx.fill();
+      const tg = ctx.createRadialGradient(-rad * 0.3, -rad * 0.3, 2, 0, 0, rad);
+      tg.addColorStop(0, '#fffbe8'); tg.addColorStop(1, '#e6d3a0');
+      ctx.beginPath(); ctx.arc(0, 0, rad, 0, 6.3); ctx.fillStyle = tg; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#7a5a28'; ctx.stroke();
       const hot = h.num === 6 || h.num === 8;
-      ctx.fillStyle = hot ? '#d32020' : '#2b2b2b'; ctx.font = `800 ${rad * 1.05}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(h.num, 0, -1);
+      ctx.fillStyle = hot ? '#c81818' : '#2b2b2b'; ctx.font = `800 ${rad * 1.05}px Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(h.num, 0, -rad * 0.1);
       const dots = 6 - Math.abs(7 - h.num); ctx.font = `${rad * 0.5}px system-ui`;
-      ctx.fillText('•'.repeat(dots), 0, rad * 0.62);
+      ctx.fillText('•'.repeat(dots), 0, rad * 0.58);
       ctx.restore();
     }
-    // roads then houses
-    for (const pc of board.pieces) {
-      const p = clamp((frame - pc.r0) / ROAD_DUR); if (p <= 0) continue;
-      const a = board.verts[pc.v], b = board.verts[pc.to], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y), e = easeOut(p);
-      const ex = x1 + (x2 - x1) * e, ey = y1 + (y2 - y1) * e;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.strokeStyle = PLAYER_COLORS[pc.p]; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
-    }
-    for (const pc of board.pieces) {
-      const p = clamp((frame - pc.h0) / HOUSE_DUR); if (p <= 0) continue;
-      const v = board.verts[pc.v], [x, y] = P(v.x, v.y), sc = Math.max(0, back(p)), w = s * 0.2;
-      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
-      ctx.beginPath(); ctx.moveTo(-w, w * 0.9); ctx.lineTo(-w, -w * 0.3); ctx.lineTo(0, -w * 1.2); ctx.lineTo(w, -w * 0.3); ctx.lineTo(w, w * 0.9); ctx.closePath();
-      ctx.fillStyle = PLAYER_COLORS[pc.p]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.stroke();
-      ctx.restore();
-    }
+    vignette(W, H);
+  }
+  function vignette(W, H) {
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)'); ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
   }
 
   // ---------- main loop: fixed 60 updates per second ----------
