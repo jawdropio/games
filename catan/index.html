@@ -34,12 +34,26 @@
   .stack .tot { position:absolute; right:-2px; top:-2px; background:#e53935; color:#fff; border:2px solid #fff; border-radius:50%; min-width:26px; height:26px; display:grid; place-items:center; font-size:14px; z-index:2; box-shadow:0 2px 6px #000a; }
   .stack .hint { position:absolute; left:0; right:0; bottom:-14px; text-align:center; font-size:11px; font-style:normal; opacity:.8; }
   @keyframes pop { 30% { transform:translateY(-22px) scale(1.12); } }
-  #fan { position:fixed; left:0; right:0; bottom:178px; height:150px; z-index:7; pointer-events:none; }
-  #fan .rc { position:absolute; bottom:0; left:calc(50% + var(--x) - 35px); transform-origin:50% 230%; transform:translateY(var(--y)) rotate(var(--r)); pointer-events:auto; transition:transform .15s; cursor:default; }
-  #fan .rc:hover { transform:translateY(calc(var(--y) - 26px)) rotate(var(--r)) scale(1.15); z-index:50; }
-  #fan .rc.new { animation:deal .45s backwards; }
-  @keyframes deal { from { opacity:0; transform:translate(-120px,120px) scale(.4); } }
-  #fan .empty { position:absolute; bottom:20px; left:50%; transform:translateX(-50%); background:#000b; padding:8px 14px; border-radius:12px; font-weight:700; pointer-events:auto; }
+  #fan { position:fixed; inset:0; z-index:7; pointer-events:none; }
+  .fc { position:absolute; width:70px; height:98px; perspective:500px; transform:translate(var(--tx),var(--ty)) rotate(var(--rot)); transition:transform .18s; pointer-events:auto; animation:bob 2.6s ease-in-out infinite var(--b); }
+  .fc:hover { transform:translate(var(--tx),var(--ty)) rotate(var(--rot)) translateY(-38px) scale(1.18); z-index:100 !important; animation-play-state:paused; filter:drop-shadow(0 0 10px #ffd84a); }
+  .fc .in { position:absolute; inset:0; transform-style:preserve-3d; }
+  .fc .rc { position:absolute; inset:0; width:auto; height:auto; backface-visibility:hidden; }
+  .fc .bk { transform:rotateY(180deg); }
+  .fc.launch { animation:fanout .85s cubic-bezier(.2,1.3,.4,1) var(--d) backwards, bob 2.6s ease-in-out calc(var(--d) + .9s) infinite; }
+  .fc.launch .in { animation:flipin .6s ease-out var(--d) backwards; }
+  .fc.deal { animation:deal .55s cubic-bezier(.2,1.3,.4,1) backwards, bob 2.6s ease-in-out .6s infinite; }
+  .closing .fc { animation:foldin .5s ease-in var(--cd) forwards; pointer-events:none; }
+  .closing .sp { display:none; }
+  @keyframes fanout { from { transform:translate(0,0) rotate(-540deg) scale(.3); opacity:0; } 15% { opacity:1; } }
+  @keyframes flipin { from { transform:rotateY(180deg); } 60% { transform:rotateY(180deg); } }
+  @keyframes foldin { to { transform:translate(0,0) rotate(540deg) scale(.3); opacity:0; } }
+  @keyframes deal { from { transform:translate(0,0) rotate(-360deg) scale(.3); opacity:0; } }
+  @keyframes bob { 50% { translate:0 -5px; } }
+  .sp { position:absolute; font-style:normal; font-size:18px; animation:spark 1s ease-out both; pointer-events:none; }
+  @keyframes spark { from { transform:translate(0,0) scale(.2); opacity:1; } to { transform:translate(var(--dx),var(--dy)) scale(1.3) rotate(180deg); opacity:0; } }
+  #fan .empty { position:absolute; transform:translateX(-50%); background:#000b; padding:8px 14px; border-radius:12px; font-weight:700; pointer-events:auto; white-space:nowrap; }
+  .stack.open .top { box-shadow:0 0 0 3px #ffd84a, 0 0 24px 8px #ffd84a99; }
   /* the Building Costs card */
   .bcard { width:262px; padding:6px 10px 8px; border-radius:12px; background:linear-gradient(145deg,#f8ecc6,#e0c88c); border:3px solid #6b4a1e; box-shadow:0 6px 14px #000a, inset 0 0 18px #a97c3a88; color:#3a2610; transform:rotate(-1deg); }
   .bt { font-family:Georgia,serif; font-weight:900; letter-spacing:2px; font-size:12px; text-align:center; border-bottom:2px solid #6b4a1e; padding-bottom:3px; margin-bottom:3px; }
@@ -470,8 +484,13 @@
     ['d1', 'd2'].forEach((id, i) => { const v = d ? d[i] : (i ? 4 : 2); if (rotV[id] !== v) cubeTo(id, v, false); });
     $('dsum').textContent = d ? 'Total: ' + (d[0] + d[1]) : '';
   }
-  let handOpen = false, hudH = 178;
-  function layoutHud() { hudH = $('hud').offsetHeight || 178; $('msg').style.bottom = (hudH + 8) + 'px'; $('fan').style.bottom = (hudH - 4) + 'px'; }
+  let handOpen = false, openFresh = false, hudH = 178;
+  function closeHand() {
+    if (!handOpen) return; handOpen = false;
+    const fan = $('fan'); fan.classList.add('closing'); refreshUI();
+    setTimeout(() => { if (!handOpen) { fan.classList.remove('closing'); fan.innerHTML = ''; } }, 700);
+  }
+  function layoutHud() { hudH = $('hud').offsetHeight || 178; $('msg').style.bottom = (hudH + 8) + 'px'; }
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutHud).observe($('hud'));
 
   function status() {
@@ -497,14 +516,21 @@
     // your hand: one card stack. Press it to fan all your cards out
     const up = same && total > sum(prevHand);
     $('stack').innerHTML = `<div class="rc g2">${CARDBACK}</div><div class="rc g1">${CARDBACK}</div><div class="rc top${up ? ' pop' : ''}">${CARDBACK}</div><b class="tot">${total}</b><i class="hint">${handOpen ? 'tap to close' : 'tap to open'}</i>`;
-    if (!handOpen) $('fan').innerHTML = '';
+    const fan = $('fan');
+    $('stack').classList.toggle('open', handOpen);
+    if (!handOpen) { if (!fan.classList.contains('closing')) fan.innerHTML = ''; }
     else {
+      fan.classList.remove('closing');
+      const sr = $('stack').getBoundingClientRect(), px = sr.left + sr.width / 2, py = sr.top + sr.height / 2;
       const list = []; for (const k of RKEYS) for (let i = 0; i < hand[k]; i++) list.push([k, i]);
-      const n = list.length, maxW = Math.min(innerWidth - 60, 900), step = n > 1 ? Math.min(54, (maxW - 70) / (n - 1)) : 0, spread = Math.min(48, n * 5);
-      $('fan').innerHTML = n ? list.map(([k, i], idx) => {
-        const t = n > 1 ? (idx / (n - 1)) * 2 - 1 : 0, isNew = same && i >= prevHand[k];
-        return `<div class="rc${isNew ? ' new' : ''}" style="--x:${((idx - (n - 1) / 2) * step).toFixed(1)}px;--r:${(t * spread / 2).toFixed(1)}deg;--y:${(t * t * 16).toFixed(1)}px;z-index:${idx}">${cardSVG(k)}</div>`;
-      }).join('') : '<div class="empty">No cards yet. Roll the dice! 🎲</div>';
+      const n = list.length, R = Math.min(190, 120 + n * 6), a0 = -102, a1 = -18;
+      let html = n ? list.map(([k, i], idx) => {
+        const t = n > 1 ? idx / (n - 1) : 0.5, deg = a0 + (a1 - a0) * t, ph = deg * Math.PI / 180;
+        const cls = openFresh ? ' launch' : (same && i >= prevHand[k]) ? ' deal' : '';
+        return `<div class="fc${cls}" style="left:${(px - 35).toFixed(0)}px;top:${(py - 49).toFixed(0)}px;--tx:${(Math.cos(ph) * R).toFixed(1)}px;--ty:${(Math.sin(ph) * R).toFixed(1)}px;--rot:${(deg + 90).toFixed(1)}deg;--d:${(idx * 0.04).toFixed(2)}s;--cd:${((n - 1 - idx) * 0.02).toFixed(2)}s;--b:${(idx * 0.13).toFixed(2)}s;z-index:${idx + 1}"><div class="in"><div class="rc">${cardSVG(k)}</div><div class="rc bk">${CARDBACK}</div></div></div>`;
+      }).join('') : `<div class="empty" style="left:${px}px;top:${py - 120}px">No cards yet. Roll the dice! 🎲</div>`;
+      if (openFresh) for (let i = 0; i < 14; i++) { const an = Math.random() * Math.PI * 2, dd = 60 + Math.random() * 140; html += `<i class="sp" style="left:${px}px;top:${py}px;--dx:${(Math.cos(an) * dd).toFixed(0)}px;--dy:${(Math.sin(an) * dd - 40).toFixed(0)}px;animation-delay:${(Math.random() * 0.5).toFixed(2)}s"\>${['✨', '⭐', '💫'][i % 3]}</i>`; }
+      fan.innerHTML = html; openFresh = false;
     }
     prevHand = Object.assign({}, hand); prevWho = v;
     // the Building Costs card
@@ -566,17 +592,17 @@
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.06)';
     for (let y = 30; y < H; y += 34) { ctx.beginPath(); for (let x = 0; x <= W; x += 20) { const yy = y + Math.sin(x * 0.02 + wt * 0.8 + y) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
 
-    const top = 48, bottom = H - hudH - 8, s = Math.max(10, Math.min(W / 12.6, (bottom - top) / 10.6)), ox = W / 2, oy = (top + bottom) / 2;
+    const top = 48, bottom = H - hudH - 8, s = Math.max(10, Math.min(W / 13.6, (bottom - top) / 11.7)), ox = W / 2, oy = (top + bottom) / 2;
     LAY = { s, ox, oy };
     const P = toPx;
     if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); vignette(W, H); return; }
 
     // board flip! (the whole board tips over at the bottom edge)
-    const fa = Math.PI * flipV, py0 = oy + 5.2 * s;
+    const fa = Math.PI * flipV, py0 = oy + 5.6 * s;
     ctx.save();
     if (fa) { ctx.translate(ox, py0 - Math.sin(fa) * s * 2.6); ctx.scale(1, Math.cos(fa)); ctx.rotate(Math.sin(fa) * 0.12); ctx.translate(-ox, -py0); }
     // wooden frame with sea inside
-    const fp = clamp(frame / 25), FR = 6.1;
+    const fp = clamp(frame / 25), FR = 6.5;
     ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.9 + 0.1 * fp, 0.9 + 0.1 * fp);
     ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i; i ? ctx.lineTo(Math.cos(a) * FR * s, Math.sin(a) * FR * s) : ctx.moveTo(FR * s, 0); } ctx.closePath();
     ctx.shadowColor = '#000b'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
@@ -590,7 +616,7 @@
     for (const pt of board.ports) {
       const p = clamp((frame - pt.t0) / PORT_DUR); if (p <= 0) continue;
       const A = board.verts[pt.a], B = board.verts[pt.b], [ax, ay] = P(A.x, A.y), [bx, by] = P(B.x, B.y);
-      const [cx, cy] = P(pt.mx + pt.px * 0.82, pt.my + pt.py * 0.82), e = Math.max(0, back(p)), rad = s * 0.36 * e;
+      const [cx, cy] = P(pt.mx + pt.px * 0.7, pt.my + pt.py * 0.7), e = Math.max(0, back(p)), rad = s * 0.33 * e;
       ctx.save(); ctx.lineCap = 'round';
       for (const [x, y] of [[ax, ay], [bx, by]]) {
         ctx.strokeStyle = '#2a170a'; ctx.lineWidth = s * 0.1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (cx - x) * e, y + (cy - y) * e); ctx.stroke();
@@ -722,8 +748,8 @@
     } else say('Now click a spot on the board 👆');
   });
 
-  $('stack').onclick = () => { handOpen = !handOpen; refreshUI(); };
-  window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack')) { handOpen = false; refreshUI(); } });
+  $('stack').onclick = () => { if (handOpen) closeHand(); else { handOpen = true; openFresh = true; refreshUI(); } };
+  window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack')) closeHand(); });
   $('roll').onclick = () => tryAct({ k: 'roll' });
   $('end').onclick = () => tryAct({ k: 'end' });
 
