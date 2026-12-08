@@ -136,6 +136,10 @@
   .tcard.pick:hover { transform:translateY(-6px); }
   .tcard.sel { box-shadow:0 0 0 3px #ffd84a, 0 0 14px #ffd84a; transform:translateY(-8px); }
   .tcard.dim { opacity:.4; }
+  .tcard.drag { cursor:grab; touch-action:none; }
+  .tcard.slot { border:3px dashed #fff8; }
+  .tcard.slot.over { box-shadow:0 0 0 4px #7cfc00, 0 0 18px #7cfc00; transform:scale(1.12); }
+  .ghostc { position:fixed; width:64px; height:90px; z-index:90; pointer-events:none; transform:rotate(-6deg) scale(1.12); box-shadow:0 10px 24px #000b; }
   .tcard .minus { position:absolute; left:-7px; top:-7px; width:22px; height:22px; border-radius:50%; background:#e53935; color:#fff; border:2px solid #fff; font-weight:900; cursor:pointer; z-index:4; display:grid; place-items:center; font-size:14px; padding:0; }
   #modal .big2 { font-size:24px; margin:6px 0 10px; }
   #modal small { display:block; opacity:.85; margin-top:6px; }
@@ -882,10 +886,6 @@
       h += `<div class="row"><small>To:</small><span class="chip${tf.to < 0 ? ' sel' : ''}" data-act="to" data-q="-1">Everyone</span>` + Array.from({ length: G.n }, (_, q) => q).filter(q => q !== v).map(q => `<span class="chip${tf.to === q ? ' sel' : ''}" data-act="to" data-q="${q}">${PLAYERS[q].dot}</span>`).join('') + `</div>`;
       const gk = RKEYS.some(k => tf.give[k]), wk = RKEYS.some(k => tf.want[k]), clash = RKEYS.some(k => tf.give[k] && tf.want[k]);
       h += `<button class="btn" data-act="send" ${gk && wk && !clash ? '' : 'disabled'}>Send offer 📨</button></div>`;
-      h += `<div class="sec"><b>🏦 Bank & harbors</b><small>I give (rate)</small><div class="row">` + RKEYS.map(k => { const r = rate(v, k); return `<span class="chip${tf.bGive === k ? ' sel' : ''}${hand[k] < r ? ' off' : ''}" data-act="bg" data-r="${k}">${RICON[k]} ${r}:1</span>`; }).join('') +
-        `</div><small>I get</small><div class="row">` + RKEYS.map(k => `<span class="chip${tf.bGet === k ? ' sel' : ''}${bankLeft(k) < 1 ? ' off' : ''}" data-act="bt" data-r="${k}">${RICON[k]}</span>`).join('') + `</div>`;
-      const ok = tf.bGive && tf.bGet && tf.bGive !== tf.bGet && hand[tf.bGive] >= rate(v, tf.bGive);
-      h += `<button class="btn" data-act="bank" ${ok ? '' : 'disabled'}>Trade with the bank 🏦</button></div>`;
     } else h += `<p class="small">You can make trades on your turn, after you roll the dice. 🎲</p>`;
     $('tpane').innerHTML = h;
   }
@@ -893,21 +893,18 @@
   // ---------- pop-up questions (discard, steal, development cards) ----------
   let counterQ = -1, cf = { give: emptyHand(), want: emptyHand() }, lastOfferKey = '', newOffer = false;
   const tcards = (h, hl) => RKEYS.filter(k => h[k]).map(k => `<div class="rc tcard${hl && hl[k] ? ' need' : ''}">${cardSVG(k)}<b>×${h[k]}</b></div>`).join('') || '<small>nothing</small>';
-  let tradeOpen = false, tmode = 'p';
+  let tradeOpen = false, tdrag = null;
   function makerHTML() {
-    const v = viewer(), hand = G.hands[v], mx = RKEYS.some(k => tf.give[k]) && RKEYS.some(k => tf.want[k]) && !RKEYS.some(k => tf.give[k] && tf.want[k]);
-    let h = `<h3>🔁 Trade</h3><div class="row"><span class="chip${tmode === 'p' ? ' sel' : ''}" data-act="tmode" data-r="p">👥 Ask a player</span><span class="chip${tmode === 'b' ? ' sel' : ''}" data-act="tmode" data-r="b">🏦 Bank & harbors</span></div>`;
-    if (tmode === 'p') {
-      h += `<small>Ask who?</small><div class="row"><span class="chip${tf.to < 0 ? ' sel' : ''}" data-act="to" data-q="-1">Everyone</span>` + Array.from({ length: G.n }, (_, q) => q).filter(q => q !== v).map(q => `<span class="chip${tf.to === q ? ' sel' : ''}" data-act="to" data-q="${q}">${nm(q)}</span>`).join('') + '</div>';
-      h += `<small>1. Tap the cards YOU give</small><div class="tcards">` + (RKEYS.filter(k => hand[k]).map(k => `<div class="rc tcard big pick${tf.give[k] ? ' sel' : ''}" data-act="tg" data-r="${k}">${cardSVG(k)}<b>${tf.give[k]}/${hand[k]}</b>${tf.give[k] ? `<button class="minus" data-act="tg-" data-r="${k}">−</button>` : ''}</div>`).join('') || '<small>You have no cards yet</small>') + '</div>';
-      h += `<small>2. Tap the cards you WANT</small><div class="tcards">` + RKEYS.map(k => `<div class="rc tcard big pick${tf.want[k] ? ' sel' : ''}" data-act="tw" data-r="${k}">${cardSVG(k)}${tf.want[k] ? `<b>×${tf.want[k]}</b><button class="minus" data-act="tw-" data-r="${k}">−</button>` : ''}</div>`).join('') + '</div>';
-      h += `<div class="big2">${icons(tf.give)} ➜ ${icons(tf.want)}</div><button class="btn" data-act="tsend" ${mx ? '' : 'disabled'}>Ask! 📨</button> <button class="btn no" data-act="tclose">Close</button><p class="small">They will tap yes or no.</p>`;
-    } else {
-      h += `<small>1. Tap the card you give (rate shown)</small><div class="tcards">` + RKEYS.map(k => { const r = rate(v, k); return `<div class="rc tcard big pick${tf.bGive === k ? ' sel' : ''}${hand[k] < r ? ' dim' : ''}" data-act="bg" data-r="${k}">${cardSVG(k)}<b>${r}:1</b></div>`; }).join('') + '</div>';
-      h += `<small>2. Tap the card you want</small><div class="tcards">` + RKEYS.map(k => `<div class="rc tcard big pick${tf.bGet === k ? ' sel' : ''}${bankLeft(k) < 1 ? ' dim' : ''}" data-act="bt" data-r="${k}">${cardSVG(k)}</div>`).join('') + '</div>';
-      const ok = tf.bGive && tf.bGet && tf.bGive !== tf.bGet && hand[tf.bGive] >= rate(v, tf.bGive) && bankLeft(tf.bGet) >= 1;
-      h += `<button class="btn" data-act="bank" ${ok ? '' : 'disabled'}>Trade with the bank 🏦</button> <button class="btn no" data-act="tclose">Close</button>`;
-    }
+    const v = viewer(), hand = G.hands[v], clash = RKEYS.some(k => tf.give[k] && tf.want[k]);
+    const ok = RKEYS.some(k => tf.give[k]) && RKEYS.some(k => tf.want[k]) && !clash;
+    let h = '<h3>🔁 Trade</h3><small>Ask who?</small><div class="row"><span class="chip' + (tf.to < 0 ? ' sel' : '') + '" data-act="to" data-q="-1">Everyone</span>' +
+      Array.from({ length: G.n }, (_, q) => q).filter(q => q !== v).map(q => '<span class="chip' + (tf.to === q ? ' sel' : '') + '" data-act="to" data-q="' + q + '">' + nm(q) + '</span>').join('') + '</div>';
+    h += '<small>Cards you can ask for (drop here ⬇️)</small><div class="tcards">' + RKEYS.map(k => '<div class="rc tcard big slot' + (tf.want[k] ? ' sel' : '') + '" data-drop="' + k + '" data-act="tw" data-r="' + k + '">' + cardSVG(k) +
+      (tf.want[k] ? '<b>×' + tf.want[k] + '</b><button class="minus" data-act="tw-" data-r="' + k + '">−</button>' : '') + '</div>').join('') + '</div>';
+    h += '<small>Your cards: DRAG one up ⬆️ onto the card you want</small><div class="tcards">' + (RKEYS.filter(k => hand[k]).map(k => '<div class="rc tcard big drag' + (tf.give[k] ? ' sel' : '') + '" data-r="' + k + '">' + cardSVG(k) +
+      '<b>' + tf.give[k] + '/' + hand[k] + '</b>' + (tf.give[k] ? '<button class="minus" data-act="tg-" data-r="' + k + '">−</button>' : '') + '</div>').join('') || '<small>You have no cards yet</small>') + '</div>';
+    h += '<div class="big2">' + icons(tf.give) + ' ➜ ' + icons(tf.want) + '</div>' + (clash ? '<small>You cannot ask for the same card you give!</small>' : '') +
+      '<button class="btn" data-act="tsend" ' + (ok ? '' : 'disabled') + '>Ask! 📨</button> <button class="btn" data-act="tclear">Clear</button> <button class="btn no" data-act="tclose">Close</button><small>They will tap yes or no.</small>';
     return h;
   }
   function offerHTML() {
@@ -944,7 +941,8 @@
     let wide = false;
     if (!h) { const oh = offerHTML(); if (oh) { h = oh; isOffer = true; wide = true; } else if (tradeOpen && myTurn() && G.phase === 'main') { h = makerHTML(); wide = true; } }
     el.className = wide ? 'wide' : '';
-    el.innerHTML = h; el.style.display = h ? 'block' : 'none';
+    if (el._h !== h) { el.innerHTML = h; el._h = h; }
+    el.style.display = h ? 'block' : 'none';
     if (isOffer && newOffer) { newOffer = false; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); beep(660, 990, 0.14, 'triangle', 0.14); setTimeout(() => beep(990, 1320, 0.12, 'triangle', 0.12), 140); }
   }
   function onAct(e) {
@@ -962,7 +960,7 @@
     else if (a === 'to') { tf.to = q; renderTrade(); renderModal(); }
     else if (a === 'send') { tryAct({ k: 'offer', give: tf.give, want: tf.want, to: tf.to }); tf.give = emptyHand(); tf.want = emptyHand(); }
     else if (a === 'cancel') tryAct({ k: 'cancel' }, true);
-    else if (a === 'tmode') { tmode = r; renderModal(); }
+    else if (a === 'tclear') { tf.give = emptyHand(); tf.want = emptyHand(); renderModal(); }
     else if (a === 'tg') { if (tf.give[r] < G.hands[v][r]) tf.give[r]++; beep(500, 650, 0.05, 'triangle', 0.08); renderModal(); }
     else if (a === 'tg-') { if (tf.give[r] > 0) tf.give[r]--; renderModal(); }
     else if (a === 'tw') { if (tf.want[r] < 9) tf.want[r]++; beep(650, 800, 0.05, 'triangle', 0.08); renderModal(); }
@@ -1058,7 +1056,6 @@
       return `<div class="brow${can ? '' : ' dis'}${buildKind === k ? ' sel' : ''}" data-k="${k}">${pieceSVG(k, PLAYERS[actor()].c)}<span class="bn">${nmx} <i class="lf">${LIMIT[k] - count(actor(), k)} left</i></span><span class="costs">${RKEYS.map(r => mini(r, COST[k][r] || 0)).join('')}</span></div>`;
     }).join('') + `<div class="brow${myTurn() && G.phase === 'main' && canAfford(actor(), 'd') ? '' : ' dis'}" data-k="d"><svg viewBox="0 0 40 30"><rect x="9" y="2" width="22" height="26" rx="3" fill="#7a5a9a" stroke="#000" stroke-opacity=".8" stroke-width="2"/></svg><span class="bn">Dev card</span><span class="costs">${['pasture', 'fields', 'mountains'].map(r => mini(r, 1)).join('')}</span></div>`;
     if (!(myTurn() && G.phase === 'main')) tradeOpen = false;
-    $('tradeBtn').disabled = !(myTurn() && G.phase === 'main');
     $('roll').disabled = !(myTurn() && G.phase === 'roll');
     $('end').disabled = !(myTurn() && G.phase === 'main');
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
@@ -1504,7 +1501,6 @@
     if (canAfford(p, 's')) { let best = -1, bs = -1; board.verts.forEach((_, v) => { if (legalSpot(p, { k: 's', v })) { const sc = vscore(v) + Math.random() * 5; if (sc > bs) { bs = sc; best = v; } } }); if (best >= 0) return { k: 's', v: best }; }
     // trade with the bank for what is missing
     const g = botGoal(p), miss = RKEYS.find(r => g.need[r] > 0);
-    if (miss && Math.random() < 0.5) for (const r of RKEYS) { const rt = rate(p, r); if (r !== miss && H[r] - (g.cost[r] || 0) >= rt) return { k: 'bank', give: r, get: miss }; }
     const noSpot = !board.verts.some((_, v) => legalV(v) && conn(p, v));
     if (canAfford(p, 'r') && count(p, 'r') < 14 && (noSpot || (H.forest > 2 && H.hills > 2))) { const r = bestRoad(p); if (r) return r; }
     if (canAfford(p, 'd') && cards(p) >= 5 && Math.random() < 0.5) return { k: 'buydev' };
@@ -1512,7 +1508,6 @@
       const sur = RKEYS.find(r => H[r] - (g.cost[r] || 0) >= 2);
       if (miss && sur && miss !== sur) { botOfferAt = Date.now(); return { k: 'offer', give: { [sur]: 1 }, want: { [miss]: 1 }, to: -1 }; }
     }
-    if (cards(p) > 7) { const r = RKEYS.find(k => H[k] >= rate(p, k) + 2); if (r) return { k: 'bank', give: r, get: RKEYS.reduce((a, b) => H[b] < H[a] ? b : a) }; }
     return { k: 'end' };
   }
 
@@ -1565,8 +1560,44 @@
   $('dstack').onclick = () => { if (handOpen === 'dev') closeHand(); else { handOpen = 'dev'; openFresh = true; refreshUI(); } };
   $('fan').addEventListener('click', (e) => { const c = e.target.closest('[data-dev]'); if (c && G) playDevUI(c.dataset.dev); });
   window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack, #dstack')) closeHand(); });
+  $('modal').addEventListener('pointerdown', (e) => {
+    const c = e.target.closest('.tcard.drag'); if (!c || e.target.closest('.minus') || !G) return;
+    e.preventDefault();
+    const ghost = c.cloneNode(true); ghost.className = 'rc ghostc'; ghost.querySelectorAll('b,button').forEach(x => x.remove());
+    ghost.style.left = (e.clientX - 32) + 'px'; ghost.style.top = (e.clientY - 44) + 'px'; document.body.appendChild(ghost);
+    tdrag = { r: c.dataset.r, ghost, x0: e.clientX, y0: e.clientY, moved: false };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!tdrag) return;
+    if (Math.hypot(e.clientX - tdrag.x0, e.clientY - tdrag.y0) > 6) tdrag.moved = true;
+    tdrag.ghost.style.left = (e.clientX - 32) + 'px'; tdrag.ghost.style.top = (e.clientY - 44) + 'px';
+    document.querySelectorAll('[data-drop]').forEach(s => s.classList.remove('over'));
+    const el = document.elementFromPoint(e.clientX, e.clientY), slot = el && el.closest && el.closest('[data-drop]'); if (slot) slot.classList.add('over');
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (!tdrag) return;
+    const d = tdrag; tdrag = null; d.ghost.remove();
+    document.querySelectorAll('[data-drop]').forEach(s => s.classList.remove('over'));
+    if (!G || !tradeOpen) return;
+    const hand = G.hands[viewer()];
+    if (!d.moved) { if (tf.give[d.r] < hand[d.r]) tf.give[d.r]++; }   // just a tap: add it to what I give
+    else {
+      const el = document.elementFromPoint(e.clientX, e.clientY), slot = el && el.closest && el.closest('[data-drop]');
+      if (slot) {
+        const w = slot.dataset.drop;
+        if (w === d.r) say('That is the same card! Pick a different one to ask for. 🙂');
+        else { if (tf.give[d.r] < hand[d.r]) tf.give[d.r]++; if (tf.want[w] < 9) tf.want[w]++; beep(500, 800, 0.08, 'triangle', 0.1); }
+      }
+    }
+    renderModal();
+  });
   $('roll').onclick = () => tryAct({ k: 'roll' });
-  $('tradeBtn').onclick = () => { if (!G || !(myTurn() && G.phase === 'main')) return; tradeOpen = !tradeOpen; closeHand(); renderModal(); };
+  $('tradeBtn').onclick = () => {
+    if (!G || !ready()) return;
+    if (!myTurn()) { say('Wait for your turn to trade! ⏳'); return; }
+    if (G.phase !== 'main') { say('Roll the dice first, then you can trade! 🎲'); return; }
+    tradeOpen = !tradeOpen; closeHand(); renderModal();
+  };
   $('end').onclick = () => tryAct({ k: 'end' });
 
   // ---------- pause ----------
