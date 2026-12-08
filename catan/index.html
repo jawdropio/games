@@ -43,30 +43,36 @@
   }
   function shuffle(arr, r) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
 
-  // ---------- board data ----------
   const RES = {
-    forest:   { c: '#2f8f46', icon: '🌲' }, pasture: { c: '#9be36b', icon: '🐑' },
-    fields:   { c: '#f2d14b', icon: '🌾' }, hills:   { c: '#d9663a', icon: '🧱' },
-    mountains:{ c: '#8c97a6', icon: '⛰️' }, desert:  { c: '#e8d5a0', icon: '🏜️' },
+    forest: { icon: '🌲' }, pasture: { icon: '🐑' }, fields: { icon: '🌾' },
+    hills: { icon: '🧱' }, mountains: { icon: '⛰️' }, desert: { icon: '🏜️' },
   };
-  const PLAYER_COLORS = ['#e53935', '#2f6fe4', '#ff9800', '#f5f5f5'];
-  const S3 = Math.sqrt(3);
+  const PLAYERS = [
+    { name: 'Red', dot: '🔴', c: '#e53935' }, { name: 'Blue', dot: '🔵', c: '#2f6fe4' },
+    { name: 'Orange', dot: '🟠', c: '#ff9800' }, { name: 'White', dot: '⚪', c: '#f5f5f5' },
+  ];
+  const S3 = Math.sqrt(3), TAU = Math.PI * 2;
+  // The real Catan number tokens, in alphabet order A to R (skipping the desert)
+  const TOKEN_ORDER = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
 
-  function makeBoard(seed, nPlayers) {
+  function makeBoard(seed) {
     const r = rng(seed);
     const types = shuffle([].concat(Array(4).fill('forest'), Array(4).fill('pasture'), Array(4).fill('fields'),
       Array(3).fill('hills'), Array(3).fill('mountains'), ['desert']), r);
-    const nums = shuffle([2,3,3,4,4,5,5,6,6,8,8,9,9,10,10,11,11,12], r);
-    // hex centres (unit size 1), spiral order: centre outwards looks great when dropping in
+    const start = Math.floor(r() * 6) * Math.PI / 3;           // which corner the spiral starts at
+    const key = (x, y) => (((start - Math.atan2(y, x) + 1e-6) % TAU) + TAU) % TAU; // goes counter-clockwise
     const hexes = [];
     for (let q = -2; q <= 2; q++) for (let rr = -2; rr <= 2; rr++) {
       if (Math.abs(q + rr) > 2) continue;
-      hexes.push({ q, r: rr, x: S3 * (q + rr / 2), y: 1.5 * rr, ring: Math.max(Math.abs(q), Math.abs(rr), Math.abs(q + rr)) });
+      const x = S3 * (q + rr / 2), y = 1.5 * rr;
+      hexes.push({ x, y, ring: Math.max(Math.abs(q), Math.abs(rr), Math.abs(q + rr)), key: key(x, y) });
     }
-    hexes.sort((a, b) => a.ring - b.ring || Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
-    hexes.forEach((h, i) => { h.type = types[i]; h.num = h.type === 'desert' ? 0 : nums.pop(); });
-    // vertices + edges
-    const vmap = new Map(), verts = [], edges = new Map();
+    // spiral: outside ring first, then the inside ring, then the middle (A, B, C, D ...)
+    hexes.sort((a, b) => b.ring - a.ring || a.key - b.key);
+    let ti = 0;
+    hexes.forEach((h, i) => { h.type = types[i]; h.num = h.type === 'desert' ? 0 : TOKEN_ORDER[ti++]; h.seed = seed + i * 977; });
+    // corners (vertices) and edges
+    const vmap = new Map(), verts = [], emap = new Map(), edges = [];
     const vkey = (x, y) => Math.round(x * 100) + ',' + Math.round(y * 100);
     hexes.forEach(h => {
       const ids = [];
@@ -77,11 +83,22 @@
       }
       for (let i = 0; i < 6; i++) {
         const a = ids[i], b = ids[(i + 1) % 6], k = Math.min(a, b) + '-' + Math.max(a, b);
-        if (!edges.has(k)) { edges.set(k, [a, b]); verts[a].nb.push(b); verts[b].nb.push(a); }
+        if (!emap.has(k)) { emap.set(k, { a, b, n: 1 }); edges.push(emap.get(k)); verts[a].nb.push(b); verts[b].nb.push(a); }
+        else emap.get(k).n++;
       }
     });
-    hexes.forEach((h, i) => { h.seed = seed + i * 977; });
-    return { hexes };
+    // 9 harbors (ports) around the coast: 4 are 3:1 and 5 are 2:1 for one resource
+    const coast = edges.filter(e => e.n === 1).map(e => {
+      const mx = (verts[e.a].x + verts[e.b].x) / 2, my = (verts[e.a].y + verts[e.b].y) / 2; return { e, mx, my, k: key(mx, my) };
+    }).sort((p, q) => p.k - q.k);
+    const ptypes = shuffle(['any', 'any', 'any', 'any', 'forest', 'pasture', 'fields', 'hills', 'mountains'], r);
+    const ports = [0, 3, 7, 10, 13, 17, 20, 23, 27].map((ci, i) => {
+      const c = coast[ci % coast.length], A = verts[c.e.a], B = verts[c.e.b];
+      let px = -(B.y - A.y), py = B.x - A.x; const L = Math.hypot(px, py); px /= L; py /= L;
+      if (px * c.mx + py * c.my < 0) { px = -px; py = -py; }
+      return { type: ptypes[i], a: c.e.a, b: c.e.b, mx: c.mx, my: c.my, px, py };
+    });
+    return { hexes, verts, edges, ports };
   }
 
   // ---------- sounds (Web Audio) ----------
@@ -97,47 +114,22 @@
   }
   const sndTile = () => beep(160, 50, 0.18, 'triangle', 0.2);
   const sndToken = () => beep(500, 1100, 0.2, 'sine', 0.12);
+  const sndPort = () => beep(400, 600, 0.12, 'triangle', 0.1);
   const sndHouse = () => beep(700, 350, 0.1, 'square', 0.08);
   const sndRoad = () => beep(300, 200, 0.08, 'sawtooth', 0.06);
   const sndDone = () => { beep(523, 523, 0.15); setTimeout(() => beep(784, 784, 0.3), 140); };
-
-  // ---------- animation timeline (frames at 60 per second) ----------
-  const TILE_GAP = 7, TILE_DUR = 44, TOKEN_GAP = 6, TOKEN_DUR = 50, PIECE_GAP = 40, HOUSE_DUR = 22, ROAD_DUR = 22;
-  let board = null, frame = 0, events = [], paused = false, doneSaid = false;
-
-  function startBoard(seed, nPlayers) {
-    board = makeBoard(seed, nPlayers);
-    frame = 0; doneSaid = false; events = [];
-    let t = 20;
-    board.hexes.forEach((h, i) => { h.t0 = t + i * TILE_GAP; h.snd = false; events.push({ at: h.t0 + Math.round(TILE_DUR * 0.55), f: sndTile }); });
-    t = board.hexes[board.hexes.length - 1].t0 + TILE_DUR + 10;
-    let k = 0;
-    board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
-    t = t + k * TOKEN_GAP + TOKEN_DUR + 10;
-    board.end = t + 20;
-    events.push({ at: board.end, f: () => { sndDone(); say('The island is ready! 🏝️'); } });
-    say('Building the island… 🔨');
-  }
-
-  function update() {
-    if (!board) return;
-    frame++;
-    for (const e of events) if (!e.done && frame >= e.at) { e.done = true; e.f(); }
-  }
-
-  // ---------- drawing ----------
-  const clamp = (x) => Math.max(0, Math.min(1, x));
-  const bounce = (x) => { const n = 7.5625, d = 2.75;
-    if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
-    if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
-  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
-  const back = (x) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 
   function hexPath(c, cx, cy, s) {
     c.beginPath();
     for (let i = 0; i < 6; i++) { const a = Math.PI / 180 * (60 * i - 30); const x = cx + s * Math.cos(a), y = cy + s * Math.sin(a); i ? c.lineTo(x, y) : c.moveTo(x, y); }
     c.closePath();
   }
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const bounce = (x) => { const n = 7.5625, d = 2.75;
+    if (x < 1 / d) return n * x * x; if (x < 2 / d) return n * (x -= 1.5 / d) * x + 0.75;
+    if (x < 2.5 / d) return n * (x -= 2.25 / d) * x + 0.9375; return n * (x -= 2.625 / d) * x + 0.984375; };
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const back = (x) => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
 
   // ---------- realistic tile pictures, painted once per tile (like a little texture) ----------
   const texCache = new Map();
@@ -206,35 +198,131 @@
     const out = { cvs, w, hh }; texCache.set(key, out); return out;
   }
 
+  // ---------- build animation (frames at 60 per second) ----------
+  const TILE_GAP = 7, TILE_DUR = 44, PORT_GAP = 6, PORT_DUR = 24, TOKEN_GAP = 6, TOKEN_DUR = 50;
+  let board = null, G = null, frame = 0, events = [], paused = false;
+  let me = -1;           // which player I am (0..3). -1 = I control everybody (test mode)
+  let link = null;
+  const ready = () => board && frame >= board.end;
+
+  function startBoard(seed, n, myIndex) {
+    board = makeBoard(seed); me = myIndex;
+    G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1 };
+    G.turns = []; for (let p = 0; p < n; p++) G.turns.push(p); for (let p = n - 1; p >= 0; p--) G.turns.push(p);
+    frame = 0; events = []; hover = null;
+    let t = 20;
+    board.hexes.forEach((h, i) => { h.t0 = t + i * TILE_GAP; events.push({ at: h.t0 + Math.round(TILE_DUR * 0.55), f: sndTile }); });
+    t = board.hexes[board.hexes.length - 1].t0 + TILE_DUR - 6;
+    board.ports.forEach((p, i) => { p.t0 = t + i * PORT_GAP; events.push({ at: p.t0 + 8, f: sndPort }); });
+    t = t + board.ports.length * PORT_GAP + PORT_DUR;
+    let k = 0;
+    board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
+    board.end = t + k * TOKEN_GAP + TOKEN_DUR + 10;
+    events.push({ at: board.end, f: status });
+    say('Building the island… 🔨');
+  }
+
+  function update() {
+    if (!board) return;
+    frame++;
+    for (const e of events) if (!e.done && frame >= e.at) { e.done = true; e.f(); }
+  }
+
+  // ---------- placing pieces (the host is the referee) ----------
+  const curPlayer = () => G.turns[G.i];
+  const myTurn = () => G && G.phase !== 'done' && (me === -1 || me === curPlayer());
+  function legalV(v) { return !G.settles.some(s => s.v === v || board.verts[v].nb.includes(s.v)); }
+  const hasRoad = (a, b) => G.roads.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+  const isEdge = (a, b) => board.verts[a].nb.includes(b);
+
+  function status() {
+    if (!G || !ready()) return;
+    if (G.phase === 'done') { say('Setup done! 🎉 Everyone has 2 houses and 2 roads. The dice are coming next!'); return; }
+    const P = PLAYERS[curPlayer()], what = G.phase === 'settle' ? 'a house 🏠' : 'a road 🛣️';
+    say(myTurn() ? `${P.dot} ${P.name}, your turn: place ${what}` : `${P.dot} ${P.name} is placing ${what}…`);
+  }
+  const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v]), r: G.roads.map(x => [x.p, x.a, x.b]), i: G.i, ph: G.phase, lv: G.lastV });
+
+  // host (or test mode): check the move, then do it
+  function apply(p, m) {
+    if (!ready() || G.phase === 'done' || p !== curPlayer()) return false;
+    if (m.k === 's' && G.phase === 'settle') {
+      if (!(m.v >= 0 && m.v < board.verts.length) || !legalV(m.v)) return false;
+      G.settles.push({ p, v: m.v, t: frame }); G.lastV = m.v; G.phase = 'road'; sndHouse();
+    } else if (m.k === 'r' && G.phase === 'road') {
+      if (!isEdge(m.a, m.b) || hasRoad(m.a, m.b) || (m.a !== G.lastV && m.b !== G.lastV)) return false;
+      G.roads.push({ p, a: m.a, b: m.b, t: frame }); G.i++; G.phase = G.i >= G.turns.length ? 'done' : 'settle'; sndRoad();
+      if (G.phase === 'done') sndDone();
+    } else return false;
+    if (link && link.isHost) link.send(snapshot());
+    status(); return true;
+  }
+  function tryPlace(m) {
+    if (!myTurn() || !ready()) return;
+    if (link && !link.isHost) link.send({ type: 'place', m });
+    else apply(me === -1 ? curPlayer() : me, m);
+  }
+  // guests get the whole picture from the host
+  function takeState(d) {
+    if (!G) return;
+    const oldS = G.settles.length, oldR = G.roads.length;
+    G.settles = d.s.map(([p, v], i) => ({ p, v, t: i < oldS ? G.settles[i].t : frame }));
+    G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oldR ? G.roads[i].t : frame }));
+    G.i = d.i; G.phase = d.ph; G.lastV = d.lv;
+    if (G.settles.length > oldS) sndHouse(); if (G.roads.length > oldR) sndRoad(); if (G.phase === 'done') sndDone();
+    status();
+  }
+
+  // ---------- drawing ----------
+  let LAY = { s: 50, ox: 0, oy: 0 }, hover = null;
+  const toPx = (x, y) => [LAY.ox + x * LAY.s, LAY.oy + y * LAY.s];
+
   function draw() {
     const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // deep sea with slow moving waves
     const g = ctx.createRadialGradient(W / 2, H / 2, 20, W / 2, H / 2, Math.max(W, H) * 0.75);
     g.addColorStop(0, '#1f8cc4'); g.addColorStop(1, '#06223a'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     const wt = performance.now() / 1000;
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.06)';
     for (let y = 30; y < H; y += 34) { ctx.beginPath(); for (let x = 0; x <= W; x += 20) { const yy = y + Math.sin(x * 0.02 + wt * 0.8 + y) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
 
-    const s = Math.min(W / 9.2, (H - 80) / 8.2), ox = W / 2, oy = H / 2 + 12;
-    const P = (x, y) => [ox + x * s, oy + y * s];
-
-    if (board) {
-      // wooden frame with sea inside, fades in first
-      const fp = clamp(frame / 25), FR = 4.35;
-      ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.9 + 0.1 * fp, 0.9 + 0.1 * fp);
-      ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i; i ? ctx.lineTo(Math.cos(a) * FR * s, Math.sin(a) * FR * s) : ctx.moveTo(FR * s, 0); } ctx.closePath();
-      ctx.shadowColor = '#000b'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
-      ctx.fillStyle = '#2a8fc8'; ctx.fill(); ctx.shadowColor = 'transparent';
-      const wg = ctx.createLinearGradient(-FR * s, -FR * s, FR * s, FR * s); wg.addColorStop(0, '#b07a3c'); wg.addColorStop(0.5, '#7a4a1e'); wg.addColorStop(1, '#4a2a10');
-      ctx.lineJoin = 'round'; ctx.lineWidth = s * 0.34; ctx.strokeStyle = wg; ctx.stroke();
-      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,230,170,0.45)'; ctx.stroke();
-      ctx.restore();
-    }
+    const s = Math.min(W / 12.6, (H - 90) / 10.6), ox = W / 2, oy = H / 2 + 14;
+    LAY = { s, ox, oy };
+    const P = toPx;
     if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); vignette(W, H); return; }
 
-    // tiles: thick 3D slab + painted top, dropping with a bounce
+    // wooden frame with sea inside
+    const fp = clamp(frame / 25), FR = 6.1;
+    ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.9 + 0.1 * fp, 0.9 + 0.1 * fp);
+    ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = Math.PI / 3 * i; i ? ctx.lineTo(Math.cos(a) * FR * s, Math.sin(a) * FR * s) : ctx.moveTo(FR * s, 0); } ctx.closePath();
+    ctx.shadowColor = '#000b'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
+    ctx.fillStyle = '#2a8fc8'; ctx.fill(); ctx.shadowColor = 'transparent';
+    const wg = ctx.createLinearGradient(-FR * s, -FR * s, FR * s, FR * s); wg.addColorStop(0, '#b07a3c'); wg.addColorStop(0.5, '#7a4a1e'); wg.addColorStop(1, '#4a2a10');
+    ctx.lineJoin = 'round'; ctx.lineWidth = s * 0.34; ctx.strokeStyle = wg; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,230,170,0.45)'; ctx.stroke();
+    ctx.restore();
+
+    // harbors (ports): wooden docks + a round sign
+    for (const pt of board.ports) {
+      const p = clamp((frame - pt.t0) / PORT_DUR); if (p <= 0) continue;
+      const A = board.verts[pt.a], B = board.verts[pt.b], [ax, ay] = P(A.x, A.y), [bx, by] = P(B.x, B.y);
+      const [cx, cy] = P(pt.mx + pt.px * 0.82, pt.my + pt.py * 0.82), e = Math.max(0, back(p)), rad = s * 0.36 * e;
+      ctx.save(); ctx.lineCap = 'round';
+      for (const [x, y] of [[ax, ay], [bx, by]]) {
+        ctx.strokeStyle = '#2a170a'; ctx.lineWidth = s * 0.1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (cx - x) * e, y + (cy - y) * e); ctx.stroke();
+        ctx.strokeStyle = '#c28a4a'; ctx.lineWidth = s * 0.06; ctx.stroke();
+      }
+      ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.arc(cx + 2, cy + 4, rad, 0, TAU); ctx.fill();
+      const gg = ctx.createRadialGradient(cx - rad * 0.3, cy - rad * 0.3, 1, cx, cy, rad); gg.addColorStop(0, '#fffbe6'); gg.addColorStop(1, '#e2c98c');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, TAU); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#6b4a1e'; ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2b2b2b';
+      if (pt.type === 'any') { ctx.font = `800 ${rad * 0.8}px Georgia, serif`; ctx.fillText('3:1', cx, cy); }
+      else { ctx.font = `${rad * 0.95}px system-ui`; ctx.fillText(RES[pt.type].icon, cx, cy - rad * 0.28); ctx.font = `800 ${rad * 0.55}px Georgia, serif`; ctx.fillText('2:1', cx, cy + rad * 0.52); }
+      ctx.restore();
+    }
+
+    // tiles dropping in A, B, C, D ... order
     board.hexes.forEach((h, i) => {
       const p = clamp((frame - h.t0) / TILE_DUR); if (p <= 0) return;
       const [cx, cy] = P(h.x, h.y), b = bounce(p), drop = (1 - b) * H * 0.7;
@@ -254,18 +342,55 @@
       const spin = Math.abs(Math.cos((1 - e) * Math.PI * 5));
       const sc = Math.min(1, e * 1.4), rad = s * 0.3;
       ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - Math.sin(p * Math.PI) * 0.6)})`;
-      ctx.beginPath(); ctx.ellipse(cx + 2, cy + s * 0.25, rad * sc, rad * 0.5 * sc, 0, 0, 6.3); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx + 2, cy + s * 0.25, rad * sc, rad * 0.5 * sc, 0, 0, TAU); ctx.fill();
       ctx.save(); ctx.translate(cx, cy + s * 0.1 - lift); ctx.scale(Math.max(0.05, spin) * sc, sc);
-      ctx.beginPath(); ctx.arc(0, 3, rad, 0, 6.3); ctx.fillStyle = '#b89a62'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 3, rad, 0, TAU); ctx.fillStyle = '#b89a62'; ctx.fill();
       const tg = ctx.createRadialGradient(-rad * 0.3, -rad * 0.3, 2, 0, 0, rad);
       tg.addColorStop(0, '#fffbe8'); tg.addColorStop(1, '#e6d3a0');
-      ctx.beginPath(); ctx.arc(0, 0, rad, 0, 6.3); ctx.fillStyle = tg; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, rad, 0, TAU); ctx.fillStyle = tg; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = '#7a5a28'; ctx.stroke();
       const hot = h.num === 6 || h.num === 8;
       ctx.fillStyle = hot ? '#c81818' : '#2b2b2b'; ctx.font = `800 ${rad * 1.05}px Georgia, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(h.num, 0, -rad * 0.1);
       const dots = 6 - Math.abs(7 - h.num); ctx.font = `${rad * 0.5}px system-ui`;
       ctx.fillText('•'.repeat(dots), 0, rad * 0.58);
+      ctx.restore();
+    }
+
+    // spots where you can build (only on your turn)
+    if (ready() && myTurn()) {
+      const col = PLAYERS[curPlayer()].c, pulse = 0.55 + 0.25 * Math.sin(wt * 5);
+      if (G.phase === 'settle') {
+        board.verts.forEach((v, i) => {
+          if (!legalV(i)) return; const [x, y] = P(v.x, v.y), hot = hover && hover.k === 's' && hover.v === i;
+          ctx.globalAlpha = hot ? 1 : pulse * 0.7; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, s * (hot ? 0.2 : 0.12), 0, TAU); ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = '#000a'; ctx.stroke(); ctx.globalAlpha = 1;
+        });
+      } else {
+        const lv = board.verts[G.lastV], [x1, y1] = P(lv.x, lv.y);
+        for (const n of lv.nb) {
+          if (hasRoad(G.lastV, n)) continue; const nv = board.verts[n], [x2, y2] = P(nv.x, nv.y), hot = hover && hover.k === 'r' && hover.b === n;
+          ctx.lineCap = 'round'; ctx.globalAlpha = hot ? 1 : pulse * 0.7; ctx.strokeStyle = col; ctx.lineWidth = s * (hot ? 0.16 : 0.1);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.globalAlpha = 1;
+        }
+      }
+    }
+    // roads, then houses
+    for (const r of G.roads) {
+      const p = clamp((frame - r.t) / 22); if (p <= 0) continue;
+      const a = board.verts[r.a], b = board.verts[r.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y), e = easeOut(p);
+      const ex = x1 + (x2 - x1) * e, ey = y1 + (y2 - y1) * e;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.strokeStyle = PLAYERS[r.p].c; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+    }
+    for (const st of G.settles) {
+      const p = clamp((frame - st.t) / 22); if (p <= 0) continue;
+      const v = board.verts[st.v], [x, y] = P(v.x, v.y), sc = Math.max(0, back(p)), w = s * 0.2;
+      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+      ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(2, w * 0.9, w * 1.2, w * 0.35, 0, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-w, w * 0.9); ctx.lineTo(-w, -w * 0.3); ctx.lineTo(0, -w * 1.2); ctx.lineTo(w, -w * 0.3); ctx.lineTo(w, w * 0.9); ctx.closePath();
+      ctx.fillStyle = PLAYERS[st.p].c; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.stroke();
       ctx.restore();
     }
     vignette(W, H);
@@ -284,6 +409,26 @@
   }
   requestAnimationFrame(loop);
 
+  // ---------- mouse / touch: pick a spot ----------
+  function pick(e) {
+    if (!board || !ready() || !myTurn()) return null;
+    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = LAY.s;
+    if (G.phase === 'settle') {
+      let best = null, bd = s * 0.4;
+      board.verts.forEach((v, i) => { if (!legalV(i)) return; const [x, y] = toPx(v.x, v.y), d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = { k: 's', v: i }; } });
+      return best;
+    }
+    const lv = board.verts[G.lastV]; let best = null, bd = s * 0.45;
+    for (const n of lv.nb) {
+      if (hasRoad(G.lastV, n)) continue; const nv = board.verts[n];
+      const [x, y] = toPx((lv.x + nv.x) / 2, (lv.y + nv.y) / 2), d = Math.hypot(x - mx, y - my);
+      if (d < bd) { bd = d; best = { k: 'r', a: G.lastV, b: n }; }
+    }
+    return best;
+  }
+  cv.addEventListener('pointermove', (e) => { hover = paused ? null : pick(e); });
+  cv.addEventListener('pointerdown', (e) => { if (paused) return; const h = pick(e); hover = h; if (h) tryPlace(h); });
+
   // ---------- pause ----------
   function togglePause() { paused = !paused; document.getElementById('pause').classList.toggle('on', paused); }
   document.getElementById('pauseBtn').onclick = togglePause;
@@ -291,25 +436,33 @@
   document.getElementById('pause').onclick = togglePause;
 
   // ---------- online ----------
-  let link = null;
   document.getElementById('online').onclick = async () => {
     try {
-      const l = await Jaw.link.lobby({ players: 4 }); // host can press Start with 2, 3 or 4 players
+      const l = await Jaw.link.lobby({ players: 4 }); // the host can press Start with 2, 3 or 4 players
       if (!l) return;
       link = l;
-      link.on('message', (d) => { if (d && d.type === 'start') startBoard(d.seed, d.n); });
+      link.on('message', (d, from) => {
+        if (!d) return;
+        if (d.type === 'start' && !link.isHost) startBoard(d.seed, d.n, d.ids.indexOf(link.id));
+        else if (d.type === 'state' && !link.isHost) takeState(d);
+        else if (d.type === 'place' && link.isHost && G) {
+          const idx = ids.indexOf(from); if (idx >= 0 && d.m) apply(idx, { k: d.m.k, v: d.m.v, a: d.m.a, b: d.m.b });
+        }
+      });
       link.on('leave', () => say('A player left the game 👋'));
       link.on('close', () => say('The host left the game 👋'));
+      let ids = ['host'];
       if (link.isHost) {
-        const seed = (Math.random() * 1e9) | 0, n = link.players.length + 1;
-        link.send({ type: 'start', seed, n });
-        startBoard(seed, n);
+        ids = ['host', ...link.players];
+        const seed = (Math.random() * 1e9) | 0;
+        link.send({ type: 'start', seed, n: ids.length, ids });
+        startBoard(seed, ids.length, 0);
       } else say('Connected! Waiting for the host… ⏳');
     } catch (e) { say('Could not start online play 😕'); }
   };
 
-  // CHEAT BUTTON: builds a test board with 4 players. Remove when he says "get rid of cheat buttons".
-  document.getElementById('cheat').onclick = () => { beep(400, 400, 0.01, 'sine', 0.001); startBoard((Math.random() * 1e9) | 0, 4); };
+  // CHEAT BUTTON: builds a test board and lets ONE person place for all 4 players. Remove when he says "get rid of cheat buttons".
+  document.getElementById('cheat').onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, 4, -1); };
 })();
 </script>
 </body>
