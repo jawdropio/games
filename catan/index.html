@@ -42,13 +42,13 @@
   .fc .bk { transform:rotateY(180deg); }
   .fc.launch { animation:fanout .85s cubic-bezier(.2,1.3,.4,1) var(--d) backwards, bob 2.6s ease-in-out calc(var(--d) + .9s) infinite; }
   .fc.launch .in { animation:flipin .6s ease-out var(--d) backwards; }
-  .fc.deal { animation:deal .55s cubic-bezier(.2,1.3,.4,1) backwards, bob 2.6s ease-in-out .6s infinite; }
+  .fc.deal { animation:deal .9s cubic-bezier(.2,1.2,.4,1) backwards, bob 2.6s ease-in-out .9s infinite; filter:drop-shadow(0 0 12px #ffd84a); }
   .closing .fc { animation:foldin .5s ease-in var(--cd) forwards; pointer-events:none; }
   .closing .sp { display:none; }
   @keyframes fanout { from { transform:translate(0,0) rotate(-540deg) scale(.3); opacity:0; } 15% { opacity:1; } }
   @keyframes flipin { from { transform:rotateY(180deg); } 60% { transform:rotateY(180deg); } }
   @keyframes foldin { to { transform:translate(0,0) rotate(540deg) scale(.3); opacity:0; } }
-  @keyframes deal { from { transform:translate(0,0) rotate(-360deg) scale(.3); opacity:0; } }
+  @keyframes deal { from { transform:translate(0,0) rotate(-360deg) scale(.3); opacity:0; } 55% { opacity:1; transform:translate(calc(var(--tx) * 0.6), calc(var(--ty) * 0.6 - 60px)) rotate(var(--rot)) scale(1.45); } }
   @keyframes bob { 50% { translate:0 -5px; } }
   .sp { position:absolute; font-style:normal; font-size:18px; animation:spark 1s ease-out both; pointer-events:none; }
   @keyframes spark { from { transform:translate(0,0) scale(.2); opacity:1; } to { transform:translate(var(--dx),var(--dy)) scale(1.3) rotate(180deg); opacity:0; } }
@@ -436,7 +436,7 @@
     if (!board) return;
     frame++;
     for (const e of events) if (!e.done && frame >= e.at) { e.done = true; e.f(); }
-    if (diceT >= 0 && frame - diceT >= 75) { diceT = -1; renderDice(); }
+    if (diceT >= 0 && frame - diceT >= 75) { diceT = -1; renderDice(); if (holdGain) { holdGain = false; refreshUI(); } }
     if (fl.phase !== 'idle') stepFlip();
     if (G) { const h = board.hexes[G.robber]; rbx += (h.x - rbx) * 0.12; rby += (h.y - rby) * 0.12; }
   }
@@ -745,9 +745,9 @@
     ['d1', 'd2'].forEach((id, i) => { const v = d ? d[i] : (i ? 4 : 2); if (rotV[id] !== v) cubeTo(id, v, false); });
     $('dsum').textContent = d ? 'Total: ' + (d[0] + d[1]) : '';
   }
-  let handOpen = '', openFresh = false, hudH = 178;
+  let handOpen = '', openFresh = false, hudH = 178, autoOpen = false, autoT = 0, holdGain = false;
   function closeHand() {
-    if (!handOpen) return; handOpen = '';
+    if (!handOpen) return; handOpen = ''; autoOpen = false;
     const fan = $('fan'); fan.classList.add('closing'); refreshUI();
     setTimeout(() => { if (!handOpen) { fan.classList.remove('closing'); fan.innerHTML = ''; } }, 700);
   }
@@ -924,13 +924,23 @@
     const v = viewer(), hand = G.hands[v], P = PLAYERS[v];
     if (!(myTurn() && G.phase === 'main')) buildKind = null; else if (G.freeRoads > 0) buildKind = 'r';
     const same = prevHand && prevWho === v, sum = (h) => RKEYS.reduce((a, k) => a + h[k], 0), tot = sum(hand);
+    const gained = !!same && RKEYS.some(k => hand[k] > prevHand[k]), hold = gained && diceT >= 0;   // wait for the dice to land first
+    if (hold) holdGain = true;
     $('handLbl').textContent = me === -1 ? `${P.dot} ${P.name}'s cards` : 'Your cards';
     const up = same && tot > sum(prevHand), dn = devCount(v);
     $('stack').innerHTML = `<div class="rc g2">${CARDBACK}</div><div class="rc g1">${CARDBACK}</div><div class="rc top${up ? ' pop' : ''}">${CARDBACK}</div><b class="tot">${tot}</b><i class="hint">${handOpen === 'res' ? 'tap to close' : 'tap to open'}</i>`;
     $('dstack').innerHTML = `<div class="rc g2">${DEVBACK}</div><div class="rc g1">${DEVBACK}</div><div class="rc top">${DEVBACK}</div><b class="tot">${dn}</b><i class="hint">deck: ${G.deckN}</i>`;
     $('dstack').style.opacity = dn ? 1 : 0.6;
-    renderFan(v, same);
-    prevHand = Object.assign({}, hand); prevWho = v;
+    // got a card? Your hand opens by itself, the new card flies out of the stack into the fan, then it closes again
+    const stealIn = G.stealEv && G.stealEv.id !== lastSteal && G.stealEv.to === v;
+    if (gained && !hold && !handOpen && !stealIn && !paused) {
+      handOpen = 'res'; openFresh = false; autoOpen = true;
+      const nNew = RKEYS.reduce((a, k) => a + Math.max(0, hand[k] - prevHand[k]), 0);
+      for (let i = 0; i < Math.min(nNew, 5); i++) setTimeout(() => beep(500 + i * 120, 900 + i * 120, 0.1, 'triangle', 0.08), i * 120);
+    }
+    if (gained && !hold && autoOpen && handOpen === 'res') { clearTimeout(autoT); autoT = setTimeout(() => { if (autoOpen && handOpen === 'res') closeHand(); }, 2800); }
+    renderFan(v, same && !hold);
+    if (!hold) { prevHand = Object.assign({}, hand); prevWho = v; }
     // the Building Costs card
     const mini = (r, n) => `<i class="mc" style="background:linear-gradient(160deg,${RCOL[r][0]},${RCOL[r][1]})">${RICON[r]}</i>`.repeat(n);
     $('build').innerHTML = '<div class="bt">BUILDING COSTS</div>' + KINDS.map(([k, ic, nmx]) => {
@@ -1439,7 +1449,7 @@
     } else say('Now click a spot on the board 👆');
   });
 
-  $('stack').onclick = () => { if (handOpen === 'res') closeHand(); else { handOpen = 'res'; openFresh = true; refreshUI(); } };
+  $('stack').onclick = () => { autoOpen = false; if (handOpen === 'res') closeHand(); else { handOpen = 'res'; openFresh = true; refreshUI(); } };
   $('dstack').onclick = () => { if (handOpen === 'dev') closeHand(); else { handOpen = 'dev'; openFresh = true; refreshUI(); } };
   $('fan').addEventListener('click', (e) => { const c = e.target.closest('[data-dev]'); if (c && G) playDevUI(c.dataset.dev); });
   window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack, #dstack')) closeHand(); });
