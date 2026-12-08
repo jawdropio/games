@@ -147,6 +147,20 @@
   .thint { font-size:12px; opacity:.8; margin:8px 0; } .tdeal { font-size:24px; margin:4px 0 8px; min-height:32px; } .warn { color:#ff9a9a; }
   @media (max-width:760px) { .tmain { grid-template-columns:1fr; grid-template-rows:1fr auto 1fr; } .tfs { --cw:clamp(40px,8vh,70px); } }
   @media (max-width:560px) { .tgrid { grid-template-columns:1fr; } .tarrow { display:none; } }
+  #modal.wide:not(.tmk) { min-width:min(560px,94vw); }
+  .inc .inchead { display:flex; align-items:center; gap:12px; justify-content:center; text-align:left; background:#0006; border-left:8px solid var(--pc); border-radius:14px; padding:6px 16px; margin-bottom:10px; font-size:18px; }
+  .incbody { display:flex; gap:10px; align-items:stretch; justify-content:center; }
+  .panel { flex:1; border-radius:14px; padding:8px 10px; border:3px solid; min-width:0; }
+  .panel.get { background:#1d5a2e88; border-color:#7cfc00; } .panel.give { background:#6a2a1e88; border-color:#ff8a65; }
+  .ptitle { font-weight:900; letter-spacing:1px; margin-bottom:6px; font-size:14px; }
+  .swap { align-self:center; font-size:26px; }
+  .sum { font-size:16px; margin:10px 0 6px; font-weight:700; }
+  .statusok { color:#9dff9d; margin:6px 0; font-weight:700; } .statusbad { color:#ff9a9a; margin:6px 0; font-weight:700; }
+  .acts { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:8px; }
+  .btn.big { font-size:18px !important; padding:10px 18px !important; } .btn.go { background:#58d36b; color:#053015; }
+  #modal .tcards.mini .tcard.rc { width:38px; height:54px; } #modal .tcards.mini { margin:4px 0 6px; }
+  #modal .panel .tcard.rc { width:54px; height:76px; }
+  @media (max-width:560px) { .incbody { flex-direction:column; } .swap { transform:rotate(90deg); } }
   #modal.pop { animation:mpop .45s cubic-bezier(.2,1.4,.4,1); }
   @keyframes mpop { from { scale:.5; opacity:0; } }
   #modal .tr { display:flex; align-items:center; justify-content:center; gap:14px; margin:8px 0; flex-wrap:wrap; }
@@ -888,7 +902,7 @@
 
   // ---------- pop-up questions (discard, steal, development cards) ----------
   let counterQ = -1, cf = { give: emptyHand(), want: emptyHand() }, lastOfferKey = '', newOffer = false;
-  const tcards = (h, hl) => RKEYS.filter(k => h[k]).map(k => `<div class="rc tcard${hl && hl[k] ? ' need' : ''}">${cardSVG(k)}<b>×${h[k]}</b></div>`).join('') || '<small>nothing</small>';
+  const tcards = (h, hl) => RKEYS.filter(k => h[k]).map(k => `<div class="rc tcard${hl && hl[k] ? ' need' : ''}">${cardSVG(k)}<b>×${h[k]}</b></div>`).join('') || '<span class="empty2">Nothing</span>';
   let tradeOpen = false, tdrag = null;
   function makerHTML() {
     const v = viewer(), hand = G.hands[v], others = Array.from({ length: G.n }, (_, q) => q).filter(q => q !== v);
@@ -915,16 +929,23 @@
     const elig = Array.from({ length: G.n }, (_, q) => q).filter(q => q !== o.from && (o.to < 0 || o.to === q) && !o.no.includes(q) && (me === -1 || q === me));
     if (!elig.length) return '';
     if (key !== lastOfferKey) { lastOfferKey = key; counterQ = -1; newOffer = true; }
-    if (counterQ >= 0 && elig.includes(counterQ)) {   // changing the offer
+    const F = o.from, FP = PLAYERS[F], fname = pname(F) + (G.bots[F] ? ' 🤖' : '');
+    const cof = (tag, k, n, max) => `<div class="cnt"><span class="ci">${RICON[k]}</span><button data-act="${tag}-" data-r="${k}">−</button><b>${n}</b><button data-act="${tag}+" data-r="${k}" ${n >= max ? 'disabled' : ''}>+</button><small>of ${max}</small></div>`;
+    if (counterQ >= 0 && elig.includes(counterQ)) {   // making my own offer instead
       const q = counterQ, clash = RKEYS.some(k => cf.give[k] && cf.want[k]), ok = (RKEYS.some(k => cf.give[k]) || RKEYS.some(k => cf.want[k])) && !clash;
-      return `<h3>✏️ Change the offer</h3><p>${me === -1 ? nm(q) + ': ' : ''}Trade with ${nm(o.from)}</p><div class="tr"><div><small>I give</small>${RKEYS.map(k => counter('cg', k, cf.give[k], G.hands[q][k])).join('')}</div><div><small>I want</small>${RKEYS.map(k => counter('cw', k, cf.want[k], G.hands[o.from][k])).join('')}</div></div><button class="btn" data-act="csend" ${ok ? '' : 'disabled'}>Send my offer 📨</button> <button class="btn no" data-act="cback">Back</button>`;
+      return `<div class="inc"><h3>✏️ Your own offer to ${fname}</h3><p class="sum">Change the numbers, then send it back.</p><div class="incbody"><div class="panel get"><div class="ptitle">⬇️ YOU GET from ${pname(F)}</div>${RKEYS.map(k => cof('cw', k, cf.want[k], G.hands[F][k])).join('')}</div><div class="swap">⇄</div><div class="panel give"><div class="ptitle">⬆️ YOU GIVE</div>${RKEYS.map(k => cof('cg', k, cf.give[k], G.hands[q][k])).join('')}</div></div>${clash ? '<p class="statusbad">Same card on both sides!</p>' : ''}<div class="acts"><button class="btn big go" data-act="csend" ${ok ? '' : 'disabled'}>Send my offer 📨</button><button class="btn big no" data-act="cback">Back</button></div></div>`;
     }
-    let h = `<h3>🤝 ${nm(o.from)} wants to trade!</h3><div class="tr"><div><small>You get</small><div class="tcards">${tcards(o.give)}</div></div><div class="arrow">⇄</div><div><small>You give</small><div class="tcards">${tcards(o.want)}</div></div></div>`;
+    const gives = RKEYS.some(k => o.give[k]), asks = RKEYS.some(k => o.want[k]);
+    const sentence = gives && asks ? `${fname} gives you <b>${icons(o.give)}</b> and you give ${fname} <b>${icons(o.want)}</b>.` : gives ? `🎁 It is a gift! ${fname} gives you <b>${icons(o.give)}</b> for free.` : `${fname} asks you for <b>${icons(o.want)}</b> and gives nothing back.`;
+    let h = `<div class="inc"><div class="inchead" style="--pc:${FP.c}"><span class="av big">${FP.dot}</span><div><b>${fname}</b><br>wants to trade with you!</div></div>` +
+      `<div class="incbody"><div class="panel get"><div class="ptitle">⬇️ YOU GET</div><div class="tcards">${tcards(o.give)}</div></div><div class="swap">⇄</div><div class="panel give"><div class="ptitle">⬆️ YOU GIVE</div><div class="tcards">${tcards(o.want)}</div></div></div><p class="sum">${sentence}</p>`;
     for (const q of elig) {
-      const hand = G.hands[q], pay = RKEYS.every(k => hand[k] >= (o.want[k] || 0)), they = RKEYS.every(k => G.hands[o.from][k] >= (o.give[k] || 0));
-      h += `<div class="tblock">${me === -1 ? '<b>' + nm(q) + '</b>' : ''}<small>Your cards (green = the ones they want)</small><div class="tcards">${tcards(hand, o.want)}</div><div class="row"><button class="btn" data-act="acc" data-q="${q}" ${pay && they ? '' : 'disabled'}>✅ Accept</button><button class="btn" data-act="cwin" data-q="${q}">✏️ Change offer</button><button class="btn no" data-act="dec" data-q="${q}">❌ Decline</button></div>${pay ? '' : '<small>You do not have the cards for this one.</small>'}</div>`;
+      const hand = G.hands[q], missing = RKEYS.filter(k => hand[k] < (o.want[k] || 0)), pay = !missing.length, they = RKEYS.every(k => G.hands[F][k] >= (o.give[k] || 0));
+      h += `<div class="tblock">${me === -1 ? `<b>${nm(q)}, what do you say?</b>` : ''}<small>Your cards (green ones are what they ask for)</small><div class="tcards mini">${tcards(hand, o.want)}</div>` +
+        `<div class="${pay ? 'statusok' : 'statusbad'}">${pay ? '✅ You have everything for this trade.' : '❌ You are missing: ' + missing.map(k => `${RICON[k]} (they want ${o.want[k]}, you have ${hand[k]})`).join(', ')}</div>` +
+        `<div class="acts"><button class="btn big go" data-act="acc" data-q="${q}" ${pay && they ? '' : 'disabled'}>✅ Accept</button><button class="btn big" data-act="cwin" data-q="${q}">✏️ Change offer</button><button class="btn big no" data-act="dec" data-q="${q}">❌ Decline</button></div></div>`;
     }
-    return h;
+    return h + '</div>';
   }
   function renderModal() {
     const el = $('modal'), v = viewer(); let h = '';
