@@ -5,28 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>catan</title>
 <style>
-  html, body { margin:0; height:100%; background:#0b3a5c; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; }
+  html, body { margin:0; height:100%; background:#0b3a5c; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; }
   canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
   #bar { position:fixed; top:10px; left:12px; right:12px; display:flex; gap:8px; align-items:center; z-index:5; flex-wrap:wrap; }
   #bar a { color:#d8ecff; text-decoration:none; font-weight:700; margin-right:auto; }
-  .btn { background:#ffd84a; color:#3a2a00; border:0; border-radius:10px; padding:8px 14px; font-weight:800; font-size:15px; cursor:pointer; }
+  .btn { background:#ffd84a; color:#3a2a00; border:0; border-radius:10px; padding:8px 14px; font-weight:800; font-size:15px; cursor:pointer; font-family:inherit; }
   .btn:hover { filter:brightness(1.1); }
-  /* CHEAT BUTTON: for testing only. Remove when he says "get rid of cheat buttons". */
-  .btn.cheat { background:#ff6bd6; color:#35002b; }
-  #msg { position:fixed; bottom:14px; left:0; right:0; text-align:center; font-weight:700; text-shadow:0 2px 4px #000a; z-index:5; pointer-events:none; }
-  #pause { position:fixed; inset:0; background:#000a; display:none; place-items:center; z-index:9; font-size:44px; font-weight:800; }
+  .btn:disabled { opacity:.35; cursor:not-allowed; filter:none; }
+  #msg { position:fixed; bottom:150px; left:0; right:0; text-align:center; font-weight:700; text-shadow:0 2px 4px #000; z-index:5; pointer-events:none; white-space:pre-line; padding:0 12px; }
+  #plist { position:fixed; top:50px; right:12px; z-index:5; display:flex; flex-direction:column; gap:5px; }
+  .pl { background:#000a; border-radius:10px; padding:5px 10px; font-weight:700; font-size:14px; border:2px solid transparent; }
+  .pl.now { border-color:#ffd84a; }
+  #hud { position:fixed; left:0; right:0; bottom:0; padding:22px 14px 10px; background:linear-gradient(transparent, #000c 30%); display:flex; gap:22px; align-items:flex-end; justify-content:center; flex-wrap:wrap; z-index:6; }
+  .lbl { font-size:12px; font-weight:800; opacity:.85; margin-bottom:6px; text-align:center; }
+  .cards, .build, .row { display:flex; gap:8px; justify-content:center; }
+  .card { width:60px; height:84px; border-radius:10px; border:3px solid #fff9; display:flex; align-items:center; justify-content:center; font-size:30px; position:relative; box-shadow:0 4px 10px #0008; }
+  .card b { position:absolute; bottom:-8px; right:-8px; background:#111; color:#fff; border-radius:50%; width:26px; height:26px; font-size:15px; display:grid; place-items:center; border:2px solid #fff; }
+  .card.zero { opacity:.3; filter:grayscale(.7); }
+  .card.pop { animation:pop .7s; }
+  @keyframes pop { 30% { transform:translateY(-18px) scale(1.18); } }
+  .bitem { background:#3b2a14; border:3px solid #c89a52; color:#fff3d6; border-radius:12px; padding:6px 10px; cursor:grab; touch-action:none; text-align:center; min-width:88px; }
+  .bitem.dis { opacity:.4; cursor:not-allowed; }
+  .bitem.sel { outline:3px solid #ffd84a; }
+  .bitem .ic { font-size:26px; }
+  .bitem small { display:block; font-size:13px; letter-spacing:1px; }
+  #dice { font-size:46px; line-height:1.1; text-align:center; min-width:110px; }
+  #pause { position:fixed; inset:0; background:#000a; display:none; place-items:center; z-index:9; font-size:44px; font-weight:800; text-align:center; }
   #pause.on { display:grid; }
+  #start { position:fixed; inset:0; background:rgba(6,34,58,.88); display:grid; place-items:center; z-index:8; text-align:center; }
+  #start .box { background:#1c1340; border:3px solid #ffcf3f; border-radius:18px; padding:24px 28px; width:min(420px, 90vw); }
+  #start h1 { margin:0 0 8px; font-size:38px; }
+  #start p { margin:10px 0; opacity:.9; }
+  #start .row .btn { font-size:22px; padding:10px 22px; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="bar">
   <a href="../">← Arcade</a>
-  <button class="btn" id="online">🔗 Play online</button>
-  <button class="btn cheat" id="cheat" data-cheat="1">🧪 Build board (cheat)</button>
+  <button class="btn" id="newGame">🏠 New game</button>
   <button class="btn" id="pauseBtn">⏸ Pause</button>
 </div>
-<div id="msg">Press 🔗 Play online to start a match!</div>
+<div id="plist"></div>
+<div id="msg"></div>
+<div id="hud">
+  <div><div class="lbl" id="handLbl">Your cards</div><div class="cards" id="cards"></div></div>
+  <div><div class="lbl">🔨 Build: drag onto the board</div><div class="build" id="build"></div></div>
+  <div><div id="dice">🎲</div><div class="row"><button class="btn" id="roll">🎲 Roll</button><button class="btn" id="end">End turn ➡️</button></div></div>
+</div>
+<div id="start"><div class="box">
+  <h1>🏝️ Catan</h1>
+  <p><b>Play on this computer</b><br>Take turns, no bots. How many players?</p>
+  <div class="row"><button class="btn" data-n="2">2</button><button class="btn" data-n="3">3</button><button class="btn" data-n="4">4</button></div>
+  <p>or play with friends far away:</p>
+  <div class="row"><button class="btn" id="online">🔗 Play online</button></div>
+</div></div>
 <div id="pause"><div>⏸ Paused<br><small style="font-size:18px">Press P or Esc to keep playing</small></div></div>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -75,7 +108,7 @@
     const vmap = new Map(), verts = [], emap = new Map(), edges = [];
     const vkey = (x, y) => Math.round(x * 100) + ',' + Math.round(y * 100);
     hexes.forEach(h => {
-      const ids = [];
+      const ids = []; h.vs = ids;
       for (let i = 0; i < 6; i++) {
         const a = Math.PI / 180 * (60 * i - 30), x = h.x + Math.cos(a), y = h.y + Math.sin(a), k = vkey(x, y);
         if (!vmap.has(k)) { vmap.set(k, verts.length); verts.push({ x, y, nb: [] }); }
@@ -198,18 +231,28 @@
     const out = { cvs, w, hh }; texCache.set(key, out); return out;
   }
 
-  // ---------- build animation (frames at 60 per second) ----------
+  // ---------- state ----------
   const TILE_GAP = 7, TILE_DUR = 44, PORT_GAP = 6, PORT_DUR = 24, TOKEN_GAP = 6, TOKEN_DUR = 50;
+  const COST = { r: { forest: 1, hills: 1 }, s: { forest: 1, hills: 1, pasture: 1, fields: 1 }, c: { fields: 2, mountains: 3 } };
+  const LIMIT = { r: 15, s: 5, c: 4 };
+  const RKEYS = ['forest', 'hills', 'pasture', 'fields', 'mountains'];
+  const RICON = { forest: '🌲', hills: '🧱', pasture: '🐑', fields: '🌾', mountains: '⛰️' };
+  const RCOL = { forest: ['#3f9a4c', '#1d5a29'], hills: ['#e0794a', '#92401f'], pasture: ['#a6e66f', '#5da63a'], fields: ['#f5d85a', '#c99a22'], mountains: ['#aab2bd', '#5f6672'] };
+  const KINDS = [['r', '🛣️', 'Road'], ['s', '🏠', 'House'], ['c', '🏙️', 'City']];
+  const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
   let board = null, G = null, frame = 0, events = [], paused = false;
-  let me = -1;           // which player I am (0..3). -1 = I control everybody (test mode)
-  let link = null;
+  let me = -1;           // which player I am (0..3). -1 = one computer, everybody takes turns
+  let link = null, ids = ['host'];
+  let ptr = null, buildKind = null, dragging = false, dragMoved = false, dragStart = null, diceT = -1;
+  const $ = (id) => document.getElementById(id);
   const ready = () => board && frame >= board.end;
 
   function startBoard(seed, n, myIndex) {
     board = makeBoard(seed); me = myIndex;
-    G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1 };
+    G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1, cur: 0, dice: null, rc: 0, log: '', hands: [] };
+    for (let p = 0; p < n; p++) G.hands.push({ forest: 0, hills: 0, pasture: 0, fields: 0, mountains: 0 });
     G.turns = []; for (let p = 0; p < n; p++) G.turns.push(p); for (let p = n - 1; p >= 0; p--) G.turns.push(p);
-    frame = 0; events = []; hover = null;
+    frame = 0; events = []; ptr = null; buildKind = null; diceT = -1;
     let t = 20;
     board.hexes.forEach((h, i) => { h.t0 = t + i * TILE_GAP; events.push({ at: h.t0 + Math.round(TILE_DUR * 0.55), f: sndTile }); });
     t = board.hexes[board.hexes.length - 1].t0 + TILE_DUR - 6;
@@ -218,64 +261,184 @@
     let k = 0;
     board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
     board.end = t + k * TOKEN_GAP + TOKEN_DUR + 10;
-    events.push({ at: board.end, f: status });
-    say('Building the island… 🔨');
+    events.push({ at: board.end, f: refreshUI });
+    $('start').style.display = 'none';
+    say('Building the island… 🔨'); refreshUI();
   }
 
   function update() {
     if (!board) return;
     frame++;
     for (const e of events) if (!e.done && frame >= e.at) { e.done = true; e.f(); }
+    if (diceT >= 0) { if (frame - diceT < 36) { if (frame % 4 === 0) renderDice(true); } else { diceT = -1; renderDice(false); } }
   }
 
-  // ---------- placing pieces (the host is the referee) ----------
-  const curPlayer = () => G.turns[G.i];
-  const myTurn = () => G && G.phase !== 'done' && (me === -1 || me === curPlayer());
-  function legalV(v) { return !G.settles.some(s => s.v === v || board.verts[v].nb.includes(s.v)); }
+  // ---------- rules ----------
+  const inSetup = () => G.phase === 'settle' || G.phase === 'road';
+  const curPlayer = () => inSetup() ? G.turns[G.i] : G.cur;
+  const actor = () => me === -1 ? curPlayer() : me;
+  const myTurn = () => !!G && G.phase !== 'over' && (me === -1 || me === curPlayer());
+  const bld = (v) => G.settles.find(s => s.v === v);
   const hasRoad = (a, b) => G.roads.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a));
-  const isEdge = (a, b) => board.verts[a].nb.includes(b);
+  const isEdge = (a, b) => Number.isInteger(a) && Number.isInteger(b) && board.verts[a] && board.verts[b] && board.verts[a].nb.includes(b);
+  const legalV = (v) => board.verts[v] && !G.settles.some(s => s.v === v || board.verts[v].nb.includes(s.v));
+  const conn = (p, v) => { const b = bld(v); return b ? b.p === p : G.roads.some(r => r.p === p && (r.a === v || r.b === v)); };
+  const pts = (p) => G.settles.reduce((a, s) => a + (s.p === p ? (s.city ? 2 : 1) : 0), 0);
+  const cards = (p) => RKEYS.reduce((a, k) => a + G.hands[p][k], 0);
+  function count(p, k) { return k === 'r' ? G.roads.filter(r => r.p === p).length : G.settles.filter(s => s.p === p && (k === 'c') === !!s.city).length; }
+  function canAfford(p, k) { return RKEYS.every(r => G.hands[p][r] >= (COST[k][r] || 0)) && count(p, k) < LIMIT[k]; }
 
-  function status() {
-    if (!G || !ready()) return;
-    if (G.phase === 'done') { say('Setup done! 🎉 Everyone has 2 houses and 2 roads. The dice are coming next!'); return; }
-    const P = PLAYERS[curPlayer()], what = G.phase === 'settle' ? 'a house 🏠' : 'a road 🛣️';
-    say(myTurn() ? `${P.dot} ${P.name}, your turn: place ${what}` : `${P.dot} ${P.name} is placing ${what}…`);
+  function legalSpot(p, m) {
+    if (inSetup()) {
+      if (m.k === 's') return G.phase === 'settle' && !!legalV(m.v);
+      if (m.k === 'r') return G.phase === 'road' && isEdge(m.a, m.b) && !hasRoad(m.a, m.b) && (m.a === G.lastV || m.b === G.lastV);
+      return false;
+    }
+    if (G.phase !== 'main' || !COST[m.k] || !canAfford(p, m.k)) return false;
+    if (m.k === 's') return !!legalV(m.v) && conn(p, m.v);
+    if (m.k === 'r') return isEdge(m.a, m.b) && !hasRoad(m.a, m.b) && (conn(p, m.a) || conn(p, m.b));
+    const b = bld(m.v); return !!b && b.p === p && !b.city;
   }
-  const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v]), r: G.roads.map(x => [x.p, x.a, x.b]), i: G.i, ph: G.phase, lv: G.lastV });
 
-  // host (or test mode): check the move, then do it
+  // host (or one-computer mode): check the move, then do it
   function apply(p, m) {
-    if (!ready() || G.phase === 'done' || p !== curPlayer()) return false;
-    if (m.k === 's' && G.phase === 'settle') {
-      if (!(m.v >= 0 && m.v < board.verts.length) || !legalV(m.v)) return false;
-      G.settles.push({ p, v: m.v, t: frame }); G.lastV = m.v; G.phase = 'road'; sndHouse();
-    } else if (m.k === 'r' && G.phase === 'road') {
-      if (!isEdge(m.a, m.b) || hasRoad(m.a, m.b) || (m.a !== G.lastV && m.b !== G.lastV)) return false;
-      G.roads.push({ p, a: m.a, b: m.b, t: frame }); G.i++; G.phase = G.i >= G.turns.length ? 'done' : 'settle'; sndRoad();
-      if (G.phase === 'done') sndDone();
+    if (!ready() || G.phase === 'over' || p !== curPlayer() || !m) return false;
+    const H = G.hands[p];
+    if (inSetup()) {
+      if (!legalSpot(p, m)) return false;
+      if (m.k === 's') {
+        G.settles.push({ p, v: m.v, city: false, t: frame }); G.lastV = m.v; G.phase = 'road'; sndHouse();
+        if (G.settles.filter(s => s.p === p).length === 2)   // 2nd house: get one card from each tile around it
+          for (const h of board.hexes) if (h.vs.includes(m.v) && h.type !== 'desert') H[h.type]++;
+      } else {
+        G.roads.push({ p, a: m.a, b: m.b, t: frame }); G.i++; sndRoad();
+        if (G.i >= G.turns.length) { G.phase = 'roll'; G.cur = 0; G.log = '🎉 Setup done! Time to play!'; sndDone(); } else G.phase = 'settle';
+      }
+    } else if (m.k === 'roll' && G.phase === 'roll') {
+      const d1 = 1 + Math.floor(Math.random() * 6), d2 = 1 + Math.floor(Math.random() * 6), sum = d1 + d2;
+      G.dice = [d1, d2]; G.rc++; G.phase = 'main'; diceT = frame; beep(200, 120, 0.3, 'square', 0.05);
+      if (sum === 7) G.log = `🎲 ${sum}! The robber isn't in the game yet, so nothing happens 😅`;
+      else {
+        const gain = {};
+        for (const h of board.hexes) if (h.num === sum) for (const s of G.settles) if (h.vs.includes(s.v)) {
+          const n = s.city ? 2 : 1; G.hands[s.p][h.type] += n; (gain[s.p] = gain[s.p] || []).push(RICON[h.type].repeat(n));
+        }
+        const parts = Object.keys(gain).map(q => `${PLAYERS[q].dot} +${gain[q].join('')}`);
+        G.log = `🎲 ${sum}! ` + (parts.length ? parts.join('  ') : 'Nobody got cards');
+      }
+    } else if (G.phase === 'main') {
+      if (m.k === 'end') { G.cur = (G.cur + 1) % G.n; G.phase = 'roll'; G.log = ''; }
+      else {
+        if (!legalSpot(p, m)) return false;
+        for (const r of RKEYS) H[r] -= COST[m.k][r] || 0;
+        if (m.k === 'r') { G.roads.push({ p, a: m.a, b: m.b, t: frame }); sndRoad(); }
+        else if (m.k === 's') { G.settles.push({ p, v: m.v, city: false, t: frame }); sndHouse(); }
+        else { bld(m.v).city = true; bld(m.v).t = frame; sndHouse(); }
+        G.log = '';
+        if (pts(p) >= 10) { G.phase = 'over'; G.log = `🏆 ${PLAYERS[p].name} wins with ${pts(p)} points!`; sndDone(); }
+      }
     } else return false;
     if (link && link.isHost) link.send(snapshot());
-    status(); return true;
+    refreshUI(); return true;
   }
-  function tryPlace(m) {
-    if (!myTurn() || !ready()) return;
-    if (link && !link.isHost) link.send({ type: 'place', m });
-    else apply(me === -1 ? curPlayer() : me, m);
+  function tryAct(m) {
+    if (!board || !ready() || !myTurn()) return;
+    if (link && !link.isHost) link.send({ type: 'act', m });
+    else apply(actor(), m);
   }
+  const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v, x.city ? 1 : 0]), r: G.roads.map(x => [x.p, x.a, x.b]),
+    i: G.i, ph: G.phase, lv: G.lastV, cur: G.cur, h: G.hands, d: G.dice, rc: G.rc, log: G.log });
   // guests get the whole picture from the host
   function takeState(d) {
     if (!G) return;
-    const oldS = G.settles.length, oldR = G.roads.length;
-    G.settles = d.s.map(([p, v], i) => ({ p, v, t: i < oldS ? G.settles[i].t : frame }));
-    G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oldR ? G.roads[i].t : frame }));
-    G.i = d.i; G.phase = d.ph; G.lastV = d.lv;
-    if (G.settles.length > oldS) sndHouse(); if (G.roads.length > oldR) sndRoad(); if (G.phase === 'done') sndDone();
+    const oS = G.settles.length, oR = G.roads.length, oC = G.settles.filter(s => s.city).length, oRc = G.rc;
+    G.settles = d.s.map(([p, v, c], i) => ({ p, v, city: !!c, t: i < oS ? G.settles[i].t : frame }));
+    G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oR ? G.roads[i].t : frame }));
+    G.i = d.i; G.phase = d.ph; G.lastV = d.lv; G.cur = d.cur; G.hands = d.h; G.dice = d.d; G.rc = d.rc; G.log = d.log;
+    if (G.rc !== oRc) { diceT = frame; beep(200, 120, 0.3, 'square', 0.05); }
+    if (G.settles.length > oS || G.settles.filter(s => s.city).length > oC) sndHouse();
+    if (G.roads.length > oR) sndRoad();
+    if (G.phase === 'over') sndDone();
+    refreshUI();
+  }
+
+  // ---------- screens: cards, build menu, dice, players ----------
+  let prevHand = null, prevWho = -2;
+  function renderDice(rolling) {
+    const el = $('dice');
+    if (rolling) { el.textContent = DICE[Math.floor(Math.random() * 6)] + ' ' + DICE[Math.floor(Math.random() * 6)]; return; }
+    el.textContent = G && G.dice ? `${DICE[G.dice[0] - 1]} ${DICE[G.dice[1] - 1]}` : '🎲';
+    el.title = G && G.dice ? 'Total: ' + (G.dice[0] + G.dice[1]) : '';
+  }
+  function status() {
+    if (!G) return;
+    if (!ready()) { say('Building the island… 🔨'); return; }
+    let s;
+    if (G.phase === 'over') s = '';
+    else {
+      const P = PLAYERS[curPlayer()], mine = myTurn();
+      if (G.phase === 'settle') s = mine ? `${P.dot} ${P.name}, your turn: place a house 🏠` : `${P.dot} ${P.name} is placing a house…`;
+      else if (G.phase === 'road') s = mine ? `${P.dot} ${P.name}: now place a road 🛣️` : `${P.dot} ${P.name} is placing a road…`;
+      else if (G.phase === 'roll') s = mine ? `${P.dot} ${P.name}, roll the dice! 🎲` : `${P.dot} ${P.name} is about to roll…`;
+      else s = mine ? `${P.dot} ${P.name}: build something, or end your turn` : `${P.dot} ${P.name} is building…`;
+    }
+    say((G.log ? G.log + '\n' : '') + s);
+  }
+  function refreshUI() {
+    if (!G) return;
+    const v = me === -1 ? curPlayer() : me, hand = G.hands[v], P = PLAYERS[v];
+    if (!(myTurn() && G.phase === 'main')) buildKind = null;
+    $('handLbl').textContent = me === -1 ? `${P.dot} ${P.name}'s cards` : `Your cards (${P.name})`;
+    $('cards').innerHTML = RKEYS.map(k => {
+      const up = prevHand && prevWho === v && hand[k] > prevHand[k];
+      return `<div class="card${hand[k] ? '' : ' zero'}${up ? ' pop' : ''}" style="background:linear-gradient(160deg,${RCOL[k][0]},${RCOL[k][1]})">${RICON[k]}<b>${hand[k]}</b></div>`;
+    }).join('');
+    prevHand = Object.assign({}, hand); prevWho = v;
+    $('build').innerHTML = KINDS.map(([k, ic, nm]) => {
+      const can = myTurn() && G.phase === 'main' && canAfford(actor(), k);
+      const cost = RKEYS.map(r => RICON[r].repeat(COST[k][r] || 0)).join('');
+      return `<div class="bitem${can ? '' : ' dis'}${buildKind === k ? ' sel' : ''}" data-k="${k}"><div class="ic">${ic}</div>${nm}<small>${cost}</small></div>`;
+    }).join('');
+    $('roll').disabled = !(myTurn() && G.phase === 'roll');
+    $('end').disabled = !(myTurn() && G.phase === 'main');
+    $('plist').innerHTML = Array.from({ length: G.n }, (_, p) =>
+      `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}">${PLAYERS[p].dot} ${PLAYERS[p].name}${p === me ? ' (you)' : ''} · ⭐${pts(p)} · 🃏${cards(p)}</div>`).join('');
+    if (diceT < 0) renderDice(false);
     status();
   }
 
   // ---------- drawing ----------
-  let LAY = { s: 50, ox: 0, oy: 0 }, hover = null;
+  function house(x, y, w, col, alpha, city) {
+    ctx.save(); ctx.translate(x, y); ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(2, w * 0.9, w * (city ? 1.5 : 1.2), w * 0.35, 0, 0, TAU); ctx.fill();
+    ctx.beginPath();
+    if (city) { ctx.moveTo(-1.3 * w, 0.9 * w); ctx.lineTo(-1.3 * w, -0.4 * w); ctx.lineTo(-0.65 * w, -1.5 * w); ctx.lineTo(0, -0.4 * w); ctx.lineTo(1.3 * w, -0.4 * w); ctx.lineTo(1.3 * w, 0.9 * w); }
+    else { ctx.moveTo(-w, w * 0.9); ctx.lineTo(-w, -w * 0.3); ctx.lineTo(0, -w * 1.2); ctx.lineTo(w, -w * 0.3); ctx.lineTo(w, w * 0.9); }
+    ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.stroke(); ctx.restore();
+  }
+  function road(x1, y1, x2, y2, col, alpha, s) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+  }
+  let LAY = { s: 50, ox: 0, oy: 0 };
   const toPx = (x, y) => [LAY.ox + x * LAY.s, LAY.oy + y * LAY.s];
+  const activeKind = () => (!G || !ready() || !myTurn()) ? null : inSetup() ? (G.phase === 'settle' ? 's' : 'r') : (G.phase === 'main' ? buildKind : null);
+
+  function findSpot(kind, mx, my, p) {
+    const s = LAY.s; let best = null, bd = s * 0.45;
+    if (kind === 'r') {
+      for (const e of board.edges) {
+        if (!legalSpot(p, { k: 'r', a: e.a, b: e.b })) continue;
+        const A = board.verts[e.a], B = board.verts[e.b], [x, y] = toPx((A.x + B.x) / 2, (A.y + B.y) / 2), d = Math.hypot(x - mx, y - my);
+        if (d < bd) { bd = d; best = { k: 'r', a: e.a, b: e.b }; }
+      }
+    } else if (kind) {
+      board.verts.forEach((v, i) => { if (!legalSpot(p, { k: kind, v: i })) return; const [x, y] = toPx(v.x, v.y), d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = { k: kind, v: i }; } });
+    }
+    return best;
+  }
+  function spotAt(kind, e) { const r = cv.getBoundingClientRect(); return findSpot(kind, e.clientX - r.left, e.clientY - r.top, actor()); }
 
   function draw() {
     const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
@@ -287,7 +450,7 @@
     ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.06)';
     for (let y = 30; y < H; y += 34) { ctx.beginPath(); for (let x = 0; x <= W; x += 20) { const yy = y + Math.sin(x * 0.02 + wt * 0.8 + y) * 5; x ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); } ctx.stroke(); }
 
-    const s = Math.min(W / 12.6, (H - 90) / 10.6), ox = W / 2, oy = H / 2 + 14;
+    const top = 48, bottom = H - 165, s = Math.max(10, Math.min(W / 12.6, (bottom - top) / 10.6)), ox = W / 2, oy = (top + bottom) / 2;
     LAY = { s, ox, oy };
     const P = toPx;
     if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); vignette(W, H); return; }
@@ -318,7 +481,7 @@
       ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, TAU); ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#6b4a1e'; ctx.stroke();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2b2b2b';
       if (pt.type === 'any') { ctx.font = `800 ${rad * 0.8}px Georgia, serif`; ctx.fillText('3:1', cx, cy); }
-      else { ctx.font = `${rad * 0.95}px system-ui`; ctx.fillText(RES[pt.type].icon, cx, cy - rad * 0.28); ctx.font = `800 ${rad * 0.55}px Georgia, serif`; ctx.fillText('2:1', cx, cy + rad * 0.52); }
+      else { ctx.font = `${rad * 0.95}px system-ui`; ctx.fillText(RICON[pt.type], cx, cy - rad * 0.28); ctx.font = `800 ${rad * 0.55}px Georgia, serif`; ctx.fillText('2:1', cx, cy + rad * 0.52); }
       ctx.restore();
     }
 
@@ -357,40 +520,29 @@
       ctx.restore();
     }
 
-    // a see-through preview of the piece, only where your mouse is (no dots!)
-    if (ready() && myTurn() && hover) {
-      const col = PLAYERS[curPlayer()].c;
-      ctx.globalAlpha = 0.6;
-      if (hover.k === 's') {
-        const v = board.verts[hover.v], [x, y] = P(v.x, v.y), w = s * 0.2;
-        ctx.save(); ctx.translate(x, y);
-        ctx.beginPath(); ctx.moveTo(-w, w * 0.9); ctx.lineTo(-w, -w * 0.3); ctx.lineTo(0, -w * 1.2); ctx.lineTo(w, -w * 0.3); ctx.lineTo(w, w * 0.9); ctx.closePath();
-        ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.stroke(); ctx.restore();
-      } else {
-        const a = board.verts[hover.a], b = board.verts[hover.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y);
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-        ctx.strokeStyle = col; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    }
-    // roads, then houses
+    // roads, then houses and cities
     for (const r of G.roads) {
       const p = clamp((frame - r.t) / 22); if (p <= 0) continue;
       const a = board.verts[r.a], b = board.verts[r.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y), e = easeOut(p);
-      const ex = x1 + (x2 - x1) * e, ey = y1 + (y2 - y1) * e;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.strokeStyle = PLAYERS[r.p].c; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
+      road(x1, y1, x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, PLAYERS[r.p].c, 1, s);
     }
     for (const st of G.settles) {
       const p = clamp((frame - st.t) / 22); if (p <= 0) continue;
-      const v = board.verts[st.v], [x, y] = P(v.x, v.y), sc = Math.max(0, back(p)), w = s * 0.2;
-      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
-      ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(2, w * 0.9, w * 1.2, w * 0.35, 0, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(-w, w * 0.9); ctx.lineTo(-w, -w * 0.3); ctx.lineTo(0, -w * 1.2); ctx.lineTo(w, -w * 0.3); ctx.lineTo(w, w * 0.9); ctx.closePath();
-      ctx.fillStyle = PLAYERS[st.p].c; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#000c'; ctx.stroke();
-      ctx.restore();
+      const v = board.verts[st.v], [x, y] = P(v.x, v.y);
+      house(x, y, s * 0.2 * Math.max(0, back(p)), PLAYERS[st.p].c, 1, st.city);
+    }
+
+    // the piece you are placing: sticks to the nearest good spot, or follows your finger/mouse
+    const kind = activeKind();
+    if (kind && ptr && !paused) {
+      const rect = cv.getBoundingClientRect(), col = PLAYERS[curPlayer()].c, spot = findSpot(kind, ptr.x - rect.left, ptr.y - rect.top, actor());
+      if (spot) {
+        if (kind === 'r') { const a = board.verts[spot.a], b = board.verts[spot.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y); road(x1, y1, x2, y2, col, 0.75, s); }
+        else { const v = board.verts[spot.v], [x, y] = P(v.x, v.y); house(x, y, s * 0.2, col, 0.75, kind === 'c'); }
+      } else if (buildKind) {
+        const x = ptr.x - rect.left, y = ptr.y - rect.top;
+        if (kind === 'r') road(x - s * 0.3, y, x + s * 0.3, y, col, 0.45, s); else house(x, y, s * 0.2, col, 0.45, kind === 'c');
+      }
     }
     vignette(W, H);
   }
@@ -408,60 +560,77 @@
   }
   requestAnimationFrame(loop);
 
-  // ---------- mouse / touch: pick a spot ----------
-  function pick(e) {
-    if (!board || !ready() || !myTurn()) return null;
-    const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = LAY.s;
-    if (G.phase === 'settle') {
-      let best = null, bd = s * 0.4;
-      board.verts.forEach((v, i) => { if (!legalV(i)) return; const [x, y] = toPx(v.x, v.y), d = Math.hypot(x - mx, y - my); if (d < bd) { bd = d; best = { k: 's', v: i }; } });
-      return best;
-    }
-    const lv = board.verts[G.lastV]; let best = null, bd = s * 0.45;
-    for (const n of lv.nb) {
-      if (hasRoad(G.lastV, n)) continue; const nv = board.verts[n];
-      const [x, y] = toPx((lv.x + nv.x) / 2, (lv.y + nv.y) / 2), d = Math.hypot(x - mx, y - my);
-      if (d < bd) { bd = d; best = { k: 'r', a: G.lastV, b: n }; }
-    }
-    return best;
-  }
-  cv.addEventListener('pointermove', (e) => { hover = paused ? null : pick(e); });
-  cv.addEventListener('pointerdown', (e) => { if (paused) return; const h = pick(e); hover = h; if (h) tryPlace(h); });
+  // ---------- mouse / touch ----------
+  window.addEventListener('pointermove', (e) => {
+    ptr = { x: e.clientX, y: e.clientY };
+    if (dragging && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 6) dragMoved = true;
+  });
+  cv.addEventListener('pointerleave', () => { if (!dragging && !buildKind) ptr = null; });
+  cv.addEventListener('pointerdown', (e) => {
+    if (paused || !G || !ready()) return;
+    ptr = { x: e.clientX, y: e.clientY };
+    const k = activeKind(); if (!k) return;
+    const spot = spotAt(k, e);
+    if (spot) tryAct(spot);
+    if (!inSetup()) { buildKind = null; refreshUI(); }
+  });
+  // build menu: press and drag a piece onto the board (or just click it, then click a spot)
+  $('build').addEventListener('pointerdown', (e) => {
+    const it = e.target.closest('.bitem'); if (!it || paused || !G) return;
+    e.preventDefault();
+    const k = it.dataset.k;
+    if (!(myTurn() && G.phase === 'main' && canAfford(actor(), k))) { say('Not enough cards for that yet! 🃏'); return; }
+    if (buildKind === k) { buildKind = null; refreshUI(); return; }
+    buildKind = k; dragging = true; dragMoved = false; dragStart = { x: e.clientX, y: e.clientY }; ptr = { x: e.clientX, y: e.clientY };
+    refreshUI();
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (dragMoved) {
+      const k = activeKind();
+      if (k && document.elementFromPoint(e.clientX, e.clientY) === cv) { const spot = spotAt(k, e); if (spot) tryAct(spot); }
+      buildKind = null; refreshUI();
+    } else say('Now click a spot on the board 👆');
+  });
+
+  $('roll').onclick = () => tryAct({ k: 'roll' });
+  $('end').onclick = () => tryAct({ k: 'end' });
 
   // ---------- pause ----------
-  function togglePause() { paused = !paused; document.getElementById('pause').classList.toggle('on', paused); }
-  document.getElementById('pauseBtn').onclick = togglePause;
+  function togglePause() { paused = !paused; $('pause').classList.toggle('on', paused); }
+  $('pauseBtn').onclick = togglePause;
   addEventListener('keydown', (e) => { if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause(); });
-  document.getElementById('pause').onclick = togglePause;
+  $('pause').onclick = togglePause;
+
+  // ---------- start screen ----------
+  $('newGame').onclick = () => { if (link) { try { link.close(); } catch (e) {} link = null; } $('start').style.display = 'grid'; };
+  document.querySelectorAll('#start [data-n]').forEach(b => b.onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, +b.dataset.n, -1); });
 
   // ---------- online ----------
-  document.getElementById('online').onclick = async () => {
+  $('online').onclick = async () => {
+    $('start').style.display = 'none';
     try {
       const l = await Jaw.link.lobby({ players: 4 }); // the host can press Start with 2, 3 or 4 players
-      if (!l) return;
+      if (!l) { $('start').style.display = 'grid'; return; }
       link = l;
       link.on('message', (d, from) => {
         if (!d) return;
-        if (d.type === 'start' && !link.isHost) startBoard(d.seed, d.n, d.ids.indexOf(link.id));
+        if (d.type === 'start' && !link.isHost) { ids = d.ids; startBoard(d.seed, d.n, d.ids.indexOf(link.id)); }
         else if (d.type === 'state' && !link.isHost) takeState(d);
-        else if (d.type === 'place' && link.isHost && G) {
-          const idx = ids.indexOf(from); if (idx >= 0 && d.m) apply(idx, { k: d.m.k, v: d.m.v, a: d.m.a, b: d.m.b });
-        }
+        else if (d.type === 'act' && link.isHost && G) { const idx = ids.indexOf(from); if (idx >= 0) apply(idx, d.m); }
       });
       link.on('leave', () => say('A player left the game 👋'));
       link.on('close', () => say('The host left the game 👋'));
-      let ids = ['host'];
       if (link.isHost) {
         ids = ['host', ...link.players];
         const seed = (Math.random() * 1e9) | 0;
         link.send({ type: 'start', seed, n: ids.length, ids });
         startBoard(seed, ids.length, 0);
       } else say('Connected! Waiting for the host… ⏳');
-    } catch (e) { say('Could not start online play 😕'); }
+    } catch (e) { say('Could not start online play 😕'); $('start').style.display = 'grid'; }
   };
-
-  // CHEAT BUTTON: builds a test board and lets ONE person place for all 4 players. Remove when he says "get rid of cheat buttons".
-  document.getElementById('cheat').onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, 4, -1); };
+  say('');
 })();
 </script>
 </body>
