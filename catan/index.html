@@ -54,16 +54,22 @@
   .mc { width:17px; height:24px; border-radius:3px; border:1px solid #4a3418; display:grid; place-items:center; font-size:11px; font-style:normal; box-shadow:0 1px 2px #0006; }
   /* dice */
   .dicebox { display:flex; flex-direction:column; align-items:center; gap:6px; }
-  .dice { display:flex; gap:14px; padding:6px 10px; }
-  .die { width:52px; height:52px; border-radius:12px; padding:8px; box-sizing:border-box; display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); gap:2px; box-shadow:inset -4px -4px 8px #0005, inset 3px 3px 6px #fff8, 0 8px 12px #000a; }
-  .die.red { background:linear-gradient(145deg,#ff5a4d,#b01610); }
-  .die.yel { background:linear-gradient(145deg,#ffe96b,#e0a800); }
-  .die s { display:block; border-radius:50%; }
+  .dice { display:flex; gap:30px; padding:14px 18px 20px; perspective:520px; }
+  .die { width:56px; height:56px; position:relative; }
+  .cube { position:absolute; inset:0; transform-style:preserve-3d; transition:transform 1.15s cubic-bezier(.15,.7,.25,1); }
+  .face { position:absolute; inset:0; border-radius:11px; padding:8px; box-sizing:border-box; display:grid; grid-template:repeat(3,1fr) / repeat(3,1fr); gap:2px; backface-visibility:hidden; box-shadow:inset 0 0 9px #0005, inset 2px 2px 4px #fff6; }
+  .die.red .face { background:linear-gradient(145deg,#ff6a5c,#b01610); }
+  .die.yel .face { background:linear-gradient(145deg,#fff07a,#e0a800); }
+  .face s { display:block; border-radius:50%; }
   .die.red s.p { background:radial-gradient(circle at 35% 30%,#fff,#ddd); box-shadow:inset 0 -1px 2px #0006; }
   .die.yel s.p { background:radial-gradient(circle at 35% 30%,#555,#000); }
-  .die.roll { animation:tumble .75s ease-out; }
-  #d2.roll { animation-delay:.08s; }
-  @keyframes tumble { 0% { transform:translateY(0) rotate(0); } 30% { transform:translateY(-44px) rotate(200deg) scale(1.15); } 60% { transform:translateY(0) rotate(380deg); } 78% { transform:translateY(-12px) rotate(430deg); } 100% { transform:translateY(0) rotate(720deg); } }
+  .die .shadow { position:absolute; left:4px; right:4px; bottom:-18px; height:12px; border-radius:50%; background:radial-gradient(#000b,transparent 70%); }
+  #d1.roll { animation:toss1 .95s ease-out; }
+  #d2.roll { animation:toss2 .95s ease-out .1s backwards; }
+  @keyframes toss1 { 0% { transform:translate(-190px,-120px) scale(.5); opacity:0; } 15% { opacity:1; } 35% { transform:translate(-70px,8px) scale(1.25); } 50% { transform:translate(-34px,-50px) scale(1.15); } 65% { transform:translate(-10px,0) scale(1.05); } 80% { transform:translate(-2px,-16px); } 100% { transform:translate(0,0) scale(1); } }
+  @keyframes toss2 { 0% { transform:translate(190px,-120px) scale(.5); opacity:0; } 15% { opacity:1; } 35% { transform:translate(70px,8px) scale(1.25); } 50% { transform:translate(34px,-50px) scale(1.15); } 65% { transform:translate(10px,0) scale(1.05); } 80% { transform:translate(2px,-16px); } 100% { transform:translate(0,0) scale(1); } }
+  #flip { position:fixed; left:50%; transform:translateX(-50%); bottom:190px; z-index:7; display:none; font-size:20px; padding:12px 22px; background:#ff6b6b; color:#fff; box-shadow:0 4px 0 #8a1f1f, 0 8px 16px #000a; }
+  .btn.cheat { background:#ff6bd6; color:#35002b; }
   #dsum { font-weight:800; min-height:18px; font-size:14px; text-shadow:0 2px 3px #000; }
   #pause { position:fixed; inset:0; background:#000a; display:none; place-items:center; z-index:9; font-size:44px; font-weight:800; text-align:center; }
   #pause.on { display:grid; }
@@ -79,10 +85,14 @@
 <div id="bar">
   <a href="../">← Arcade</a>
   <button class="btn" id="newGame">🏠 New game</button>
+  <!-- CHEAT BUTTONS: for testing only. Remove when he says "get rid of cheat buttons". -->
+  <button class="btn cheat" id="cheat" data-cheat="1">🧪 Build board (cheat)</button>
+  <button class="btn cheat" id="cheatWin" data-cheat="1">🏆 Other player wins (cheat)</button>
   <button class="btn" id="pauseBtn">⏸ Pause</button>
 </div>
 <div id="plist"></div>
 <div id="msg"></div>
+<button class="btn" id="flip"></button>
 <div id="fan"></div>
 <div id="hud">
   <div><div class="lbl" id="handLbl">Your cards</div><div class="stack" id="stack"></div></div>
@@ -277,6 +287,7 @@
   const KINDS = [['r', '🛣️', 'Road'], ['s', '🏠', 'House'], ['c', '🏙️', 'City']];
   const DICE = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
   let board = null, G = null, frame = 0, events = [], paused = false;
+  let flipV = 0, flipTarget = 0, flipAt = -999, flipBy = '';
   let me = -1;           // which player I am (0..3). -1 = one computer, everybody takes turns
   let link = null, ids = ['host'];
   let ptr = null, buildKind = null, dragging = false, dragMoved = false, dragStart = null, diceT = -1;
@@ -285,10 +296,10 @@
 
   function startBoard(seed, n, myIndex) {
     board = makeBoard(seed); me = myIndex;
-    G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1, cur: 0, dice: null, rc: 0, log: '', hands: [] };
+    G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1, cur: 0, dice: null, rc: 0, log: '', hands: [], winner: -1 };
     for (let p = 0; p < n; p++) G.hands.push({ forest: 0, hills: 0, pasture: 0, fields: 0, mountains: 0 });
     G.turns = []; for (let p = 0; p < n; p++) G.turns.push(p); for (let p = n - 1; p >= 0; p--) G.turns.push(p);
-    frame = 0; events = []; ptr = null; buildKind = null; diceT = -1;
+    flipV = 0; flipTarget = 0; frame = 0; events = []; ptr = null; buildKind = null; diceT = -1;
     let t = 20;
     board.hexes.forEach((h, i) => { h.t0 = t + i * TILE_GAP; events.push({ at: h.t0 + Math.round(TILE_DUR * 0.55), f: sndTile }); });
     t = board.hexes[board.hexes.length - 1].t0 + TILE_DUR - 6;
@@ -306,7 +317,8 @@
     if (!board) return;
     frame++;
     for (const e of events) if (!e.done && frame >= e.at) { e.done = true; e.f(); }
-    if (diceT >= 0) { if (frame - diceT < 36) { if (frame % 4 === 0) renderDice(true); } else { diceT = -1; renderDice(false); } }
+    if (diceT >= 0 && frame - diceT >= 75) { diceT = -1; renderDice(); }
+    if (flipV !== flipTarget) flipV = flipV < flipTarget ? Math.min(flipTarget, flipV + 1 / 70) : Math.max(flipTarget, flipV - 1 / 70);
   }
 
   // ---------- rules ----------
@@ -338,6 +350,10 @@
 
   // host (or one-computer mode): check the move, then do it
   function apply(p, m) {
+    if (m && m.k === 'cheatwin' && ready() && G.phase !== 'over') {   // CHEAT: the next player wins, so you can test the board flip
+      const w = (p + 1) % G.n; G.phase = 'over'; G.winner = w; G.log = `🏆 ${PLAYERS[w].name} wins! (cheat)`; sndDone();
+      if (link && link.isHost) link.send(snapshot()); refreshUI(); return true;
+    }
     if (!ready() || G.phase === 'over' || p !== curPlayer() || !m) return false;
     const H = G.hands[p];
     if (inSetup()) {
@@ -371,7 +387,7 @@
         else if (m.k === 's') { G.settles.push({ p, v: m.v, city: false, t: frame }); sndHouse(); }
         else { bld(m.v).city = true; bld(m.v).t = frame; sndHouse(); }
         G.log = '';
-        if (pts(p) >= 10) { G.phase = 'over'; G.log = `🏆 ${PLAYERS[p].name} wins with ${pts(p)} points!`; sndDone(); }
+        if (pts(p) >= 10) { G.phase = 'over'; G.winner = p; G.log = `🏆 ${PLAYERS[p].name} wins with ${pts(p)} points!`; sndDone(); }
       }
     } else return false;
     if (link && link.isHost) link.send(snapshot());
@@ -383,14 +399,14 @@
     else apply(actor(), m);
   }
   const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v, x.city ? 1 : 0]), r: G.roads.map(x => [x.p, x.a, x.b]),
-    i: G.i, ph: G.phase, lv: G.lastV, cur: G.cur, h: G.hands, d: G.dice, rc: G.rc, log: G.log });
+    i: G.i, ph: G.phase, lv: G.lastV, cur: G.cur, h: G.hands, d: G.dice, rc: G.rc, log: G.log, w: G.winner });
   // guests get the whole picture from the host
   function takeState(d) {
     if (!G) return;
     const oS = G.settles.length, oR = G.roads.length, oC = G.settles.filter(s => s.city).length, oRc = G.rc;
     G.settles = d.s.map(([p, v, c], i) => ({ p, v, city: !!c, t: i < oS ? G.settles[i].t : frame }));
     G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oR ? G.roads[i].t : frame }));
-    G.i = d.i; G.phase = d.ph; G.lastV = d.lv; G.cur = d.cur; G.hands = d.h; G.dice = d.d; G.rc = d.rc; G.log = d.log;
+    G.i = d.i; G.phase = d.ph; G.lastV = d.lv; G.cur = d.cur; G.hands = d.h; G.dice = d.d; G.rc = d.rc; G.log = d.log; G.winner = d.w;
     if (G.rc !== oRc) { startDice(); beep(200, 120, 0.3, 'square', 0.05); }
     if (G.settles.length > oS || G.settles.filter(s => s.city).length > oC) sndHouse();
     if (G.roads.length > oR) sndRoad();
@@ -426,12 +442,32 @@
     if (k === 's') return `<svg viewBox="0 0 40 30"><path d="M9 27V13L20 3L31 13V27Z" ${sty}/></svg>`;
     return `<svg viewBox="0 0 40 30"><path d="M3 27V12L10 2L17 12H37V27Z" ${sty}/></svg>`;
   }
-  const PIPS = { 0: [], 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
-  function setDie(el, v) { el.innerHTML = Array.from({ length: 9 }, (_, i) => `<s${PIPS[v].includes(i + 1) ? ' class="p"' : ''}></s>`).join(''); }
-  function startDice() { diceT = frame; for (const id of ['d1', 'd2']) { const e = $(id); e.classList.remove('roll'); void e.offsetWidth; e.classList.add('roll'); } }
-  function renderDice(rolling) {
-    if (rolling) { setDie($('d1'), 1 + Math.floor(Math.random() * 6)); setDie($('d2'), 1 + Math.floor(Math.random() * 6)); return; }
-    const d = G && G.dice; setDie($('d1'), d ? d[0] : 0); setDie($('d2'), d ? d[1] : 0);
+  // ---------- 3D dice that get tossed onto the table ----------
+  const FACES = [[1, 'translateZ(28px)'], [6, 'rotateY(180deg) translateZ(28px)'], [3, 'rotateY(90deg) translateZ(28px)'],
+    [4, 'rotateY(-90deg) translateZ(28px)'], [2, 'rotateX(90deg) translateZ(28px)'], [5, 'rotateX(-90deg) translateZ(28px)']];
+  const PIPS = { 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
+  const BASE = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 2: [-90, 0], 5: [90, 0] }, TILT = [-14, 18];
+  const rot = {}, rotV = {};
+  function buildDice() {
+    for (const id of ['d1', 'd2']) $(id).innerHTML = '<div class="cube">' + FACES.map(([v, tr]) =>
+      `<div class="face" style="transform:${tr}">${Array.from({ length: 9 }, (_, i) => `<s${PIPS[v].includes(i + 1) ? ' class="p"' : ''}></s>`).join('')}</div>`).join('') + '</div><div class="shadow"></div>';
+  }
+  function cubeTo(id, v, spin) {
+    const el = $(id).querySelector('.cube'); let [x, y] = BASE[v];
+    if (spin) { const c = rot[id] || [0, 0]; x = Math.ceil((c[0] + 720 - x) / 360) * 360 + x; y = Math.ceil((c[1] + 720 + Math.random() * 360 - y) / 360) * 360 + y; el.style.transition = ''; }
+    else el.style.transition = 'none';
+    rot[id] = [x, y]; rotV[id] = v;
+    el.style.transform = `rotateX(${TILT[0]}deg) rotateY(${TILT[1]}deg) rotateX(${x}deg) rotateY(${y}deg)`;
+  }
+  function startDice() {
+    diceT = frame; $('dsum').textContent = '…';
+    ['d1', 'd2'].forEach((id, i) => { const e = $(id); e.classList.remove('roll'); void e.offsetWidth; e.classList.add('roll'); cubeTo(id, G.dice[i], true); });
+    for (let i = 0; i < 7; i++) setTimeout(() => beep(180 + Math.random() * 260, 90, 0.05, 'square', 0.04), i * 85);
+    for (const ms of [380, 600, 760]) setTimeout(() => beep(130, 55, 0.12, 'triangle', 0.22), ms);
+  }
+  function renderDice() {
+    const d = G && G.dice;
+    ['d1', 'd2'].forEach((id, i) => { const v = d ? d[i] : (i ? 4 : 2); if (rotV[id] !== v) cubeTo(id, v, false); });
     $('dsum').textContent = d ? 'Total: ' + (d[0] + d[1]) : '';
   }
   let handOpen = false, hudH = 178;
@@ -442,7 +478,7 @@
     if (!G) return;
     if (!ready()) { say('Building the island… 🔨'); return; }
     let s;
-    if (G.phase === 'over') s = '';
+    if (G.phase === 'over') s = flipTarget ? `(╯°□°)╯︵ ┻━┻  ${flipBy} flipped the board!` : '';
     else {
       const P = PLAYERS[curPlayer()], mine = myTurn();
       if (G.phase === 'settle') s = mine ? `${P.dot} ${P.name}, your turn: place a house 🏠` : `${P.dot} ${P.name} is placing a house…`;
@@ -479,9 +515,11 @@
     }).join('') + `<div class="brow dis"><svg viewBox="0 0 40 30"><rect x="9" y="2" width="22" height="26" rx="3" fill="#7a5a9a" stroke="#000" stroke-opacity=".8" stroke-width="2"/></svg><span class="bn">Dev card (soon)</span><span class="costs">${['pasture', 'fields', 'mountains'].map(r => `<i class="mc" style="background:linear-gradient(160deg,${RCOL[r][0]},${RCOL[r][1]})">${RICON[r]}</i>`).join('')}</span></div>`;
     $('roll').disabled = !(myTurn() && G.phase === 'roll');
     $('end').disabled = !(myTurn() && G.phase === 'main');
+    const fl = $('flip'); fl.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
+    fl.textContent = flipTarget ? '🔄 Put the board back' : '(╯°□°)╯︵ ┻━┻  Flip the board!';
     $('plist').innerHTML = Array.from({ length: G.n }, (_, p) =>
       `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}">${PLAYERS[p].dot} ${PLAYERS[p].name}${p === me ? ' (you)' : ''} · ⭐${pts(p)} · 🃏${cards(p)}</div>`).join('');
-    if (diceT < 0) renderDice(false);
+    if (diceT < 0) renderDice();
     layoutHud(); status();
   }
 
@@ -533,6 +571,10 @@
     const P = toPx;
     if (!board) { ctx.fillStyle = '#ffffff22'; ctx.font = '700 90px system-ui'; ctx.textAlign = 'center'; ctx.fillText('🏝️', W / 2, H / 2 + 30); vignette(W, H); return; }
 
+    // board flip! (the whole board tips over at the bottom edge)
+    const fa = Math.PI * flipV, py0 = oy + 5.2 * s;
+    ctx.save();
+    if (fa) { ctx.translate(ox, py0 - Math.sin(fa) * s * 2.6); ctx.scale(1, Math.cos(fa)); ctx.rotate(Math.sin(fa) * 0.12); ctx.translate(-ox, -py0); }
     // wooden frame with sea inside
     const fp = clamp(frame / 25), FR = 6.1;
     ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.9 + 0.1 * fp, 0.9 + 0.1 * fp);
@@ -610,6 +652,14 @@
       house(x, y, s * 0.2 * Math.max(0, back(p)), PLAYERS[st.p].c, 1, st.city);
     }
 
+    ctx.restore();
+    const fpt = (frame - flipAt) / 80;
+    if (flipTarget === 1 && fpt >= 0 && fpt < 1) {
+      ctx.textAlign = 'center'; ctx.font = `${s * 0.5}px system-ui`;
+      for (let i = 0; i < 16; i++) { const an = -Math.PI / 2 + (i / 16 - 0.5) * 2.4, sp = s * (3 + (i * 37 % 10) / 3);
+        ctx.globalAlpha = 1 - fpt * 0.7; ctx.fillText(['🏠', '🛣️', '🃏', '🌲', '🐑', '🎲', '🧱', '⛰️'][i % 8], ox + Math.cos(an) * sp * fpt * 1.6, py0 - s + Math.sin(an) * sp * fpt * 1.6 + 9 * s * fpt * fpt); }
+      ctx.globalAlpha = 1;
+    }
     // the piece you are placing: sticks to the nearest good spot, or follows your finger/mouse
     const kind = activeKind();
     if (kind && ptr && !paused) {
@@ -683,6 +733,22 @@
   addEventListener('keydown', (e) => { if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') togglePause(); });
   $('pause').onclick = togglePause;
 
+  // ---------- board flip ----------
+  function setFlip(to, by, broadcast) {
+    flipTarget = to; flipAt = frame; flipBy = by >= 0 ? PLAYERS[by].name : 'A player';
+    if (to) { beep(500, 60, 0.5, 'sawtooth', 0.12); setTimeout(() => beep(110, 40, 0.3, 'triangle', 0.3), 450); }
+    if (broadcast && link && link.isHost) link.send({ type: 'flip', to, by });
+    refreshUI();
+  }
+  $('flip').onclick = () => { const to = flipTarget ? 0 : 1; if (link && !link.isHost) link.send({ type: 'flipreq', to }); else setFlip(to, link ? 0 : -1, true); };
+
+  // CHEAT BUTTONS (remove when he says 'get rid of cheat buttons')
+  $('cheat').onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, 4, -1); };
+  $('cheatWin').onclick = () => {
+    if (!board || !G || !ready()) { say('Start a game first! 🎮'); return; }
+    if (link && !link.isHost) link.send({ type: 'act', m: { k: 'cheatwin' } }); else apply(actor(), { k: 'cheatwin' });
+  };
+
   // ---------- start screen ----------
   $('newGame').onclick = () => { if (link) { try { link.close(); } catch (e) {} link = null; } $('start').style.display = 'grid'; };
   document.querySelectorAll('#start [data-n]').forEach(b => b.onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, +b.dataset.n, -1); });
@@ -698,6 +764,8 @@
         if (!d) return;
         if (d.type === 'start' && !link.isHost) { ids = d.ids; startBoard(d.seed, d.n, d.ids.indexOf(link.id)); }
         else if (d.type === 'state' && !link.isHost) takeState(d);
+        else if (d.type === 'flip' && !link.isHost) setFlip(d.to, d.by, false);
+        else if (d.type === 'flipreq' && link.isHost && G) setFlip(d.to, ids.indexOf(from), true);
         else if (d.type === 'act' && link.isHost && G) { const idx = ids.indexOf(from); if (idx >= 0) apply(idx, d.m); }
       });
       link.on('leave', () => say('A player left the game 👋'));
@@ -710,7 +778,7 @@
       } else say('Connected! Waiting for the host… ⏳');
     } catch (e) { say('Could not start online play 😕'); $('start').style.display = 'grid'; }
   };
-  say('');
+  buildDice(); renderDice(); say('');
 })();
 </script>
 </body>
