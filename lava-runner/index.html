@@ -224,6 +224,14 @@
   .pile { position:absolute; bottom:0; width:clamp(70px,14vw,140px); height:clamp(26px,6vmin,46px); z-index:2; pointer-events:none; background:radial-gradient(ellipse at 50% 100%,#fff 0 62%,#0000 64%); }
   .dome::before { content:''; position:absolute; left:10%; right:10%; top:-3%; height:24%; background:#fff; border-radius:50% 50% 40% 40% / 90% 90% 40% 40%; box-shadow:0 2px 3px #0004; }
   .chim::before { content:''; position:absolute; left:-12%; right:-12%; top:-14%; height:26%; background:#fff; border-radius:50% 50% 30% 30%; box-shadow:0 2px 2px #0004; }
+
+  /* ---- online race ---- */
+  #vsBoard { display:none; position:fixed; top:58px; right:8px; z-index:4; pointer-events:none; background:#000b; border:2px solid #ffd24d88; border-radius:14px; padding:6px 10px; font-weight:800; font-size:14px; min-width:150px; }
+  .vsrow { display:flex; justify-content:space-between; gap:10px; padding:2px 0; }
+  .vsrow.me { color:#ffe14d; }
+  #vsList { display:grid; gap:8px; min-width:min(340px,90vw); }
+  .vsres { display:flex; justify-content:space-between; background:#3d2210; border-radius:12px; padding:10px 16px; font-size:20px; font-weight:900; }
+  .vsres.me { outline:3px solid #ffe14d; }
 </style>
 </head>
 <body>
@@ -273,6 +281,7 @@
   <p style="max-width:440px">Hungry animals want pizza! Tap dough, add the toppings they ask for, bake it, pour drinks, and serve. No rush: the animals are very patient. 😊</p>
   <button class="big" id="playBtn">▶ Play</button>
   <button class="alt" id="menuShopBtn">🛒 Shop</button>
+  <button class="alt" id="vsBtn">🌐 Race friends online</button>
   <button class="alt" id="newBtn">New game</button>
   <p id="menuInfo" style="opacity:.8"></p>
 </div>
@@ -281,6 +290,7 @@
   <h1>⏸ Paused</h1>
   <button class="big" id="resumeBtn">▶ Resume</button>
   <button class="alt" id="resetBtn">🔄 Reset day</button>
+  <button class="alt" id="leaveBtn" style="display:none">🚪 Leave race</button>
   <a class="alt" style="color:#fff7ea;text-decoration:none;border-radius:14px" href="../">← Arcade</a>
   <p style="opacity:.7">Keys: 1-9 toppings · B bake · C/L/M/J drinks · T toss · P/Esc pause</p>
 </div>
@@ -293,12 +303,28 @@
   <button class="big" id="nextBtn">← Back</button>
 </div>
 
+<div id="vsBoard"></div>
+<div class="ov" id="vsWait">
+  <h1 id="vsWaitTitle">✅ Done!</h1>
+  <p id="vsWaitText"></p>
+  <button class="alt" id="vsLeave1">🚪 Leave race</button>
+</div>
+<div class="ov" id="vsEnd">
+  <h1 id="vsTitle"></h1>
+  <div id="vsList"></div>
+  <p id="vsHostNote" style="margin:0"></p>
+  <button class="big" id="vsAgain">▶ Race again</button>
+  <button class="alt" id="vsLeave2">🚪 Leave race</button>
+</div>
+
+<script src="../lib/jaw.js"></script>
 <script>
 (() => {
 'use strict';
 const STEP = 1000 / 60;      // fixed 60 updates per second
 const DAY_T = 5400;          // 90 seconds
 const $ = s => document.querySelector(s);
+let VS = null;   // online race session (null when playing alone)
 const rnd = n => Math.floor(Math.random() * n);
 const KH = !(window.matchMedia && matchMedia('(hover: none)').matches);   // show keyboard hints only with a keyboard
 
@@ -363,7 +389,7 @@ let save = (() => {
   } catch (e) {}
   return fresh();
 })();
-const persist = () => { try { localStorage.setItem('pizzapals-save', JSON.stringify(save)); } catch (e) {} };
+const persist = () => { if (VS) return; try { localStorage.setItem('pizzapals-save', JSON.stringify(save)); } catch (e) {} };
 let muted = false;
 try { muted = localStorage.getItem('pizzapals-mute') === '1'; } catch (e) {}
 
@@ -566,6 +592,12 @@ function makeOrder(a) {
   return out;
 }
 function spawnCustomer(i) {
+  if (G.vsQueue) {        // online race: everybody gets the same customers
+    const q = G.vsQueue[G.spawned];
+    const pat = Math.round(patBase() * (1 + .3 * (q.order.length - 1) + (q.drink ? .15 : 0)) * (q.golden ? .7 : 1));
+    G.seats[i] = { e:q.a.e, order:q.order.slice(), drink:q.drink, gotPizza:false, gotDrink:false, pat, max:pat, golden:q.golden, vip:false, leave:0, mood:'' };
+    sfx('pop'); return;
+  }
   const vip = save.day >= 2 && !G.vipSeen && Math.random() < .07;      // rare, at most one per day
   const a = vip ? { e:'🐆', fav:null } : ANIMALS[rnd(ANIMALS.length)];
   const golden = !vip && save.day >= 2 && Math.random() < .08;
@@ -740,7 +772,7 @@ function update() {
     if (free.length) {
       spawnCustomer(free[rnd(free.length)]); G.spawned++;
       if (G.spawned === G.target) banner('🔔 Here comes the last customer!');
-      G.spawn = Math.max(240, 360 + rnd(240) - Math.min(save.day * 10, 120));
+      G.spawn = G.vsQueue ? G.vsQueue[G.spawned - 1].gap : Math.max(240, 360 + rnd(240) - Math.min(save.day * 10, 120));
     } else G.spawn = 60;
   }
   G.seats.forEach((s, i) => {
@@ -761,6 +793,7 @@ function update() {
 
 // ---------- shop ----------
 function endDay() {
+  if (VS) { vsFinished(); return; }
   phase = 'shop';
   save.best = Math.max(save.best, G.earned); save.day++; persist();
   sfx('fan'); confetti(40);
@@ -814,7 +847,7 @@ function setText(el, v) { if (el.textContent !== v) el.textContent = v; }
 function renderHud() {
   setText($('#hCoins'), '🪙 ' + save.coins);
   if (!G) return;
-  setText($('#hDay'), 'Day ' + save.day);
+  setText($('#hDay'), VS ? '🏁 Race' : 'Day ' + save.day);
   setText($('#hClock'), '👥 ' + Math.min(G.served + G.lost, G.target) + ' / ' + G.target);
   const m = 1 + Math.min(Math.max(G.combo - 1, 0), 9) * .1;
   setText($('#hCombo'), '🔥 Combo ' + G.combo);
@@ -995,6 +1028,7 @@ const shopOpen = () => $('#shop').classList.contains('show');
 function setPause(p) {
   if (phase !== 'play' || shopOpen()) return;
   paused = p; $('#pause').classList.toggle('show', p);
+  $('#resetBtn').style.display = VS ? 'none' : ''; $('#leaveBtn').style.display = VS ? '' : 'none';
 }
 $('#pauseBtn').onclick = () => setPause(!paused);
 $('#resumeBtn').onclick = () => setPause(false);
@@ -1006,7 +1040,7 @@ $('#resetBtn').onclick = () => {
   if (G) { save.coins = Math.max(0, save.coins - G.earned); persist(); }   // coins from the unfinished day go back
   sfx('pop'); newDay();
 };
-$('#shopBtn').onclick = () => { if (phase === 'play' && !shopOpen()) { $('#pause').classList.remove('show'); openShop('free'); } else if (phase === 'menu') openShop('free'); };
+$('#shopBtn').onclick = () => { if (VS) { toast('No shopping during a race! 🏁'); return; } if (phase === 'play' && !shopOpen()) { $('#pause').classList.remove('show'); openShop('free'); } else if (phase === 'menu') openShop('free'); };
 $('#menuShopBtn').onclick = () => openShop('free');
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
 window.addEventListener('keydown', e => {
@@ -1031,6 +1065,122 @@ function menuInfo() {
   $('#menuInfo').textContent = save.day > 1 || save.coins ? '🪙 ' + save.coins + ' coins · 🏆 Best day ' + save.best : '';
   $('#newBtn').style.display = save.day > 1 || save.coins ? '' : 'none';
 }
+// ---------- online race (2-4 players, uses the arcade's room codes from lib/jaw.js) ----------
+const VS_N = 10, AVATARS = ['🐶','🐱','🐰','🐸'];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function versusSave() {          // everybody races with the same fair setup
+  const f = fresh();
+  f.day = 3; f.tops = ['cheese','pep','mush','olive','corn']; f.drinks = ['coke','lemon'];
+  f.up.trays = 1; f.up.warmers = 1; f.up.cups = 1;
+  return f;
+}
+function vsQueue(seed, n) {
+  const r = seeded(seed), ri = k => Math.floor(r() * k), out = [];
+  for (let i = 0; i < n; i++) {
+    const a = ANIMALS[ri(ANIMALS.length)], pool = save.tops.slice(), order = [], want = 1 + ri(2);
+    if (pool.includes(a.fav) && r() < .6) { order.push(a.fav); pool.splice(pool.indexOf(a.fav), 1); }
+    while (order.length < want && pool.length) order.push(pool.splice(ri(pool.length), 1)[0]);
+    out.push({ a, order, drink: r() < .5 ? save.drinks[ri(save.drinks.length)] : null, golden: r() < .08, gap: 300 + ri(200) });
+  }
+  return out;
+}
+const menuMsg = m => { $('#menuInfo').textContent = m; };
+async function startVersus() {
+  if (VS) return;
+  if (!window.Jaw || !window.RTCPeerConnection) { menuMsg('Online races need the internet. Try again later!'); return; }
+  Jaw.init({ game:'lava-runner' });
+  let link;
+  try { link = await Jaw.link.lobby({ players:4 }); } catch (e) { menuMsg(e.message); return; }
+  if (!link) return;
+  VS = { link, real:null, rows:new Map(), done:false, shownOver:false, timer:0 };
+  link.on('message', onVsMessage);
+  link.on('leave', id => { const r = VS && VS.rows.get(id); if (r) VS.rows.set(id, Object.assign({}, r, { done:true, left:true })); });
+  link.on('close', () => { if (!VS) return; leaveVersus(); menuMsg('The host left the race. 👋'); });
+  if (link.isHost) { await sleep(700); if (!VS) return; const seed = Math.floor(Math.random() * 2147483647); link.send({ t:'start', seed }); beginVersus(seed); }
+  else { $('#vsWaitTitle').textContent = '🌐 Connected!'; $('#vsWaitText').textContent = 'Waiting for the host to start the race...'; $('#vsWait').classList.add('show'); }
+}
+function onVsMessage(d, from) {
+  if (!VS || !d || typeof d !== 'object') return;
+  if (VS.link.isHost) {
+    if (d.t === 'score' && VS.rows.has(from)) VS.rows.set(from, { coins:Math.max(0, Math.round(+d.coins) || 0), served:Math.max(0, Math.round(+d.served) || 0), done:!!d.done, left:false });
+  } else if (d.t === 'start' && Number.isFinite(+d.seed)) beginVersus(Math.floor(+d.seed));
+  else if (d.t === 'board' && Array.isArray(d.rows)) {
+    vsShow(d.rows.slice(0, 4).map(r => ({ id:String(r.id).slice(0, 24), coins:Math.max(0, Math.round(+r.coins) || 0), served:Math.max(0, Math.round(+r.served) || 0), done:!!r.done, left:!!r.left })), !!d.over);
+  }
+}
+function beginVersus(seed) {
+  if (!VS) return;
+  if (!VS.real) VS.real = save;           // remember the real save; the race never touches it
+  save = versusSave();
+  VS.done = false; VS.shownOver = false;
+  ['vsWait','vsEnd','pause'].forEach(id => $('#' + id).classList.remove('show'));
+  newDay();
+  G.target = VS_N; G.vsQueue = vsQueue(seed, VS_N); G.vipSeen = true;
+  if (VS.link.isHost) {
+    VS.rows = new Map([['host', { coins:0, served:0, done:false }]]);
+    VS.link.players.forEach(id => VS.rows.set(id, { coins:0, served:0, done:false }));
+  }
+  $('#vsBoard').style.display = 'block';
+  clearInterval(VS.timer); VS.timer = setInterval(vsTick, 500);
+  banner('🏁 Race! Most coins wins!'); sfx('rush');
+}
+function vsTick() {
+  if (!VS || !G) return;
+  const me = { coins:G.earned, served:G.served, done:VS.done };
+  if (VS.link.isHost) {
+    VS.rows.set('host', me);
+    const rows = [...VS.rows.entries()].map(([id, r]) => Object.assign({ id }, r));
+    const over = rows.every(r => r.done);
+    VS.link.send({ t:'board', rows, over });
+    vsShow(rows, over);
+  } else VS.link.send(Object.assign({ t:'score' }, me));
+}
+function vsShow(rows, over) {
+  if (!VS) return;
+  const me = VS.link.id || 'host';
+  $('#vsBoard').innerHTML = rows.map((r, i) => '<div class="vsrow' + (r.id === me ? ' me' : '') + '"><span>' + AVATARS[i % 4] + ' ' + (r.id === me ? 'You' : 'Player ' + (i + 1)) + (r.left ? ' (left)' : '') + '</span><b>🪙 ' + r.coins + (r.done ? ' ✅' : '') + '</b></div>').join('');
+  if (over && !VS.shownOver && VS.done) vsResults(rows);
+}
+function vsFinished() {
+  phase = 'vsdone'; VS.done = true; sfx('fan'); confetti(30);
+  $('#vsWaitTitle').textContent = '✅ Done!';
+  $('#vsWaitText').textContent = 'You earned 🪙 ' + G.earned + '. Waiting for the others to finish...';
+  $('#vsWait').classList.add('show');
+  vsTick();
+}
+function vsResults(rows) {
+  VS.shownOver = true; phase = 'vsdone';
+  const me = VS.link.id || 'host', sorted = rows.slice().sort((a, b) => b.coins - a.coins), best = sorted[0].coins;
+  const iWon = sorted.some(r => r.id === me && r.coins === best), tie = sorted.filter(r => r.coins === best).length > 1;
+  $('#vsTitle').textContent = iWon ? (tie ? "🤝 It's a tie!" : '🏆 You win!') : '🙂 Good game! Someone else won this time';
+  const idx = id => rows.findIndex(r => r.id === id);
+  $('#vsList').innerHTML = sorted.map((r, i) => '<div class="vsres' + (r.id === me ? ' me' : '') + '"><span>' + ['🥇','🥈','🥉','4️⃣'][i] + ' ' + AVATARS[idx(r.id) % 4] + ' ' + (r.id === me ? 'You' : 'Player ' + (idx(r.id) + 1)) + '</span><span>🪙 ' + r.coins + '</span></div>').join('');
+  $('#vsAgain').style.display = VS.link.isHost ? '' : 'none';
+  $('#vsHostNote').textContent = VS.link.isHost ? '' : 'Waiting for the host to start another race...';
+  $('#vsWait').classList.remove('show'); $('#pause').classList.remove('show'); $('#vsEnd').classList.add('show');
+  sfx('fan'); confetti(iWon ? 40 : 12);
+}
+function leaveVersus() {
+  if (!VS) return;
+  try { VS.link.close(); } catch (e) {}
+  clearInterval(VS.timer);
+  if (VS.real) save = VS.real;
+  VS = null; G = null; phase = 'menu'; paused = false;
+  ['pause','vsWait','vsEnd','shop'].forEach(id => $('#' + id).classList.remove('show'));
+  $('#vsBoard').style.display = 'none';
+  $('#menu').classList.add('show'); menuInfo(); renderHud();
+}
+$('#vsBtn').onclick = startVersus;
+$('#leaveBtn').onclick = leaveVersus; $('#vsLeave1').onclick = leaveVersus; $('#vsLeave2').onclick = leaveVersus;
+$('#vsAgain').onclick = () => {
+  if (!VS || !VS.link.isHost) return;
+  const seed = Math.floor(Math.random() * 2147483647);
+  VS.link.send({ t:'start', seed }); beginVersus(seed);
+};
 $('#playBtn').onclick = () => { sfx('pop'); newDay(); };
 let sure = 0;
 $('#newBtn').onclick = () => {
