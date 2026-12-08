@@ -126,6 +126,11 @@
   .fc.playable { filter:drop-shadow(0 0 9px #7cfc00); cursor:pointer; }
   .fc.dnew { filter:grayscale(.5) brightness(.75); }
   .tag { position:absolute; top:6px; left:50%; transform:translateX(-50%); background:#000c; color:#fff; font-size:9px; font-weight:800; padding:1px 6px; border-radius:6px; z-index:3; }
+  #nameq { position:fixed; inset:0; background:rgba(6,34,58,.9); display:none; place-items:center; z-index:9; text-align:center; }
+  #nameq .box { background:#1c1340; border:3px solid #ffcf3f; border-radius:18px; padding:24px 28px; width:min(400px,90vw); }
+  #nameq input { font-size:22px; padding:8px 12px; border-radius:10px; border:3px solid #6b4a1e; text-align:center; width:70%; font-family:inherit; }
+  #nameq .err { color:#ff9a9a; min-height:20px; margin:6px 0; }
+  .cdel { background:none; border:0; cursor:pointer; opacity:.35; font-size:12px; margin-left:6px; padding:0; } .cm:hover .cdel { opacity:1; }
   #botq { position:fixed; inset:0; background:rgba(6,34,58,.88); display:none; place-items:center; z-index:8; text-align:center; }
   #botq .box { background:#1c1340; border:3px solid #ffcf3f; border-radius:18px; padding:24px 28px; width:min(420px,90vw); }
   #botq .row { display:flex; gap:10px; justify-content:center; flex-wrap:wrap; } #botq .btn { font-size:20px; padding:10px 18px; }
@@ -186,6 +191,7 @@
   <div class="row"><button class="btn" id="online">🔗 Play online</button></div>
 </div></div>
 <div id="botq"></div>
+<div id="nameq"></div>
 <div id="pause"><div>⏸ Paused<br><small style="font-size:18px">Press P or Esc to keep playing</small></div></div>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -357,6 +363,28 @@
     const out = { cvs, w, hh }; texCache.set(key, out); return out;
   }
 
+  // ---------- nickname (asked before you play, so chat shows who is talking) ----------
+  let myName = ''; try { myName = localStorage.getItem('catanName') || ''; } catch (e) {}
+  const okName = (s) => /^[\p{L}\p{N}_\- ]{2,12}$/u.test(s);
+  const cleanName = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+  const pname = (p) => (G && G.names && G.names[p]) || PLAYERS[p].name;
+  const BOT_NAMES = ['Botty', 'Gizmo', 'Bolt'];
+  function askName() {
+    return new Promise((res) => {
+      if (okName(myName)) { res(myName); return; }
+      const el = $('nameq');
+      el.innerHTML = '<div class="box"><h2>👋 What is your nickname?</h2><p>Everyone in your game sees it in the chat. Please use a <b>nickname</b>, not your real name!</p><input id="nin" maxlength="12" placeholder="Nickname" autocomplete="off"><p class="err" id="nerr"></p><button class="btn" id="nok">Let\'s play!</button></div>';
+      el.style.display = 'grid'; const inp = $('nin'); setTimeout(() => inp.focus(), 50);
+      const go = () => {
+        const v = cleanName(inp.value);
+        if (!okName(v)) { $('nerr').textContent = 'Use 2 to 12 letters or numbers, please!'; return; }
+        myName = v; try { localStorage.setItem('catanName', v); } catch (e) {}
+        el.style.display = 'none'; res(v);
+      };
+      $('nok').onclick = go; inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+    });
+  }
+
   // ---------- state ----------
   const TILE_GAP = 7, TILE_DUR = 44, PORT_GAP = 6, PORT_DUR = 24, TOKEN_GAP = 6, TOKEN_DUR = 50;
   const COST = { r: { forest: 1, hills: 1 }, s: { forest: 1, hills: 1, pasture: 1, fields: 1 }, c: { fields: 2, mountains: 3 }, d: { pasture: 1, fields: 1, mountains: 1 } };
@@ -379,11 +407,11 @@
   const emptyHand = () => ({ forest: 0, hills: 0, pasture: 0, fields: 0, mountains: 0 });
   const emptyDev = () => ({ knight: 0, vp: 0, road: 0, plenty: 0, mono: 0 });
 
-  function startBoard(seed, n, myIndex, bots) {
+  function startBoard(seed, n, myIndex, bots, names) {
     board = makeBoard(seed); me = myIndex;
     G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1, cur: 0, dice: null, rc: 0, log: '', hands: [], winner: -1,
       robber: board.hexes.findIndex(h => h.type === 'desert'), deck: [], deckN: 25, dev: [], devNew: [], devPlayed: false, knights: [],
-      longest: { p: -1, len: 0 }, army: { p: -1, n: 0 }, offer: null, stealEv: null, bots: Array.from({ length: n }, (_, p) => !!(bots && bots.includes(p))), discard: {}, freeRoads: 0, after: 'main', victims: [], lastRoll: 0 };
+      longest: { p: -1, len: 0 }, army: { p: -1, n: 0 }, offer: null, names: Array.from({ length: n }, (_, p) => (names && names[p]) || ''), stealEv: null, bots: Array.from({ length: n }, (_, p) => !!(bots && bots.includes(p))), discard: {}, freeRoads: 0, after: 'main', victims: [], lastRoll: 0 };
     for (let p = 0; p < n; p++) { G.hands.push(emptyHand()); G.dev.push(emptyDev()); G.devNew.push(emptyDev()); G.knights.push(0); }
     [14, 5, 2, 2, 2].forEach((c, i) => { for (let j = 0; j < c; j++) G.deck.push(DKEYS[i]); });
     shuffle(G.deck, Math.random);
@@ -429,7 +457,7 @@
   const total = (p) => pts(p) + G.dev[p].vp;
   const cards = (p) => RKEYS.reduce((a, k) => a + G.hands[p][k], 0);
   const devCount = (p) => DKEYS.reduce((a, k) => a + G.dev[p][k], 0);
-  const nm = (p) => PLAYERS[p].dot + ' ' + PLAYERS[p].name + (G && G.bots && G.bots[p] ? ' 🤖' : '');
+  const nm = (p) => PLAYERS[p].dot + ' ' + pname(p) + (G && G.bots && G.bots[p] ? ' 🤖' : '');
   function count(p, k) { return k === 'r' ? G.roads.filter(r => r.p === p).length : G.settles.filter(s => s.p === p && (k === 'c') === !!s.city).length; }
   function canAfford(p, k) {
     if (k === 'r' && G.freeRoads > 0) return count(p, 'r') < LIMIT.r;
@@ -479,12 +507,12 @@
     if (big >= 3 && big > A.n) { const w = G.knights.indexOf(big); if (w !== A.p) msgs.push(`🛡️ ${nm(w)} has the Largest Army! (${big})`); G.army = { p: w, n: big }; }
     msgs.forEach(sys);
   }
-  function sys(text) { addChat(-1, text); if (link && link.isHost) link.send({ type: 'chat', p: -1, t: text }); }
+  function sys(text) { const e = addChat(-1, text); if (link && link.isHost) link.send({ type: 'chat', p: -1, t: text, id: e.id }); }
   function finish() {
     if (!inSetup()) {
       updateAwards();
       const c = G.cur;
-      if (G.phase !== 'over' && total(c) >= 10) { G.phase = 'over'; G.winner = c; G.log = `🏆 ${PLAYERS[c].name} wins with ${total(c)} points!`; sndDone(); sys(G.log); }
+      if (G.phase !== 'over' && total(c) >= 10) { G.phase = 'over'; G.winner = c; G.log = `🏆 ${pname(c)} wins with ${total(c)} points!`; sndDone(); sys(G.log); }
     }
     if (link && link.isHost) link.send(snapshot());
     refreshUI(); return true;
@@ -495,7 +523,7 @@
   function apply(p, m) {
     if (!m) return false;
     if (m.k === 'cheatwin' && ready() && G.phase !== 'over') {   // CHEAT: the next player wins, so you can test the board flip
-      const w = (p + 1) % G.n; G.phase = 'over'; G.winner = w; G.log = `🏆 ${PLAYERS[w].name} wins! (cheat)`; sndDone();
+      const w = (p + 1) % G.n; G.phase = 'over'; G.winner = w; G.log = `🏆 ${pname(w)} wins! (cheat)`; sndDone();
       if (link && link.isHost) link.send(snapshot()); refreshUI(); return true;
     }
     if (!ready() || G.phase === 'over') return false;
@@ -510,7 +538,7 @@
       if (tot !== G.discard[p]) return false;
       for (const k of RKEYS) H[k] -= res[k];
       delete G.discard[p]; sys(`${nm(p)} discarded ${tot} cards`); beep(300, 150, 0.1, 'triangle', 0.1);
-      if (!pendingDiscards().length) { G.phase = 'robber'; G.log = `🏴‍☠️ ${PLAYERS[G.cur].name} moves the robber!`; }
+      if (!pendingDiscards().length) { G.phase = 'robber'; G.log = `🏴‍☠️ ${pname(G.cur)} moves the robber!`; }
       return finish();
     }
     if (m.k === 'accept' || m.k === 'decline') {
@@ -525,7 +553,7 @@
       const A = G.hands[o.from];
       if (!RKEYS.every(k => A[k] >= (o.give[k] || 0) && H[k] >= (o.want[k] || 0))) return false;
       for (const k of RKEYS) { A[k] += (o.want[k] || 0) - (o.give[k] || 0); H[k] += (o.give[k] || 0) - (o.want[k] || 0); }
-      G.offer = null; G.log = `🤝 ${PLAYERS[o.from].name} and ${PLAYERS[p].name} made a trade!`; sys(G.log); sndDone();
+      G.offer = null; G.log = `🤝 ${pname(o.from)} and ${pname(p)} made a trade!`; sys(G.log); sndDone();
       return finish();
     }
     if (p !== curPlayer()) return false;
@@ -548,13 +576,13 @@
       if (!['knight', 'road', 'plenty', 'mono'].includes(d) || !canPlayDev(p, d)) return false;
       if (d === 'plenty') {
         if (!RKEYS.includes(m.a) || !RKEYS.includes(m.b)) return false;
-        H[m.a]++; H[m.b]++; G.log = `🎁 ${PLAYERS[p].name} took ${RICON[m.a]} ${RICON[m.b]} from the bank`;
+        H[m.a]++; H[m.b]++; G.log = `🎁 ${pname(p)} took ${RICON[m.a]} ${RICON[m.b]} from the bank`;
       } else if (d === 'mono') {
         if (!RKEYS.includes(m.r)) return false;
         let got = 0; for (let q = 0; q < G.n; q++) if (q !== p) { got += G.hands[q][m.r]; G.hands[q][m.r] = 0; }
-        H[m.r] += got; G.log = `💰 ${PLAYERS[p].name} played Monopoly and took ${got} ${RICON[m.r]}`;
-      } else if (d === 'road') { G.freeRoads = 2; G.log = `🛣️ ${PLAYERS[p].name} can build 2 free roads!`; }
-      else { G.knights[p]++; G.after = ph; G.phase = 'robber'; G.log = `⚔️ ${PLAYERS[p].name} played a Knight!`; }
+        H[m.r] += got; G.log = `💰 ${pname(p)} played Monopoly and took ${got} ${RICON[m.r]}`;
+      } else if (d === 'road') { G.freeRoads = 2; G.log = `🛣️ ${pname(p)} can build 2 free roads!`; }
+      else { G.knights[p]++; G.after = ph; G.phase = 'robber'; G.log = `⚔️ ${pname(p)} played a Knight!`; }
       G.dev[p][d]--; G.devPlayed = true; sys(G.log); sndDone();
       if (d === 'road' && !anyRoadSpot(p)) G.freeRoads = 0;
       return finish();
@@ -566,7 +594,7 @@
       G.dice = [d1, d2]; G.rc++; G.lastRoll = sum; G.phase = 'main'; G.after = 'main'; startDice();
       if (sum === 7) {
         for (let q = 0; q < G.n; q++) if (cards(q) > 7) G.discard[q] = Math.floor(cards(q) / 2);
-        const names = pendingDiscards().map(q => PLAYERS[q].name);
+        const names = pendingDiscards().map(q => pname(q));
         G.phase = names.length ? 'discard' : 'robber';
         G.log = names.length ? `🎲 7! The robber comes! ${names.join(', ')} must discard half 😬` : `🎲 7! Move the robber! 🏴‍☠️`;
       } else {
@@ -584,7 +612,7 @@
       if (m.k !== 'move' || !Number.isInteger(m.h) || !board.hexes[m.h] || m.h === G.robber) return false;
       G.robber = m.h; beep(150, 60, 0.25, 'triangle', 0.25);
       const vic = []; for (const s of G.settles) if (s.p !== p && board.hexes[m.h].vs.includes(s.v) && cards(s.p) > 0 && !vic.includes(s.p)) vic.push(s.p);
-      G.log = `🏴‍☠️ ${PLAYERS[p].name} moved the robber`;
+      G.log = `🏴‍☠️ ${pname(p)} moved the robber`;
       if (vic.length) { G.victims = vic; G.phase = 'steal'; G.log += ': pick a card to steal! 🃏'; } else G.phase = G.after;
       return finish();
     }
@@ -592,7 +620,7 @@
       if (m.k !== 'steal' || !G.victims.includes(m.q) || cards(m.q) < 1) return false;
       const c = pickCard(m.q); G.hands[m.q][c]--; H[c]++; G.phase = G.after; G.victims = [];
       G.stealEv = { id: (G.stealEv ? G.stealEv.id : 0) + 1, from: m.q, to: p, card: c, i: Math.max(0, Math.floor(+m.i || 0)) };
-      G.log = `🏴‍☠️ ${PLAYERS[p].name} stole a card from ${PLAYERS[m.q].name}`; sys(G.log);
+      G.log = `🏴‍☠️ ${pname(p)} stole a card from ${pname(m.q)}`; sys(G.log);
       return finish();
     }
 
@@ -606,12 +634,12 @@
       if (!canAfford(p, 'd')) return false;
       for (const r of RKEYS) H[r] -= COST.d[r] || 0;
       const c = G.deck.pop(); G.deckN = G.deck.length; G.dev[p][c]++; G.devNew[p][c]++;
-      G.log = `🃏 ${PLAYERS[p].name} bought a development card`; sndHouse(); return finish();
+      G.log = `🃏 ${pname(p)} bought a development card`; sndHouse(); return finish();
     }
     if (m.k === 'bank') {
       if (!RKEYS.includes(m.give) || !RKEYS.includes(m.get) || m.give === m.get) return false;
       const r = rate(p, m.give); if (H[m.give] < r) return false;
-      H[m.give] -= r; H[m.get]++; G.log = `🏦 ${PLAYERS[p].name} traded ${RICON[m.give].repeat(r)} for ${RICON[m.get]}`; sys(G.log); sndPort();
+      H[m.give] -= r; H[m.get]++; G.log = `🏦 ${pname(p)} traded ${RICON[m.give].repeat(r)} for ${RICON[m.get]}`; sys(G.log); sndPort();
       return finish();
     }
     if (m.k === 'offer') {
@@ -643,7 +671,7 @@
   const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v, x.city ? 1 : 0]), r: G.roads.map(x => [x.p, x.a, x.b]),
     i: G.i, ph: G.phase, lv: G.lastV, cur: G.cur, h: G.hands, d: G.dice, rc: G.rc, log: G.log, w: G.winner,
     rb: G.robber, dv: G.dev, dn: G.devNew, dp: G.devPlayed, kn: G.knights, lg: G.longest, ar: G.army, of: G.offer, dc: G.discard,
-    fr: G.freeRoads, af: G.after, vc: G.victims, dk: G.deck.length, lr: G.lastRoll, bt: G.bots, se: G.stealEv });
+    fr: G.freeRoads, af: G.after, vc: G.victims, dk: G.deck.length, lr: G.lastRoll, bt: G.bots, se: G.stealEv, nms: G.names });
   // guests get the whole picture from the host
   function takeState(d) {
     if (!G) return;
@@ -652,7 +680,7 @@
     G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oR ? G.roads[i].t : frame }));
     G.i = d.i; G.phase = d.ph; G.lastV = d.lv; G.cur = d.cur; G.hands = d.h; G.dice = d.d; G.rc = d.rc; G.log = d.log; G.winner = d.w;
     G.robber = d.rb; G.dev = d.dv; G.devNew = d.dn; G.devPlayed = d.dp; G.knights = d.kn; G.longest = d.lg; G.army = d.ar; G.offer = d.of;
-    G.discard = d.dc; G.freeRoads = d.fr; G.after = d.af; G.victims = d.vc; G.deckN = d.dk; G.lastRoll = d.lr; G.bots = d.bt; G.stealEv = d.se;
+    G.discard = d.dc; G.freeRoads = d.fr; G.after = d.af; G.victims = d.vc; G.deckN = d.dk; G.lastRoll = d.lr; G.bots = d.bt; G.stealEv = d.se; G.names = d.nms;
     if (G.rc !== oRc) startDice();
     if (G.robber !== oRb) beep(150, 60, 0.25, 'triangle', 0.25);
     if (G.settles.length > oS || G.settles.filter(s => s.city).length > oC) sndHouse();
@@ -734,25 +762,36 @@
   // ---------- chat + trading panel ----------
   let chatLog = [], unread = 0, chatOpen = false, chatTab = 'chat', lastChatAt = {}, toastT = 0;
   let tf = { give: emptyHand(), want: emptyHand(), to: -1, bGive: '', bGet: '' }, pick = null, dsc = emptyHand(), dscKey = '';
+  let chatSeq = 0;
   function appendChat(e) {
     const log = $('clog'), d = document.createElement('div'); d.className = 'cm' + (e.p < 0 ? ' sys' : '');
-    if (e.p >= 0) { const s = document.createElement('b'); s.style.color = PLAYERS[e.p].c; s.textContent = PLAYERS[e.p].name + ': '; d.appendChild(s); }
+    if (e.p >= 0) { const s = document.createElement('b'); s.style.color = PLAYERS[e.p].c; s.textContent = pname(e.p) + ': '; d.appendChild(s); }
     d.appendChild(document.createTextNode(e.t));   // plain text only, so nobody can sneak code in
+    if (e.p >= 0 && (me === -1 || e.p === me)) { const x = document.createElement('button'); x.className = 'cdel'; x.textContent = '🗑'; x.title = 'Delete my message'; x.dataset.del = e.id; d.appendChild(x); }
     log.appendChild(d); log.scrollTop = log.scrollHeight;
   }
   function renderChatLog() { $('clog').innerHTML = ''; chatLog.forEach(appendChat); $('cbadge').textContent = ''; }
-  function addChat(p, t) {
-    const e = { p, t }; chatLog.push(e); if (chatLog.length > 200) chatLog.shift(); appendChat(e);
+  function addChat(p, t, id) {
+    const e = { p, t, id: id === undefined ? ++chatSeq : id }; chatSeq = Math.max(chatSeq, e.id);
+    chatLog.push(e); if (chatLog.length > 200) chatLog.shift(); appendChat(e);
     if (!chatOpen) {
       unread++; $('cbadge').textContent = unread;
-      const tt = $('toast'); tt.textContent = (p >= 0 ? PLAYERS[p].name + ': ' : '') + t; tt.style.opacity = 1;
+      const tt = $('toast'); tt.textContent = (p >= 0 ? pname(p) + ': ' : '') + t; tt.style.opacity = 1;
       clearTimeout(toastT); toastT = setTimeout(() => { tt.style.opacity = 0; }, 5000);
     }
+    return e;
+  }
+  const bcast = (e) => { if (link && link.isHost) link.send({ type: 'chat', p: e.p, t: e.t, id: e.id }); };
+  // only the person who wrote a message can delete it
+  function delChat(id, by) {
+    const i = chatLog.findIndex(e => e.id === id); if (i < 0) return false;
+    if (chatLog[i].p < 0 || chatLog[i].p !== by) return false;
+    chatLog.splice(i, 1); renderChatLog(); if (link && link.isHost) link.send({ type: 'chatdel', id }); return true;
   }
   function sendChat() {
     const inp = $('cinput'), t = inp.value.trim().slice(0, 120); if (!t || !G) return; inp.value = '';
     if (link && !link.isHost) link.send({ type: 'chat', t });
-    else { const p = link ? 0 : viewer(); addChat(p, t); if (link) link.send({ type: 'chat', p, t }); }
+    else { const p = link ? 0 : viewer(); bcast(addChat(p, t)); botHear(p, t); }
   }
   function toggleChat(open) {
     chatOpen = open === undefined ? !chatOpen : open;
@@ -775,8 +814,8 @@
       h += `<div class="offer"><b>${nm(o.from)} offers</b><div class="big">${icons(o.give)} ➜ ${icons(o.want)}</div><small>${o.to >= 0 ? 'only for ' + nm(o.to) : 'for anyone'}</small><div class="row">`;
       for (const q of elig) {
         if (me !== -1 && q !== me) continue;
-        if (o.no.includes(q)) { h += `<small>${PLAYERS[q].name} said no</small>`; continue; }
-        h += `<button class="btn" data-act="acc" data-q="${q}">✅ ${me === -1 ? PLAYERS[q].name + ' accepts' : 'Accept'}</button><button class="btn no" data-act="dec" data-q="${q}">❌ ${me === -1 ? PLAYERS[q].name : 'No thanks'}</button>`;
+        if (o.no.includes(q)) { h += `<small>${pname(q)} said no</small>`; continue; }
+        h += `<button class="btn" data-act="acc" data-q="${q}">✅ ${me === -1 ? pname(q) + ' accepts' : 'Accept'}</button><button class="btn no" data-act="dec" data-q="${q}">❌ ${me === -1 ? pname(q) : 'No thanks'}</button>`;
       }
       if (me === -1 || me === o.from) h += `<button class="btn no" data-act="cancel">Cancel offer</button>`;
       h += `</div></div>`;
@@ -842,7 +881,7 @@
       if (G.phase === 'settle') s = mine ? `${P.dot} ${P.name}, your turn: place a house 🏠` : `${P.dot} ${P.name} is placing a house…`;
       else if (G.phase === 'road') s = mine ? `${P.dot} ${P.name}: now place a road 🛣️` : `${P.dot} ${P.name} is placing a road…`;
       else if (G.phase === 'roll') s = mine ? `${P.dot} ${P.name}, roll the dice! 🎲 (or play a Knight first)` : `${P.dot} ${P.name} is about to roll…`;
-      else if (G.phase === 'discard') s = `Waiting for ${pendingDiscards().map(q => PLAYERS[q].name).join(', ')} to discard… 🃏`;
+      else if (G.phase === 'discard') s = `Waiting for ${pendingDiscards().map(q => pname(q)).join(', ')} to discard… 🃏`;
       else if (G.phase === 'robber') s = mine ? `${P.dot} ${P.name}: click a tile to move the robber 🏴‍☠️` : `${P.dot} ${P.name} is moving the robber…`;
       else if (G.phase === 'steal') s = mine ? `${P.dot} ${P.name}: pick who to steal from` : `${P.dot} ${P.name} is stealing…`;
       else if (G.freeRoads > 0) s = mine ? `${P.dot} ${P.name}: place a free road 🛣️ (${G.freeRoads} left)` : `${P.dot} ${P.name} is building free roads…`;
@@ -903,7 +942,7 @@
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
     fb.textContent = flipTarget ? '🔄 Put the board back' : '(╯°□°)╯︵ ┻━┻  Flip the board!'; fb.disabled = flipTarget ? fl.phase !== 'gone' : fl.phase !== 'idle';
     $('plist').innerHTML = Array.from({ length: G.n }, (_, p) =>
-      `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${PLAYERS[p].name}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.knights[p] ? ' · ⚔️' + G.knights[p] : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}</div>`).join('');
+      `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.knights[p] ? ' · ⚔️' + G.knights[p] : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}</div>`).join('');
     if (diceT < 0) renderDice();
     layoutHud(); status(); renderModal(); renderTrade(); checkSteal(); scheduleBot();
   }
@@ -1240,7 +1279,22 @@
   }
 
   // ---------- computer players (bots) ----------
-  let botTimer = 0, botFails = 0;
+  let botTimer = 0, botFails = 0, botSpare = {}, botOfferAt = 0;
+  // Bots do not chatter. They only trade, and they answer if you talk to them (like 'Botty, don't rob me').
+  function botHear(from, text) {
+    if (!G || (link && !link.isHost) || !G.bots || !G.bots.some(Boolean) || isBot(from)) return;
+    const low = text.toLowerCase();
+    let b = G.bots.findIndex((x, p) => x && low.includes(pname(p).toLowerCase()));
+    if (b < 0 && /\bbots?\b|robot|computer/.test(low)) b = G.bots.findIndex(Boolean);
+    if (b < 0) return;
+    const neg = /(don'?t|do not|dont|never|stop|please not|not to|no more)/.test(low), spot = /(rob|robber|steal|thief|pirate|ghost|there|here|\bme\b|\bmy\b|leave)/.test(low), pos = /(rob me|go ahead|you can rob|it'?s ok|its ok)/.test(low);
+    let reply;
+    if (neg && spot) { botSpare[from] = true; reply = `Okay ${pname(from)}, I won't go there! 🤖`; }
+    else if (pos) { delete botSpare[from]; reply = 'Okay, no promises anymore! 😈'; }
+    else if (/trad/.test(low)) reply = 'Make me an offer in the Trade tab! 🔁';
+    else reply = 'Beep boop! I only trade, but you can ask me not to go there 🤖';
+    setTimeout(() => bcast(addChat(b, reply)), 700);
+  }
   const isBot = (p) => !!(G && G.bots && G.bots[p]);
   const dots = (h) => h.num ? 6 - Math.abs(7 - h.num) : 0;
   function vscore(v) {   // how good is a corner? lots of dots + different resources
@@ -1291,18 +1345,19 @@
       }
       p = curPlayer(); if (!isBot(p)) return;
       const H = G.hands[p];
-      if (ph === 'settle') { let best = -1, bs = -1; board.verts.forEach((_, v) => { if (legalSpot(p, { k: 's', v })) { const sc = vscore(v) + Math.random(); if (sc > bs) { bs = sc; best = v; } } }); act = { k: 's', v: best }; }
+      if (ph === 'settle') { let best = -1, bs = -1; board.verts.forEach((_, v) => { if (legalSpot(p, { k: 's', v })) { const sc = vscore(v) + Math.random() * 6; if (sc > bs) { bs = sc; best = v; } } }); act = { k: 's', v: best }; }
       else if (ph === 'road') { act = bestRoad(p); }
       else if (ph === 'roll') act = { k: 'roll' };
       else if (ph === 'robber') {
         let best = -1, bs = -1e9;
         board.hexes.forEach((h, i) => { if (i === G.robber) return; let sc = Math.random();
-          for (const s of G.settles) if (h.vs.includes(s.v)) sc += (s.p === p ? -3 : 1) * dots(h) * (s.city ? 2 : 1);
+          for (const s of G.settles) if (h.vs.includes(s.v)) sc += (s.p === p ? -3 : botSpare[s.p] ? -40 : 1) * dots(h) * (s.city ? 2 : 1);
           if (sc > bs) { bs = sc; best = i; } });
         act = { k: 'move', h: best };
-      } else if (ph === 'steal') { const q = G.victims.reduce((a, b) => cards(b) > cards(a) ? b : a); act = { k: 'steal', q, i: Math.floor(Math.random() * cards(q)) }; }
+      } else if (ph === 'steal') { const pool = G.victims.filter(x => !botSpare[x]), q = (pool.length ? pool : G.victims).reduce((a, b) => cards(b) > cards(a) ? b : a); act = { k: 'steal', q, i: Math.floor(Math.random() * cards(q)) }; }
       else if (ph === 'main') act = botMain(p);
     }
+    if (act && act.k === 'wait') { botTimer = setTimeout(() => { botTimer = 0; botStep(); }, 1500); return; }
     if (!act || !apply(p, act)) {
       botFails++;
       if (botFails > 2 && G.phase === 'main' && isBot(curPlayer())) { botFails = 0; apply(curPlayer(), { k: 'end' }); }
@@ -1311,7 +1366,9 @@
   }
   function botMain(p) {
     const H = G.hands[p];
+    if (G.offer && G.offer.from === p) return Date.now() - botOfferAt < 9000 ? { k: 'wait' } : { k: 'cancel' };   // wait for answers to my trade offer
     if (G.freeRoads > 0) { const r = bestRoad(p); return r || { k: 'endfree' }; }
+    if (Math.random() < 0.25) return { k: 'end' };   // sometimes the bot just gives up its turn
     // development cards
     if (!G.devPlayed) {
       if (canPlayDev(p, 'knight') && (G.settles.some(s => s.p === p && board.hexes[G.robber].vs.includes(s.v)) || Math.random() < 0.5)) return { k: 'play', d: 'knight' };
@@ -1319,16 +1376,20 @@
       if (canPlayDev(p, 'mono')) { let r = RKEYS[0], m = -1; for (const k of RKEYS) { const n = G.hands.reduce((a, h, q) => a + (q === p ? 0 : h[k]), 0); if (n > m) { m = n; r = k; } } if (m >= 2) return { k: 'play', d: 'mono', r }; }
       if (canPlayDev(p, 'road') && anyRoadSpot(p) && count(p, 'r') < 13) return { k: 'play', d: 'road' };
     }
-    if (canAfford(p, 'c') && G.settles.some(s => s.p === p && !s.city)) {
+    if (canAfford(p, 'c') && Math.random() < 0.65 && G.settles.some(s => s.p === p && !s.city)) {
       let best = -1, bs = -1; G.settles.forEach(s => { if (s.p === p && !s.city) { const sc = vscore(s.v); if (sc > bs) { bs = sc; best = s.v; } } }); return { k: 'c', v: best };
     }
-    if (canAfford(p, 's')) { let best = -1, bs = -1; board.verts.forEach((_, v) => { if (legalSpot(p, { k: 's', v })) { const sc = vscore(v) + Math.random(); if (sc > bs) { bs = sc; best = v; } } }); if (best >= 0) return { k: 's', v: best }; }
+    if (canAfford(p, 's')) { let best = -1, bs = -1; board.verts.forEach((_, v) => { if (legalSpot(p, { k: 's', v })) { const sc = vscore(v) + Math.random() * 5; if (sc > bs) { bs = sc; best = v; } } }); if (best >= 0) return { k: 's', v: best }; }
     // trade with the bank for what is missing
     const g = botGoal(p), miss = RKEYS.find(r => g.need[r] > 0);
-    if (miss) for (const r of RKEYS) { const rt = rate(p, r); if (r !== miss && H[r] - (g.cost[r] || 0) >= rt) return { k: 'bank', give: r, get: miss }; }
+    if (miss && Math.random() < 0.5) for (const r of RKEYS) { const rt = rate(p, r); if (r !== miss && H[r] - (g.cost[r] || 0) >= rt) return { k: 'bank', give: r, get: miss }; }
     const noSpot = !board.verts.some((_, v) => legalV(v) && conn(p, v));
     if (canAfford(p, 'r') && count(p, 'r') < 14 && (noSpot || (H.forest > 2 && H.hills > 2))) { const r = bestRoad(p); if (r) return r; }
-    if (canAfford(p, 'd') && cards(p) >= 5) return { k: 'buydev' };
+    if (canAfford(p, 'd') && cards(p) >= 5 && Math.random() < 0.5) return { k: 'buydev' };
+    if (!G.offer && Math.random() < 0.45) {   // bots love to trade: offer 1 spare card for 1 they need
+      const sur = RKEYS.find(r => H[r] - (g.cost[r] || 0) >= 2);
+      if (miss && sur && miss !== sur) { botOfferAt = Date.now(); return { k: 'offer', give: { [sur]: 1 }, want: { [miss]: 1 }, to: -1 }; }
+    }
     if (cards(p) > 7) { const r = RKEYS.find(k => H[k] >= rate(p, k) + 2); if (r) return { k: 'bank', give: r, get: RKEYS.reduce((a, b) => H[b] < H[a] ? b : a) }; }
     return { k: 'end' };
   }
@@ -1394,7 +1455,7 @@
   // ---------- board flip ----------
   function setFlip(to, by, broadcast) {
     if (to ? fl.phase !== 'idle' : fl.phase !== 'gone') return;
-    flipTarget = to; flipAt = frame; flipBy = by >= 0 ? PLAYERS[by].name : 'A player';
+    flipTarget = to; flipAt = frame; flipBy = by >= 0 ? pname(by) : 'A player';
     if (to) startFlipOut(); else startFlipBack();
     if (broadcast && link && link.isHost) link.send({ type: 'flip', to, by });
     refreshUI();
@@ -1412,7 +1473,7 @@
   $('newGame').onclick = () => { if (link) { try { link.close(); } catch (e) {} link = null; } $('start').style.display = 'grid'; };
   document.querySelectorAll('#start [data-n]').forEach(b => b.onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, +b.dataset.n, -1); });
 
-  document.querySelectorAll('#start [data-bots]').forEach(b => b.onclick = () => { link = null; const nb = +b.dataset.bots; startBoard((Math.random() * 1e9) | 0, 1 + nb, 0, Array.from({ length: nb }, (_, i) => i + 1)); });
+  document.querySelectorAll('#start [data-bots]').forEach(b => b.onclick = async () => { await askName(); link = null; const nb = +b.dataset.bots; startBoard((Math.random() * 1e9) | 0, 1 + nb, 0, Array.from({ length: nb }, (_, i) => i + 1), [myName, ...BOT_NAMES.slice(0, nb)]); });
 
   // ---------- online ----------
   function askBots(max) {
@@ -1426,18 +1487,21 @@
   $('online').onclick = async () => {
     $('start').style.display = 'none';
     try {
+      await askName();
       const l = await Jaw.link.lobby({ players: 4 }); // the host can press Start with 2, 3 or 4 players
       if (!l) { $('start').style.display = 'grid'; return; }
       link = l;
       link.on('message', (d, from) => {
         if (!d) return;
-        if (d.type === 'start' && !link.isHost) { ids = d.ids; startBoard(d.seed, d.n, d.ids.indexOf(link.id), d.bots); }
+        if (d.type === 'start' && !link.isHost) { ids = d.ids; startBoard(d.seed, d.n, d.ids.indexOf(link.id), d.bots, d.names); link.send({ type: 'hello', name: myName }); }
         else if (d.type === 'state' && !link.isHost) takeState(d);
+        else if (d.type === 'chatdel') { if (link.isHost) { const idx = ids.indexOf(from); if (idx >= 0) delChat(d.id, idx); } else { chatLog = chatLog.filter(e => e.id !== d.id); renderChatLog(); } }
+        else if (d.type === 'hello' && link.isHost && G) { const idx = ids.indexOf(from), v = cleanName(d.name); if (idx > 0 && okName(v)) { G.names[idx] = v; link.send(snapshot()); refreshUI(); } }
         else if (d.type === 'flip' && !link.isHost) setFlip(d.to, d.by, false);
         else if (d.type === 'flipreq' && link.isHost && G) setFlip(d.to, ids.indexOf(from), true);
         else if (d.type === 'chat') {
-          if (link.isHost) { const idx = ids.indexOf(from), now = Date.now(); if (idx >= 0 && typeof d.t === 'string' && now - (lastChatAt[idx] || 0) > 400) { lastChatAt[idx] = now; const tx = d.t.trim().slice(0, 120); if (tx) { addChat(idx, tx); link.send({ type: 'chat', p: idx, t: tx }); } } }
-          else if (typeof d.t === 'string' && Number.isInteger(d.p) && d.p >= -1 && d.p < 4) addChat(d.p, d.t.slice(0, 200));
+          if (link.isHost) { const idx = ids.indexOf(from), now = Date.now(); if (idx >= 0 && typeof d.t === 'string' && now - (lastChatAt[idx] || 0) > 400) { lastChatAt[idx] = now; const tx = d.t.trim().slice(0, 120); if (tx) { const e = addChat(idx, tx); bcast(e); botHear(idx, tx); } } }
+          else if (typeof d.t === 'string' && Number.isInteger(d.p) && d.p >= -1 && d.p < 4) addChat(d.p, d.t.slice(0, 200), Number.isInteger(d.id) ? d.id : undefined);
         }
         else if (d.type === 'act' && link.isHost && G) { const idx = ids.indexOf(from); if (idx >= 0) apply(idx, d.m); }
       });
@@ -1447,8 +1511,9 @@
         ids = ['host', ...link.players];
         const nb = ids.length < 4 ? await askBots(4 - ids.length) : 0, bots = Array.from({ length: nb }, (_, i) => ids.length + i);
         const seed = (Math.random() * 1e9) | 0;
-        link.send({ type: 'start', seed, n: ids.length + nb, ids, bots });
-        startBoard(seed, ids.length + nb, 0, bots);
+        const names = [myName, ...ids.slice(1).map(() => ''), ...BOT_NAMES.slice(0, nb)];
+        link.send({ type: 'start', seed, n: ids.length + nb, ids, bots, names });
+        startBoard(seed, ids.length + nb, 0, bots, names);
       } else say('Connected! Waiting for the host… ⏳');
     } catch (e) { say('Could not start online play 😕'); $('start').style.display = 'grid'; }
   };
@@ -1456,6 +1521,7 @@
   $('cclose').onclick = () => toggleChat(false);
   $('csend').onclick = sendChat;
   document.querySelectorAll('#chat .tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  $('clog').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; const id = +b.dataset.del; if (link && !link.isHost) link.send({ type: 'chatdel', id }); else delChat(id, me === -1 ? viewer() : me); });
   $('tpane').addEventListener('click', onAct); $('modal').addEventListener('click', onAct);
   buildDice(); renderDice(); say('');
 })();
