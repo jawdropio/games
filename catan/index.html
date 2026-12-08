@@ -119,6 +119,17 @@
   .chip.off { opacity:.4; }
   #toast { position:fixed; left:12px; top:46px; max-width:min(300px,70vw); background:#000c; border-radius:10px; padding:6px 10px; font-size:14px; z-index:5; opacity:0; transition:opacity .4s; pointer-events:none; }
   #modal { position:fixed; left:50%; top:36%; transform:translate(-50%,-50%); z-index:8; display:none; background:#1c1340; border:3px solid #ffcf3f; border-radius:16px; padding:14px 20px; min-width:270px; text-align:center; box-shadow:0 12px 40px #000c; }
+  #modal.wide { top:44%; min-width:min(460px,92vw); max-width:92vw; }
+  #modal.pop { animation:mpop .45s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes mpop { from { scale:.5; opacity:0; } }
+  #modal .tr { display:flex; align-items:center; justify-content:center; gap:14px; margin:8px 0; flex-wrap:wrap; }
+  #modal .arrow { font-size:28px; }
+  #modal .tcards { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin:6px 0 10px; }
+  .tcard.rc { width:50px; height:70px; position:relative; overflow:visible; }
+  .tcard.rc svg { border-radius:5px; }
+  .tcard b { position:absolute; right:-7px; bottom:-7px; background:#111; color:#fff; border-radius:50%; min-width:22px; height:22px; display:grid; place-items:center; font-size:12px; border:2px solid #fff; z-index:3; }
+  .tcard.need { box-shadow:0 0 0 3px #7cfc00, 0 0 12px #7cfc00; }
+  #modal .tblock { background:#0004; border-radius:12px; padding:8px 10px; margin-top:8px; }
   #modal h3 { margin:0 0 6px; }
   #modal .row { display:flex; gap:8px; justify-content:center; margin:8px 0; }
   #modal .cnt { justify-content:center; }
@@ -556,6 +567,16 @@
       G.offer = null; G.log = `🤝 ${pname(o.from)} and ${pname(p)} made a trade!`; sys(G.log); sndDone();
       return finish();
     }
+    if (m.k === 'counter') {   // someone answers an offer with a changed offer
+      const o = G.offer;
+      if (!o || ph !== 'main' || p === o.from || (o.to >= 0 && o.to !== p)) return false;
+      const give = emptyHand(), want = emptyHand(); let g = 0, w = 0;
+      for (const k of RKEYS) { give[k] = Math.max(0, Math.floor(+(m.give || {})[k] || 0)); want[k] = Math.max(0, Math.floor(+(m.want || {})[k] || 0)); g += give[k]; w += want[k]; if (give[k] > H[k] || (give[k] && want[k])) return false; }
+      if (!g || !w) return false;
+      G.offer = { from: p, give, want, to: o.from, no: [] };
+      sys(`${nm(p)} wants to change the offer: ${RKEYS.map(k => RICON[k].repeat(give[k])).join('')} for ${RKEYS.map(k => RICON[k].repeat(want[k])).join('')}`);
+      return finish();
+    }
     if (p !== curPlayer()) return false;
 
     if (inSetup()) {
@@ -834,6 +855,25 @@
   }
 
   // ---------- pop-up questions (discard, steal, development cards) ----------
+  let counterQ = -1, cf = { give: emptyHand(), want: emptyHand() }, lastOfferKey = '', newOffer = false;
+  const tcards = (h, hl) => RKEYS.filter(k => h[k]).map(k => `<div class="rc tcard${hl && hl[k] ? ' need' : ''}">${cardSVG(k)}<b>×${h[k]}</b></div>`).join('') || '<small>nothing</small>';
+  function offerHTML() {
+    const o = G.offer; if (!o || G.phase !== 'main') { lastOfferKey = ''; return ''; }
+    const key = o.from + '|' + JSON.stringify(o.give) + '|' + JSON.stringify(o.want) + '|' + o.to;
+    const elig = Array.from({ length: G.n }, (_, q) => q).filter(q => q !== o.from && (o.to < 0 || o.to === q) && !o.no.includes(q) && (me === -1 || q === me));
+    if (!elig.length) return '';
+    if (key !== lastOfferKey) { lastOfferKey = key; counterQ = -1; newOffer = true; }
+    if (counterQ >= 0 && elig.includes(counterQ)) {   // changing the offer
+      const q = counterQ, clash = RKEYS.some(k => cf.give[k] && cf.want[k]), ok = RKEYS.some(k => cf.give[k]) && RKEYS.some(k => cf.want[k]) && !clash;
+      return `<h3>✏️ Change the offer</h3><p>${me === -1 ? nm(q) + ': ' : ''}Trade with ${nm(o.from)}</p><div class="tr"><div><small>I give</small>${RKEYS.map(k => counter('cg', k, cf.give[k], G.hands[q][k])).join('')}</div><div><small>I want</small>${RKEYS.map(k => counter('cw', k, cf.want[k], 9)).join('')}</div></div><button class="btn" data-act="csend" ${ok ? '' : 'disabled'}>Send my offer 📨</button> <button class="btn no" data-act="cback">Back</button>`;
+    }
+    let h = `<h3>🤝 ${nm(o.from)} wants to trade!</h3><div class="tr"><div><small>You get</small><div class="tcards">${tcards(o.give)}</div></div><div class="arrow">⇄</div><div><small>You give</small><div class="tcards">${tcards(o.want)}</div></div></div>`;
+    for (const q of elig) {
+      const hand = G.hands[q], pay = RKEYS.every(k => hand[k] >= (o.want[k] || 0)), they = RKEYS.every(k => G.hands[o.from][k] >= (o.give[k] || 0));
+      h += `<div class="tblock">${me === -1 ? '<b>' + nm(q) + '</b>' : ''}<small>Your cards (green = the ones they want)</small><div class="tcards">${tcards(hand, o.want)}</div><div class="row"><button class="btn" data-act="acc" data-q="${q}" ${pay && they ? '' : 'disabled'}>✅ Accept</button><button class="btn" data-act="cwin" data-q="${q}">✏️ Change offer</button><button class="btn no" data-act="dec" data-q="${q}">❌ Decline</button></div>${pay ? '' : '<small>You do not have the cards for this one.</small>'}</div>`;
+    }
+    return h;
+  }
   function renderModal() {
     const el = $('modal'), v = viewer(); let h = '';
     if (G.phase === 'discard' && G.discard[v] > 0 && (me === -1 || me === v)) {
@@ -847,7 +887,11 @@
       if (pick.d === 'plenty') h = `<h3>🎁 Year of Plenty</h3><p>Pick 2 cards from the bank: <b>${pick.sel.map(k => RICON[k]).join(' ') || '…'}</b></p><div class="row">` + RKEYS.map(k => `<span class="chip" data-act="pk" data-r="${k}">${RICON[k]}</span>`).join('') + `</div><button class="btn" data-act="pok" ${pick.sel.length === 2 ? '' : 'disabled'}>Take them!</button> <button class="btn no" data-act="pcancel">Cancel</button>`;
       else h = `<h3>💰 Monopoly</h3><p>Pick a card. Everyone gives you all of theirs!</p><div class="row">` + RKEYS.map(k => `<span class="chip" data-act="pm" data-r="${k}">${RICON[k]}</span>`).join('') + `</div><button class="btn no" data-act="pcancel">Cancel</button>`;
     }
+    let isOffer = false;
+    if (!h) { const oh = offerHTML(); if (oh) { h = oh; isOffer = true; } }
+    el.className = isOffer ? 'wide' : '';
     el.innerHTML = h; el.style.display = h ? 'block' : 'none';
+    if (isOffer && newOffer) { newOffer = false; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); beep(660, 990, 0.14, 'triangle', 0.14); setTimeout(() => beep(990, 1320, 0.12, 'triangle', 0.12), 140); }
   }
   function onAct(e) {
     const t = e.target.closest('[data-act]'); if (!t || t.disabled || !G) return;
@@ -864,6 +908,11 @@
     else if (a === 'to') { tf.to = q; renderTrade(); }
     else if (a === 'send') { tryAct({ k: 'offer', give: tf.give, want: tf.want, to: tf.to }); tf.give = emptyHand(); tf.want = emptyHand(); }
     else if (a === 'cancel') tryAct({ k: 'cancel' }, true);
+    else if (a === 'cwin') { const o = G.offer; if (!o) return; counterQ = q; cf.give = emptyHand(); cf.want = emptyHand(); for (const k of RKEYS) { cf.give[k] = Math.min(o.want[k] || 0, G.hands[q][k]); cf.want[k] = o.give[k] || 0; } renderModal(); }
+    else if (a === 'cg+' || a === 'cg-') { if (a === 'cg+' && cf.give[r] < G.hands[counterQ][r]) cf.give[r]++; if (a === 'cg-' && cf.give[r] > 0) cf.give[r]--; renderModal(); }
+    else if (a === 'cw+' || a === 'cw-') { if (a === 'cw+' && cf.want[r] < 9) cf.want[r]++; if (a === 'cw-' && cf.want[r] > 0) cf.want[r]--; renderModal(); }
+    else if (a === 'csend') { const by = counterQ; counterQ = -1; tryAct({ k: 'counter', give: cf.give, want: cf.want, by }, true); }
+    else if (a === 'cback') { counterQ = -1; renderModal(); }
     else if (a === 'acc') tryAct({ k: 'accept', by: q }, true);
     else if (a === 'dec') tryAct({ k: 'decline', by: q }, true);
     else if (a === 'bg') { tf.bGive = r; renderTrade(); }
