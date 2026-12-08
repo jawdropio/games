@@ -182,6 +182,8 @@
   <!-- CHEAT BUTTONS: for testing only. Remove when he says "get rid of cheat buttons". -->
   <button class="btn cheat" id="cheat" data-cheat="1">🧪 Build board (cheat)</button>
   <button class="btn cheat" id="cheatWin" data-cheat="1">🏆 Other player wins (cheat)</button>
+  <button class="btn cheat" id="cheatGold" data-cheat="1">💰 Gold for me (cheat)</button>
+  <button class="btn cheat" id="cheatYes" data-cheat="1">🤝 They say yes (cheat)</button>
   <button class="btn small" id="chatBtn">💬 Chat & trade<b id="cbadge"></b></button>
   <button class="btn" id="pauseBtn">⏸ Pause</button>
 </div>
@@ -548,6 +550,13 @@
       const w = (p + 1) % G.n; G.phase = 'over'; G.winner = w; G.log = `🏆 ${pname(w)} wins! (cheat)`; sndDone();
       if (link && link.isHost) link.send(snapshot()); refreshUI(); return true;
     }
+    if ((m.k === 'cheatgold' || m.k === 'cheatyes') && ready() && G.phase !== 'over' && G.hands[p]) {   // CHEAT: test trading
+      if (m.k === 'cheatgold') {
+        for (let q = 0; q < G.n; q++) for (const k of RKEYS) G.hands[q][k] += Math.max(0, Math.min(q === p ? 5 : 3, bankLeft(k)));
+        G.log = '💰 Cheat: gold for you, and some cards for everybody else!';
+      } else { G.cheatYes = !G.cheatYes; G.log = G.cheatYes ? '🤝 Cheat ON: everybody says YES to your trades' : 'Cheat OFF: they can say no again'; }
+      return finish();
+    }
     if (!ready() || G.phase === 'over') return false;
     const ph = G.phase, H = G.hands[p];
     if (!H) return false;
@@ -687,6 +696,10 @@
       const to = Number.isInteger(m.to) && m.to >= 0 && m.to < G.n && m.to !== p ? m.to : -1;
       if (!g || !w) return false;
       G.offer = { from: p, give, want, to, no: [] }; sys(`${nm(p)} offers ${RKEYS.map(k => RICON[k].repeat(give[k])).join('')} for ${RKEYS.map(k => RICON[k].repeat(want[k])).join('')}${to >= 0 ? ' to ' + nm(to) : ''}`);
+      if (G.cheatYes) {   // CHEAT: somebody always says yes
+        const q = Array.from({ length: G.n }, (_, i) => i).find(i => i !== p && (to < 0 || to === i) && RKEYS.every(k => G.hands[i][k] >= want[k]));
+        if (q !== undefined) { for (const k of RKEYS) { H[k] += want[k] - give[k]; G.hands[q][k] += give[k] - want[k]; } G.offer = null; G.log = `🤝 ${pname(q)} said YES! (cheat)`; sys(G.log); sndDone(); }
+      }
       return finish();
     }
     if (m.k === 'cancel') { G.offer = null; return finish(); }
@@ -1568,6 +1581,9 @@
 
   // CHEAT BUTTONS (remove when he says 'get rid of cheat buttons')
   $('cheat').onclick = () => { link = null; startBoard((Math.random() * 1e9) | 0, 4, -1); };
+  const cheatAct = (k) => { if (!board || !G || !ready()) { say('Start a game first! 🎮'); return; } if (link && !link.isHost) link.send({ type: 'act', m: { k } }); else apply(actor(), { k }); };
+  $('cheatGold').onclick = () => cheatAct('cheatgold');
+  $('cheatYes').onclick = () => cheatAct('cheatyes');
   $('cheatWin').onclick = () => {
     if (!board || !G || !ready()) { say('Start a game first! 🎮'); return; }
     if (link && !link.isHost) link.send({ type: 'act', m: { k: 'cheatwin' } }); else apply(actor(), { k: 'cheatwin' });
