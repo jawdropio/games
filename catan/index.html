@@ -23,6 +23,8 @@
   #plist { position:fixed; top:50px; right:12px; z-index:5; display:flex; flex-direction:column; gap:5px; overflow-y:auto; }
   .pl { background:#000a; border-radius:10px; padding:5px 10px; font-weight:700; font-size:14px; border:2px solid transparent; }
   .pl.now { border-color:#ffd84a; }
+  .roadAward { display:grid; gap:2px; margin-top:4px; padding:5px 8px; color:#302003; background:linear-gradient(135deg,#fff0b6,#eab753); border:1px solid #ffdf7a; border-radius:6px; }
+  .roadAward small { font-size:11px; }
   .playedCards { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; max-width:210px; }
   .playedCards span { background:#3d2858; border-radius:5px; padding:2px 4px; font-size:11px; }
   /* the table at the bottom: dark wood */
@@ -242,7 +244,7 @@
       <b>Give yourself one resource</b>
       <div id="testResources"></div>
       <button class="btn" id="testDev">Get 5 dev cards</button>
-      <button class="btn" id="testCity">Place a free city</button>
+      <button class="btn" id="testCity">Get Free City card</button>
     </div>
   </details>
 </div>
@@ -477,9 +479,11 @@
   const KINDS = [['r', '🛣️', 'Road'], ['s', '🏠', 'House'], ['c', '🏙️', 'City']];
   const DEV_DECK = { knight: 14, vp: 5, road: 2, plenty: 2, mono: 2 };
   const DKEYS = Object.keys(DEV_DECK);
+  const HAND_DEV = [...DKEYS, 'city'];
   const PLAYABLE_DEV = ['knight', 'road', 'plenty', 'mono'];
   const DEV = { knight: ['⚔️', 'Knight', 'Move the robber, then steal a card'], vp: ['🏆', 'Victory Point', '1 secret point. Keep it hidden!'],
-    road: ['🛣️', 'Road Building', 'Build 2 roads for free'], plenty: ['🎁', 'Year of Plenty', 'Take any 2 cards from the bank'], mono: ['💰', 'Monopoly', 'Name a card: everyone gives you all of theirs'] };
+    road: ['🛣️', 'Road Building', 'Build 2 roads for free'], plenty: ['🎁', 'Year of Plenty', 'Take any 2 cards from the bank'], mono: ['💰', 'Monopoly', 'Name a card: everyone gives you all of theirs'],
+    city: ['🏙️', 'Free City', 'Place a city on an empty corner for free'] };
   let board = null, G = null, frame = 0, events = [], paused = false;
   let flipV = 0, flipTarget = 0, flipAt = -999, flipBy = '';
   let me = -1;           // which player I am (0..3). -1 = one computer, everybody takes turns
@@ -489,7 +493,7 @@
   const $ = (id) => document.getElementById(id);
   const ready = () => board && frame >= board.end;
   const emptyHand = () => ({ forest: 0, hills: 0, pasture: 0, fields: 0, mountains: 0 });
-  const emptyDev = () => ({ knight: 0, vp: 0, road: 0, plenty: 0, mono: 0 });
+  const emptyDev = () => ({ knight: 0, vp: 0, road: 0, plenty: 0, mono: 0, city: 0 });
 
   function startBoard(seed, n, myIndex, bots, names) {
     board = makeBoard(seed); me = myIndex;
@@ -545,7 +549,7 @@
   const pts = (p) => G.settles.reduce((a, s) => a + (s.p === p ? (s.city ? 2 : 1) : 0), 0) + (G.longest.p === p ? 2 : 0) + (G.army.p === p ? 2 : 0);
   const total = (p) => pts(p) + G.dev[p].vp;
   const cards = (p) => RKEYS.reduce((a, k) => a + G.hands[p][k], 0);
-  const devCount = (p) => DKEYS.reduce((a, k) => a + G.dev[p][k], 0);
+  const devCount = (p) => HAND_DEV.reduce((a, k) => a + (G.dev[p][k] || 0), 0);
   const nm = (p) => PLAYERS[p].dot + ' ' + pname(p) + (G && G.bots && G.bots[p] ? ' 🤖' : '');
   function count(p, k) { return k === 'r' ? G.roads.filter(r => r.p === p).length : G.settles.filter(s => s.p === p && (k === 'c') === !!s.city).length; }
   function canAfford(p, k) {
@@ -564,9 +568,10 @@
     if (!PLAYABLE_DEV.includes(t) || devAvail(p, t) < 1) return false;
     return t === 'knight' ? G.phase === 'roll' || G.phase === 'main' : G.phase === 'main' && p === turnPlayer();
   }
+  const canPlayFreeCity = (p) => canTest(p) && G.phase === 'main' && G.dev[p].city > 0 && count(p, 'c') < LIMIT.c;
 
   function legalSpot(p, m) {
-    if (m.k === 'testCity') return canTest(p) && G.phase === 'main' && count(p, 'c') < LIMIT.c && Number.isInteger(m.v) && !!legalV(m.v);
+    if (m.k === 'testCity') return canPlayFreeCity(p) && Number.isInteger(m.v) && !!legalV(m.v);
     if (inSetup()) {
       if (m.k === 's') return G.phase === 'settle' && !!legalV(m.v);
       if (m.k === 'r') return G.phase === 'road' && isEdge(m.a, m.b) && !hasRoad(m.a, m.b) && (m.a === G.lastV || m.b === G.lastV);
@@ -595,7 +600,11 @@
     const lens = Array.from({ length: G.n }, (_, p) => roadLen(p)), mx = Math.max(...lens), L = G.longest;
     const top = lens.map((l, p) => p).filter(p => lens[p] === mx);
     if (L.p >= 0 && lens[L.p] >= 5 && lens[L.p] >= mx) L.len = lens[L.p];
-    else if (mx >= 5 && top.length === 1) { if (top[0] !== L.p) msgs.push(`🛣️ ${nm(top[0])} has the Longest Road! (${mx})`); G.longest = { p: top[0], len: mx }; }
+    else if (mx >= 5 && top.length === 1) {
+      G.longest = { p: top[0], len: mx };
+      G.log = `🛣️ ${pname(top[0])} earned the Longest Road card! +2 victory points`;
+      msgs.push(G.log);
+    }
     else if (L.p >= 0 && !(lens[L.p] >= 5 && lens[L.p] >= mx)) { msgs.push('🛣️ Nobody has the Longest Road now'); G.longest = { p: -1, len: 0 }; }
     const A = G.army, big = Math.max(...G.knights);
     if (big >= 3 && big > A.n) { const w = G.knights.indexOf(big); if (w !== A.p) msgs.push(`🛡️ ${nm(w)} has the Largest Army! (${big})`); G.army = { p: w, n: big }; }
@@ -620,7 +629,7 @@
     const ph = G.phase, H = G.hands[p];
     if (!H) return false;
 
-    if (m.k === 'testResource' || m.k === 'testDev' || m.k === 'testCity') {
+    if (m.k === 'testResource' || m.k === 'testDev' || m.k === 'testCityCard' || m.k === 'testCity') {
       if (!canTest(p)) return false;
       if (m.k === 'testResource') {
         if (!RKEYS.includes(m.r)) return false;
@@ -629,11 +638,16 @@
       } else if (m.k === 'testDev') {
         for (const d of DKEYS) G.dev[p][d]++;
         G.log = '🧪 Added one of each development card';
+      } else if (m.k === 'testCityCard') {
+        G.dev[p].city++;
+        G.log = `🏙️ ${pname(p)} got a Free City card!`;
       } else {
         if (!legalSpot(p, m)) return false;
         G.settles.push({ p, v: m.v, city: true, t: frame });
+        G.dev[p].city--; G.played[p].city++;
         if (G.freeRoads > 0 && !anyRoadSpot(p)) G.freeRoads = 0;
-        G.log = '🧪 Placed a test city';
+        G.log = `🏙️ ${pname(p)} played Free City!`;
+        sys(G.log);
         sndHouse();
       }
       return finish();
@@ -895,7 +909,7 @@
   }
 
   // ---------- development card pictures ----------
-  const DEVBG = { knight: ['#8a1f1f', '#e0605a'], vp: ['#b8860b', '#ffe27a'], road: ['#6b4a28', '#d2a870'], plenty: ['#1f7a52', '#86e8b0'], mono: ['#5b2f91', '#b88cf5'] };
+  const DEVBG = { knight: ['#8a1f1f', '#e0605a'], vp: ['#b8860b', '#ffe27a'], road: ['#6b4a28', '#d2a870'], plenty: ['#1f7a52', '#86e8b0'], mono: ['#5b2f91', '#b88cf5'], city: ['#154268', '#75d1ef'] };
   const devSVG = (t) => `<svg viewBox="0 0 100 140"><defs><radialGradient id="dg-${t}" cx=".5" cy=".4" r=".85"><stop offset="0" stop-color="${DEVBG[t][1]}"/><stop offset="1" stop-color="${DEVBG[t][0]}"/></radialGradient></defs><rect width="100" height="140" fill="url(#dg-${t})"/><circle cx="50" cy="58" r="34" fill="#0003"/><circle cx="50" cy="58" r="34" fill="none" stroke="#fff6" stroke-width="2"/><text x="50" y="74" text-anchor="middle" font-size="46">${DEV[t][0]}</text><rect y="108" width="100" height="32" fill="#2a1a0a" opacity=".88"/><text x="50" y="129" text-anchor="middle" font-family="Georgia,serif" font-weight="800" font-size="12" fill="#f8e7b8">${DEV[t][1]}</text></svg>`;
   const DEVBACK = `<svg viewBox="0 0 100 140"><defs><linearGradient id="db" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a55d0"/><stop offset="1" stop-color="#2d1458"/></linearGradient></defs><rect width="100" height="140" fill="url(#db)"/><rect x="6" y="6" width="88" height="128" rx="6" fill="none" stroke="#e8c872" stroke-width="2.5"/><circle cx="50" cy="62" r="30" fill="#e8c872" stroke="#8a6a24" stroke-width="2"/><text x="50" y="74" text-anchor="middle" font-size="32">🃏</text><text x="50" y="118" text-anchor="middle" font-family="Georgia,serif" font-weight="800" font-size="12" fill="#e8c872" letter-spacing="1.5">DEVELOPMENT</text></svg>`;
 
@@ -1079,6 +1093,7 @@
       else if (G.phase === 'discard') s = `Waiting for ${pendingDiscards().map(q => pname(q)).join(', ')} to discard… 🃏`;
       else if (G.phase === 'robber') s = mine ? `${P.dot} ${P.name}: click a tile to move the robber 🏴‍☠️` : `${P.dot} ${P.name} is moving the robber…`;
       else if (G.phase === 'steal') s = mine ? `${P.dot} ${P.name}: pick who to steal from` : `${P.dot} ${P.name} is stealing…`;
+      else if (buildKind === 'testCity') s = '🏙️ Pick an empty corner for your free city';
       else if (G.freeRoads > 0) s = mine ? `${P.dot} ${P.name}: place a free road 🛣️ (${G.freeRoads} left)` : `${P.dot} ${P.name} is building free roads…`;
       else s = mine ? `${P.dot} ${P.name}: build, trade, or end your turn` : `${P.dot} ${P.name} is building…`;
     }
@@ -1100,9 +1115,9 @@
     if (handOpen === 'res') { for (const k of RKEYS) for (let i = 0; i < hand[k]; i++) list.push({ k, i }); }
     else {
       const p = devOwner();
-      for (const t of DKEYS) for (let i = 0; i < G.dev[p][t]; i++) {
+      for (const t of HAND_DEV) for (let i = 0; i < G.dev[p][t]; i++) {
         const fresh = t !== 'vp' && i >= devAvail(p, t);
-        list.push({ k: t, i, dev: true, fresh, play: !fresh && canPlayDev(p, t) });
+        list.push({ k: t, i, dev: true, fresh, play: !fresh && (t === 'city' ? canPlayFreeCity(p) : canPlayDev(p, t)) });
       }
     }
     const n = list.length, R = Math.min(190, 120 + n * 6), a0 = -102, a1 = -18;
@@ -1121,6 +1136,11 @@
   function playDevUI(t) {
     const v = devOwner();
     if (t === 'vp') { say('🏆 This card adds 1 victory point as soon as you get it. It stays secret until you win.'); return; }
+    if (t === 'city') {
+      if (!canPlayFreeCity(v)) { say('Play Free City after rolling on your turn, while you still have a city piece left.'); return; }
+      buildKind = 'testCity'; closeHand();
+      return;
+    }
     if (G.devNew[v][t] >= G.dev[v][t]) { say('You can play that card next turn! ⏳'); return; }
     if (!canPlayDev(v, t)) { say(t === 'knight' ? 'Wait until the robber and discards are done to play a Knight.' : 'You can play this card on your turn after you roll.'); return; }
     closeHand();
@@ -1136,7 +1156,6 @@
     testTools.hidden = !!link;
     if (!testing) testTools.open = false;
     $('testActions').querySelectorAll('button').forEach(button => { button.disabled = !testing; });
-    $('testCity').disabled = !testing || G.phase !== 'main' || count(actor(), 'c') >= LIMIT.c;
     const same = prevHand && prevWho === v, sum = (h) => RKEYS.reduce((a, k) => a + h[k], 0), tot = sum(hand);
     const gained = !!same && RKEYS.some(k => hand[k] > prevHand[k]), hold = gained && diceT >= 0;   // wait for the dice to land first
     if (hold) holdGain = true;
@@ -1167,9 +1186,9 @@
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
     fb.textContent = flipTarget ? '🔄 Put the board back' : '(╯°□°)╯︵ ┻━┻  Flip the board!'; fb.disabled = flipTarget ? fl.phase !== 'gone' : fl.phase !== 'idle';
     $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 Bank: ∞</div>` + Array.from({ length: G.n }, (_, p) => {
-      let played = PLAYABLE_DEV.filter(d => G.played[p][d] > 0).map(d => `<span>${DEV[d][0]} ${DEV[d][1]} ×${G.played[p][d]}</span>`).join('');
+      let played = HAND_DEV.filter(d => G.played[p][d] > 0).map(d => `<span>${DEV[d][0]} ${DEV[d][1]} ×${G.played[p][d]}</span>`).join('');
       if (p === G.winner && G.dev[p].vp) played += `<span>🏆 Victory Point ×${G.dev[p].vp}</span>`;
-      return `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v || p === G.winner ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}${played ? `<div class="playedCards" aria-label="Revealed development cards">${played}</div>` : ''}</div>`;
+      return `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v || p === G.winner ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.army.p === p ? ' 🛡️' : ''}${G.longest.p === p ? `<div class="roadAward"><strong>🛣️ Longest Road</strong><small>${G.longest.len} roads · +2 victory points</small></div>` : ''}${played ? `<div class="playedCards" aria-label="Revealed development cards">${played}</div>` : ''}</div>`;
     }).join('');
     if (diceT < 0) renderDice();
     layoutHud(); status(); renderModal(); renderTrade(); checkSteal(); scheduleBot();
@@ -1639,6 +1658,7 @@
     if (G.phase === 'robber' && myTurn()) { const r0 = cv.getBoundingClientRect(), hi = hexAt(e.clientX - r0.left, e.clientY - r0.top); if (hi >= 0 && hi !== G.robber) tryAct({ k: 'move', h: hi }); return; }
     const k = activeKind(); if (!k) return;
     const spot = spotAt(k, e);
+    if (!spot && k === 'testCity') return;
     if (spot) tryAct(spot);
     if (!inSetup()) { buildKind = null; refreshUI(); }
   });
@@ -1724,11 +1744,12 @@
     $('dstack').focus();
   };
   $('testCity').onclick = () => {
-    if (!G || !canTest(actor()) || G.phase !== 'main') return;
+    if (!G || !canTest(actor())) return;
     $('testTools').open = false;
-    buildKind = 'testCity';
-    refreshUI();
-    say('Pick an empty corner for your test city! 🏙️');
+    $('devOwner').value = '';
+    tryAct({ k: 'testCityCard' });
+    openDevFan();
+    $('dstack').focus();
   };
   window.addEventListener('pointerdown', (e) => {
     if (!e.target.closest('#testTools')) $('testTools').open = false;
