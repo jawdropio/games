@@ -7,16 +7,24 @@
 <style>
   html, body { margin:0; height:100%; background:#0b3a5c; color:#f4f1ff; font-family:system-ui, sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; }
   canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
-  #bar { position:fixed; top:10px; left:12px; right:12px; display:flex; gap:8px; align-items:center; z-index:5; flex-wrap:wrap; }
+  #bar { position:fixed; top:10px; left:12px; right:12px; display:flex; gap:8px; align-items:center; z-index:6; flex-wrap:wrap; }
   #bar a { color:#d8ecff; text-decoration:none; font-weight:700; margin-right:auto; }
+  #testTools:not([hidden]) { display:block; }
+  #testTools summary { list-style:none; }
+  #testTools summary::-webkit-details-marker { display:none; }
+  #testActions { position:absolute; right:0; top:calc(100% + 6px); width:min(240px, 100%); box-sizing:border-box; padding:10px; display:grid; gap:8px; background:#25143f; border:2px solid #c89a52; border-radius:12px; box-shadow:0 8px 18px #000a; }
+  #testResources { display:flex; gap:4px; }
+  #testResources .btn { flex:1; padding:6px 2px; }
   .btn { background:#ffd84a; color:#3a2a00; border:0; border-radius:10px; padding:8px 14px; font-weight:800; font-size:15px; cursor:pointer; font-family:inherit; }
   .btn:hover { filter:brightness(1.1); }
   .btn:disabled { opacity:.35; cursor:not-allowed; filter:none; }
   .btn.wood { background:linear-gradient(#c58a45,#8a5524); color:#fff3d6; border:2px solid #4a2a10; box-shadow:0 3px 0 #3a200c, 0 5px 8px #0008; text-shadow:0 1px 2px #000a; }
   #msg { position:fixed; bottom:178px; left:0; right:0; text-align:center; font-weight:700; text-shadow:0 2px 4px #000; z-index:5; pointer-events:none; white-space:pre-line; padding:0 12px; }
-  #plist { position:fixed; top:50px; right:12px; z-index:5; display:flex; flex-direction:column; gap:5px; }
+  #plist { position:fixed; top:50px; right:12px; z-index:5; display:flex; flex-direction:column; gap:5px; overflow-y:auto; }
   .pl { background:#000a; border-radius:10px; padding:5px 10px; font-weight:700; font-size:14px; border:2px solid transparent; }
   .pl.now { border-color:#ffd84a; }
+  .playedCards { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; max-width:210px; }
+  .playedCards span { background:#3d2858; border-radius:5px; padding:2px 4px; font-size:11px; }
   /* the table at the bottom: dark wood */
   #hud { position:fixed; left:0; right:0; bottom:0; padding:8px 16px 8px; background:linear-gradient(#4a2c14,#25140a); border-top:4px solid #9a6a32; box-shadow:0 -8px 24px #000a; display:flex; gap:26px; align-items:flex-end; justify-content:center; flex-wrap:wrap; z-index:6; }
   .lbl { font-size:12px; font-weight:800; opacity:.9; margin-bottom:6px; text-align:center; }
@@ -26,6 +34,7 @@
   .rc svg { width:100%; height:100%; border-radius:6px; display:block; }
   .rc::after { content:''; position:absolute; inset:0; background:linear-gradient(120deg, rgba(255,255,255,.4) 0, rgba(255,255,255,0) 42%); pointer-events:none; }
   .stack { position:relative; width:84px; height:108px; cursor:pointer; }
+  button.stack, button.fc { padding:0; border:0; background:none; color:inherit; font:inherit; }
   .stack .rc { position:absolute; width:64px; height:92px; left:8px; top:8px; transition:transform .2s; }
   .stack .g2 { transform:rotate(-7deg) translate(-5px,2px); }
   .stack .g1 { transform:rotate(5deg) translate(4px,0); }
@@ -225,6 +234,15 @@
   <button class="btn" id="newGame">🏠 New game</button>
   <button class="btn small" id="chatBtn">💬 Chat & trade<b id="cbadge"></b></button>
   <button class="btn" id="pauseBtn">⏸ Pause</button>
+  <details id="testTools" hidden>
+    <summary class="btn">🧪 Test tools</summary>
+    <div id="testActions">
+      <b>Give yourself one resource</b>
+      <div id="testResources"></div>
+      <button class="btn" id="testDev">Get 4 dev cards</button>
+      <button class="btn" id="testCity">Place a free city</button>
+    </div>
+  </details>
 </div>
 <div id="plist"></div>
 <div id="msg"></div>
@@ -238,7 +256,7 @@
   <div id="tpane"></div></div>
 <div id="hud">
   <div><div class="lbl" id="handLbl">Your cards</div><div class="stack" id="stack"></div></div>
-  <div><div class="lbl">Dev cards</div><div class="stack dev" id="dstack"></div></div>
+  <div><div class="lbl">Dev cards</div><button type="button" class="stack dev" id="dstack" aria-label="Development cards" aria-expanded="false" aria-controls="fan"></button></div>
   <div><div class="bcard" id="build"></div></div>
   <div class="dicebox"><div class="dice"><div class="die red" id="d1"></div><div class="die yel" id="d2"></div></div><div id="dsum"></div><div class="row"><button class="btn wood" id="roll">🎲 Roll</button><button class="btn wood" id="tradeBtn">🔁 Trade</button><button class="btn wood" id="end">End turn ➡️</button></div></div>
 </div>
@@ -452,9 +470,11 @@
   const LIMIT = { r: 15, s: 5, c: 4 };
   const RKEYS = ['forest', 'hills', 'pasture', 'fields', 'mountains'];
   const RICON = { forest: '🌲', hills: '🧱', pasture: '🐑', fields: '🌾', mountains: '⛰️' };
+  const RNAMES = { forest: 'wood', hills: 'brick', pasture: 'sheep', fields: 'wheat', mountains: 'ore' };
   const RCOL = { forest: ['#3f9a4c', '#1d5a29'], hills: ['#e0794a', '#92401f'], pasture: ['#a6e66f', '#5da63a'], fields: ['#f5d85a', '#c99a22'], mountains: ['#aab2bd', '#5f6672'] };
   const KINDS = [['r', '🛣️', 'Road'], ['s', '🏠', 'House'], ['c', '🏙️', 'City']];
   const DKEYS = ['knight', 'vp', 'road', 'plenty', 'mono'];
+  const PLAYABLE_DEV = ['knight', 'road', 'plenty', 'mono'];
   const DEV = { knight: ['⚔️', 'Knight', 'Move the robber, then steal a card'], vp: ['🏆', 'Victory Point', '1 secret point. Keep it hidden!'],
     road: ['🛣️', 'Road Building', 'Build 2 roads for free'], plenty: ['🎁', 'Year of Plenty', 'Take any 2 cards from the bank'], mono: ['💰', 'Monopoly', 'Name a card: everyone gives you all of theirs'] };
   let board = null, G = null, frame = 0, events = [], paused = false;
@@ -471,9 +491,9 @@
   function startBoard(seed, n, myIndex, bots, names) {
     board = makeBoard(seed); me = myIndex;
     G = { n, settles: [], roads: [], i: 0, phase: 'settle', lastV: -1, cur: 0, dice: null, rc: 0, log: '', hands: [], winner: -1,
-      robber: board.hexes.findIndex(h => h.type === 'desert'), deck: [], deckN: 25, dev: [], devNew: [], devPlayed: false, knights: [],
+      robber: board.hexes.findIndex(h => h.type === 'desert'), deck: [], deckN: 25, dev: [], devNew: [], played: [], devPlayed: false, knights: [],
       longest: { p: -1, len: 0 }, army: { p: -1, n: 0 }, offer: null, names: Array.from({ length: n }, (_, p) => (names && names[p]) || ''), stealEv: null, bots: Array.from({ length: n }, (_, p) => !!(bots && bots.includes(p))), discard: {}, freeRoads: 0, after: 'main', victims: [], lastRoll: 0 };
-    for (let p = 0; p < n; p++) { G.hands.push(emptyHand()); G.dev.push(emptyDev()); G.devNew.push(emptyDev()); G.knights.push(0); }
+    for (let p = 0; p < n; p++) { G.hands.push(emptyHand()); G.dev.push(emptyDev()); G.devNew.push(emptyDev()); G.played.push(emptyDev()); G.knights.push(0); }
     [14, 5, 2, 2, 2].forEach((c, i) => { for (let j = 0; j < c; j++) G.deck.push(DKEYS[i]); });
     shuffle(G.deck, Math.random);
     G.turns = []; for (let p = 0; p < n; p++) G.turns.push(p); for (let p = n - 1; p >= 0; p--) G.turns.push(p);
@@ -489,6 +509,7 @@
     board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
     board.end = t + k * TOKEN_GAP + TOKEN_DUR + 10;
     events.push({ at: board.end, f: refreshUI });
+    $('testTools').open = false;
     $('start').style.display = 'none';
     say('Building the island… 🔨'); renderChatLog(); refreshUI();
   }
@@ -509,6 +530,7 @@
   const who = () => G.phase === 'discard' && pendingDiscards().length ? pendingDiscards()[0] : curPlayer();
   const actor = () => me === -1 ? who() : me;
   const myTurn = () => !!G && G.phase !== 'over' && (me === -1 || (G.phase === 'discard' ? G.discard[me] > 0 : me === curPlayer()));
+  const canTest = (p) => !link && !paused && ready() && p === curPlayer() && !G.bots[p] && (G.phase === 'roll' || G.phase === 'main');
   const bld = (v) => G.settles.find(s => s.v === v);
   const hasRoad = (a, b) => G.roads.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a));
   const isEdge = (a, b) => Number.isInteger(a) && Number.isInteger(b) && board.verts[a] && board.verts[b] && board.verts[a].nb.includes(b);
@@ -535,6 +557,7 @@
   function canPlayDev(p, t) { return t !== 'vp' && !G.devPlayed && devAvail(p, t) > 0 && (G.phase === 'main' || (G.phase === 'roll' && t === 'knight')); }
 
   function legalSpot(p, m) {
+    if (m.k === 'testCity') return canTest(p) && G.phase === 'main' && count(p, 'c') < LIMIT.c && Number.isInteger(m.v) && !!legalV(m.v);
     if (inSetup()) {
       if (m.k === 's') return G.phase === 'settle' && !!legalV(m.v);
       if (m.k === 'r') return G.phase === 'road' && isEdge(m.a, m.b) && !hasRoad(m.a, m.b) && (m.a === G.lastV || m.b === G.lastV);
@@ -587,6 +610,25 @@
     if (!ready() || G.phase === 'over') return false;
     const ph = G.phase, H = G.hands[p];
     if (!H) return false;
+
+    if (m.k === 'testResource' || m.k === 'testDev' || m.k === 'testCity') {
+      if (!canTest(p)) return false;
+      if (m.k === 'testResource') {
+        if (!RKEYS.includes(m.r)) return false;
+        H[m.r]++;
+        G.log = `🧪 Added 1 ${RNAMES[m.r]}`;
+      } else if (m.k === 'testDev') {
+        for (const d of PLAYABLE_DEV) G.dev[p][d]++;
+        G.log = '🧪 Added Knight, Road Building, Year of Plenty, and Monopoly';
+      } else {
+        if (!legalSpot(p, m)) return false;
+        G.settles.push({ p, v: m.v, city: true, t: frame });
+        if (G.freeRoads > 0 && !anyRoadSpot(p)) G.freeRoads = 0;
+        G.log = '🧪 Placed a test city';
+        sndHouse();
+      }
+      return finish();
+    }
 
     // things other players may do when it isn't their turn: discard, answer a trade
     if (m.k === 'discard') {
@@ -641,7 +683,7 @@
 
     if (m.k === 'play' && (ph === 'roll' || ph === 'main')) {   // play a development card
       const d = m.d;
-      if (!['knight', 'road', 'plenty', 'mono'].includes(d) || !canPlayDev(p, d)) return false;
+      if (!PLAYABLE_DEV.includes(d) || !canPlayDev(p, d)) return false;
       if (d === 'plenty') {
         if (!RKEYS.includes(m.a) || !RKEYS.includes(m.b)) return false;
         if (bankLeft(m.a) < (m.a === m.b ? 2 : 1) || bankLeft(m.b) < 1) return false;
@@ -652,7 +694,7 @@
         H[m.r] += got; G.log = `💰 ${pname(p)} played Monopoly and took ${got} ${RICON[m.r]}`;
       } else if (d === 'road') { G.freeRoads = 2; G.log = `🛣️ ${pname(p)} can build 2 free roads!`; }
       else { G.knights[p]++; G.after = ph; G.phase = 'robber'; G.log = `⚔️ ${pname(p)} played a Knight!`; }
-      G.dev[p][d]--; G.devPlayed = true; sys(G.log); sndDone();
+      G.dev[p][d]--; G.played[p][d]++; G.devPlayed = true; sys(G.log); sndDone();
       if (d === 'road' && !anyRoadSpot(p)) G.freeRoads = 0;
       return finish();
     }
@@ -746,7 +788,7 @@
   }
   const snapshot = () => ({ type: 'state', s: G.settles.map(x => [x.p, x.v, x.city ? 1 : 0]), r: G.roads.map(x => [x.p, x.a, x.b]),
     i: G.i, ph: G.phase, lv: G.lastV, cur: G.cur, h: G.hands, d: G.dice, rc: G.rc, log: G.log, w: G.winner,
-    rb: G.robber, dv: G.dev, dn: G.devNew, dp: G.devPlayed, kn: G.knights, lg: G.longest, ar: G.army, of: G.offer, dc: G.discard,
+    rb: G.robber, dv: G.dev, dn: G.devNew, dp: G.devPlayed, played: G.played, kn: G.knights, lg: G.longest, ar: G.army, of: G.offer, dc: G.discard,
     fr: G.freeRoads, af: G.after, vc: G.victims, dk: G.deck.length, lr: G.lastRoll, bt: G.bots, se: G.stealEv, nms: G.names });
   // guests get the whole picture from the host
   function takeState(d) {
@@ -756,6 +798,7 @@
     G.roads = d.r.map(([p, a, b], i) => ({ p, a, b, t: i < oR ? G.roads[i].t : frame }));
     G.i = d.i; G.phase = d.ph; G.lastV = d.lv; G.cur = d.cur; G.hands = d.h; G.dice = d.d; G.rc = d.rc; G.log = d.log; G.winner = d.w;
     G.robber = d.rb; G.dev = d.dv; G.devNew = d.dn; G.devPlayed = d.dp; G.knights = d.kn; G.longest = d.lg; G.army = d.ar; G.offer = d.of;
+    if (d.played) G.played = d.played;
     G.discard = d.dc; G.freeRoads = d.fr; G.after = d.af; G.victims = d.vc; G.deckN = d.dk; G.lastRoll = d.lr; G.bots = d.bt; G.stealEv = d.se; G.names = d.nms;
     if (G.rc !== oRc) startDice();
     if (G.robber !== oRb) beep(150, 60, 0.25, 'triangle', 0.25);
@@ -827,8 +870,19 @@
     const fan = $('fan'); fan.classList.add('closing'); refreshUI();
     setTimeout(() => { if (!handOpen) { fan.classList.remove('closing'); fan.innerHTML = ''; } }, 700);
   }
-  function layoutHud() { hudH = $('hud').offsetHeight || 178; $('msg').style.bottom = (hudH + 8) + 'px'; $('chat').style.bottom = (hudH + 12) + 'px'; }
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(layoutHud).observe($('hud'));
+  function layoutHud() {
+    hudH = $('hud').offsetHeight || 178;
+    const barBottom = $('bar').getBoundingClientRect().bottom;
+    $('plist').style.top = (barBottom + 6) + 'px';
+    $('plist').style.maxHeight = Math.max(0, innerHeight - hudH - barBottom - 14) + 'px';
+    $('msg').style.bottom = (hudH + 8) + 'px';
+    $('chat').style.top = (barBottom + 6) + 'px';
+    $('chat').style.bottom = (hudH + 12) + 'px';
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(layoutHud);
+    observer.observe($('hud')); observer.observe($('bar'));
+  }
 
   // ---------- development card pictures ----------
   const DEVBG = { knight: ['#8a1f1f', '#e0605a'], vp: ['#b8860b', '#ffe27a'], road: ['#6b4a28', '#d2a870'], plenty: ['#1f7a52', '#86e8b0'], mono: ['#5b2f91', '#b88cf5'] };
@@ -1025,18 +1079,21 @@
   function renderFan(v, same) {
     const fan = $('fan'), el = handOpen === 'dev' ? $('dstack') : $('stack');
     $('stack').classList.toggle('open', handOpen === 'res'); $('dstack').classList.toggle('open', handOpen === 'dev');
+    $('dstack').setAttribute('aria-expanded', handOpen === 'dev');
     if (!handOpen) { if (!fan.classList.contains('closing')) fan.innerHTML = ''; return; }
     fan.classList.remove('closing');
     const sr = el.getBoundingClientRect(), px = sr.left + sr.width / 2, py = sr.top + sr.height / 2, hand = G.hands[v], list = [];
     if (handOpen === 'res') { for (const k of RKEYS) for (let i = 0; i < hand[k]; i++) list.push({ k, i }); }
     else for (const t of DKEYS) for (let i = 0; i < G.dev[v][t]; i++) { const fresh = i >= G.dev[v][t] - G.devNew[v][t]; list.push({ k: t, i, dev: true, fresh, play: !fresh && myTurn() && canPlayDev(v, t) }); }
     const n = list.length, R = Math.min(190, 120 + n * 6), a0 = -102, a1 = -18;
+    const fanX = handOpen === 'dev' ? Math.max(46 + R * 0.21, Math.min(px, innerWidth - 46 - R * 0.96)) : px;
     let html = n ? list.map((c, idx) => {
       const t = n > 1 ? idx / (n - 1) : 0.5, deg = a0 + (a1 - a0) * t, ph = deg * Math.PI / 180;
       const cls = openFresh ? ' launch' : (!c.dev && same && prevHand && c.i >= prevHand[c.k]) ? ' deal' : '';
-      const extra = c.dev ? `${c.play ? ' playable' : ''}${c.fresh ? ' dnew' : ''}" data-dev="${c.k}" title="${DEV[c.k][1]}: ${DEV[c.k][2]}` : '';
+      const tag = c.dev ? 'button' : 'div';
+      const extra = c.dev ? ` type="button" data-dev="${c.k}" aria-label="${DEV[c.k][1]}" title="${DEV[c.k][1]}: ${DEV[c.k][2]}"` : '';
       const face = c.dev ? devSVG(c.k) + (c.fresh ? '<span class="tag">NEW</span>' : c.k === 'vp' ? '<span class="tag">SECRET</span>' : '') : cardSVG(c.k);
-      return `<div class="fc${cls}${extra}" style="left:${(px - 35).toFixed(0)}px;top:${(py - 49).toFixed(0)}px;--tx:${(Math.cos(ph) * R).toFixed(1)}px;--ty:${(Math.sin(ph) * R).toFixed(1)}px;--rot:${(deg + 90).toFixed(1)}deg;--d:${(idx * 0.04).toFixed(2)}s;--cd:${((n - 1 - idx) * 0.02).toFixed(2)}s;--b:${(idx * 0.13).toFixed(2)}s;z-index:${idx + 1}"><div class="in"><div class="rc">${face}</div><div class="rc bk">${c.dev ? DEVBACK : CARDBACK}</div></div></div>`;
+      return `<${tag} class="fc${cls}${c.play ? ' playable' : ''}${c.fresh ? ' dnew' : ''}"${extra} style="left:${(px - 35).toFixed(0)}px;top:${(py - 49).toFixed(0)}px;--tx:${(fanX - px + Math.cos(ph) * R).toFixed(1)}px;--ty:${(Math.sin(ph) * R).toFixed(1)}px;--rot:${(deg + 90).toFixed(1)}deg;--d:${(idx * 0.04).toFixed(2)}s;--cd:${((n - 1 - idx) * 0.02).toFixed(2)}s;--b:${(idx * 0.13).toFixed(2)}s;z-index:${idx + 1}"><span class="in"><span class="rc">${face}</span><span class="rc bk">${c.dev ? DEVBACK : CARDBACK}</span></span></${tag}>`;
     }).join('') : `<div class="empty" style="left:${px}px;top:${py - 120}px">${handOpen === 'dev' ? 'No development cards yet. Buy one with the Building Costs card! 🃏' : 'No cards yet. Roll the dice! 🎲'}</div>`;
     if (openFresh) for (let i = 0; i < 14; i++) { const an = Math.random() * Math.PI * 2, dd = 60 + Math.random() * 140; html += `<i class="sp" style="left:${px}px;top:${py}px;--dx:${(Math.cos(an) * dd).toFixed(0)}px;--dy:${(Math.sin(an) * dd - 40).toFixed(0)}px;animation-delay:${(Math.random() * 0.5).toFixed(2)}s">${['✨', '⭐', '💫'][i % 3]}</i>`; }
     fan.innerHTML = html; openFresh = false;
@@ -1053,14 +1110,19 @@
   function refreshUI() {
     if (!G) return;
     const v = viewer(), hand = G.hands[v], P = PLAYERS[v];
-    if (!(myTurn() && G.phase === 'main')) buildKind = null; else if (G.freeRoads > 0) buildKind = 'r';
+    if (!(myTurn() && G.phase === 'main')) buildKind = null; else if (G.freeRoads > 0 && buildKind !== 'testCity') buildKind = 'r';
+    const testTools = $('testTools'), testing = canTest(actor());
+    testTools.hidden = !!link;
+    if (!testing) testTools.open = false;
+    $('testActions').querySelectorAll('button').forEach(button => { button.disabled = !testing; });
+    $('testCity').disabled = !testing || G.phase !== 'main' || count(actor(), 'c') >= LIMIT.c;
     const same = prevHand && prevWho === v, sum = (h) => RKEYS.reduce((a, k) => a + h[k], 0), tot = sum(hand);
     const gained = !!same && RKEYS.some(k => hand[k] > prevHand[k]), hold = gained && diceT >= 0;   // wait for the dice to land first
     if (hold) holdGain = true;
     $('handLbl').textContent = me === -1 ? `${P.dot} ${P.name}'s cards` : 'Your cards';
     const up = same && tot > sum(prevHand), dn = devCount(v);
     $('stack').innerHTML = `<div class="rc g2">${CARDBACK}</div><div class="rc g1">${CARDBACK}</div><div class="rc top${up ? ' pop' : ''}">${CARDBACK}</div><b class="tot">${tot}</b><i class="hint">${handOpen === 'res' ? 'tap to close' : 'tap to open'}</i>`;
-    $('dstack').innerHTML = `<div class="rc g2">${DEVBACK}</div><div class="rc g1">${DEVBACK}</div><div class="rc top">${DEVBACK}</div><b class="tot">${dn}</b><i class="hint">deck: ${G.deckN}</i>`;
+    $('dstack').innerHTML = `<span class="rc g2">${DEVBACK}</span><span class="rc g1">${DEVBACK}</span><span class="rc top">${DEVBACK}</span><b class="tot">${dn}</b><i class="hint">${handOpen === 'dev' ? 'tap to close' : `deck: ${G.deckN}`}</i>`;
     $('dstack').style.opacity = dn ? 1 : 0.6;
     // got a card? Your hand opens by itself, the new card flies out of the stack into the fan, then it closes again
     const stealIn = G.stealEv && G.stealEv.id !== lastSteal && G.stealEv.to === v;
@@ -1083,8 +1145,10 @@
     $('end').disabled = !(myTurn() && G.phase === 'main');
     const fb = $('flip'); fb.style.display = G.phase === 'over' && (me === -1 || me !== G.winner) ? 'block' : 'none';
     fb.textContent = flipTarget ? '🔄 Put the board back' : '(╯°□°)╯︵ ┻━┻  Flip the board!'; fb.disabled = flipTarget ? fl.phase !== 'gone' : fl.phase !== 'idle';
-    $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 Bank: ∞</div>` + Array.from({ length: G.n }, (_, p) =>
-      `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.knights[p] ? ' · ⚔️' + G.knights[p] : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}</div>`).join('');
+    $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 Bank: ∞</div>` + Array.from({ length: G.n }, (_, p) => {
+      const played = PLAYABLE_DEV.filter(d => G.played[p][d] > 0).map(d => `<span>${DEV[d][0]} ${DEV[d][1]} ×${G.played[p][d]}</span>`).join('');
+      return `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.longest.p === p ? ' 🛣️' : ''}${G.army.p === p ? ' 🛡️' : ''}${played ? `<div class="playedCards" aria-label="Played development cards">${played}</div>` : ''}</div>`;
+    }).join('');
     if (diceT < 0) renderDice();
     layoutHud(); status(); renderModal(); renderTrade(); checkSteal(); scheduleBot();
   }
@@ -1237,10 +1301,10 @@
       const rect = cv.getBoundingClientRect(), col = PLAYERS[curPlayer()].c, spot = findSpot(kind, ptr.x - rect.left, ptr.y - rect.top, actor());
       if (spot) {
         if (kind === 'r') { const a = board.verts[spot.a], b = board.verts[spot.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y); road(x1, y1, x2, y2, col, 0.75, s); }
-        else { const v = board.verts[spot.v], [x, y] = P(v.x, v.y); house(x, y, s * 0.2, col, 0.75, kind === 'c'); }
+        else { const v = board.verts[spot.v], [x, y] = P(v.x, v.y); house(x, y, s * 0.2, col, 0.75, kind === 'c' || kind === 'testCity'); }
       } else if (buildKind) {
         const x = ptr.x - rect.left, y = ptr.y - rect.top;
-        if (kind === 'r') road(x - s * 0.3, y, x + s * 0.3, y, col, 0.45, s); else house(x, y, s * 0.2, col, 0.45, kind === 'c');
+        if (kind === 'r') road(x - s * 0.3, y, x + s * 0.3, y, col, 0.45, s); else house(x, y, s * 0.2, col, 0.45, kind === 'c' || kind === 'testCity');
       }
     }
     vignette(W, H);
@@ -1580,7 +1644,8 @@
   });
 
   $('stack').onclick = () => { autoOpen = false; if (handOpen === 'res') closeHand(); else { handOpen = 'res'; openFresh = true; refreshUI(); } };
-  $('dstack').onclick = () => { if (handOpen === 'dev') closeHand(); else { handOpen = 'dev'; openFresh = true; refreshUI(); } };
+  function openDevFan() { autoOpen = false; handOpen = 'dev'; openFresh = true; refreshUI(); }
+  $('dstack').onclick = () => { if (handOpen === 'dev') closeHand(); else openDevFan(); };
   $('fan').addEventListener('click', (e) => { const c = e.target.closest('[data-dev]'); if (c && G) playDevUI(c.dataset.dev); });
   window.addEventListener('pointerdown', (e) => { if (handOpen && !e.target.closest('#fan, #stack, #dstack')) closeHand(); });
   $('modal').addEventListener('pointerdown', (e) => {
@@ -1623,6 +1688,29 @@
     tradeOpen = !tradeOpen; closeHand(); renderModal();
   };
   $('end').onclick = () => tryAct({ k: 'end' });
+
+  $('testResources').innerHTML = RKEYS.map(r => `<button class="btn" data-resource="${r}" aria-label="Add one ${RNAMES[r]}" title="Add one ${RNAMES[r]}">${RICON[r]}</button>`).join('');
+  $('testResources').onclick = (e) => {
+    const button = e.target.closest('[data-resource]');
+    if (button && G && canTest(actor())) tryAct({ k: 'testResource', r: button.dataset.resource });
+  };
+  $('testDev').onclick = () => {
+    if (!G || !canTest(actor())) return;
+    $('testTools').open = false;
+    tryAct({ k: 'testDev' });
+    openDevFan();
+    $('dstack').focus();
+  };
+  $('testCity').onclick = () => {
+    if (!G || !canTest(actor()) || G.phase !== 'main') return;
+    $('testTools').open = false;
+    buildKind = 'testCity';
+    refreshUI();
+    say('Pick an empty corner for your test city! 🏙️');
+  };
+  window.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#testTools')) $('testTools').open = false;
+  });
 
   // ---------- pause ----------
   function togglePause() { paused = !paused; $('pause').classList.toggle('on', paused); }
