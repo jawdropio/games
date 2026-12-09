@@ -23,8 +23,10 @@
   #plist { position:fixed; top:50px; right:12px; z-index:5; display:flex; flex-direction:column; gap:5px; overflow-y:auto; }
   .pl { background:#000a; border-radius:10px; padding:5px 10px; font-weight:700; font-size:14px; border:2px solid transparent; }
   .pl.now { border-color:#ffd84a; }
-  .roadAward { display:grid; gap:2px; margin-top:4px; padding:5px 8px; color:#302003; background:linear-gradient(135deg,#fff0b6,#eab753); border:1px solid #ffdf7a; border-radius:6px; }
-  .roadAward small { font-size:11px; }
+  .awardCard { display:grid; gap:2px; margin-top:4px; padding:5px 8px; border:1px solid; border-radius:6px; }
+  .awardCard small { font-size:11px; }
+  .roadAward { color:#302003; background:linear-gradient(135deg,#fff0b6,#eab753); border-color:#ffdf7a; }
+  .armyAward { color:#142242; background:linear-gradient(135deg,#f0f7ff,#a9c7ee); border-color:#d9eaff; }
   .playedCards { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; max-width:210px; }
   .playedCards span { background:#3d2858; border-radius:5px; padding:2px 4px; font-size:11px; }
   /* the table at the bottom: dark wood */
@@ -485,6 +487,7 @@
     road: ['🛣️', 'Road Building', 'Build 2 roads for free'], plenty: ['🎁', 'Year of Plenty', 'Take any 2 cards from the bank'], mono: ['💰', 'Monopoly', 'Name a card: everyone gives you all of theirs'],
     city: ['🏙️', 'Free City', 'Place a city on an empty corner for free'] };
   let board = null, G = null, frame = 0, events = [], paused = false;
+  let goldRoads = new Set();
   let flipV = 0, flipTarget = 0, flipAt = -999, flipBy = '';
   let me = -1;           // which player I am (0..3). -1 = one computer, everybody takes turns
   let link = null, ids = ['host'];
@@ -585,19 +588,33 @@
   function anyRoadSpot(p) { return board.edges.some(e => legalSpot(p, { k: 'r', a: e.a, b: e.b })); }
 
   // longest road: the longest chain of one player's roads (other players' houses cut it)
-  function roadLen(p) {
-    const rs = G.roads.filter(r => r.p === p); if (!rs.length) return 0;
-    const at = new Map(); rs.forEach((r, i) => { for (const v of [r.a, r.b]) { if (!at.has(v)) at.set(v, []); at.get(v).push(i); } });
+  function longestTrail(p) {
+    const at = new Map();
+    for (const r of G.roads) if (r.p === p) {
+      for (const v of [r.a, r.b]) {
+        if (!at.has(v)) at.set(v, []);
+        at.get(v).push(r);
+      }
+    }
     const blocked = (v) => { const b = bld(v); return b && b.p !== p; };
-    let best = 0; const used = new Set();
-    const go = (v, len) => { best = Math.max(best, len); if (len > 0 && blocked(v)) return;
-      for (const i of at.get(v) || []) { if (used.has(i)) continue; used.add(i); go(rs[i].a === v ? rs[i].b : rs[i].a, len + 1); used.delete(i); } };
-    for (const v of at.keys()) go(v, 0);
+    let best = [];
+    const used = new Set();
+    const go = (v) => {
+      if (used.size > best.length) best = [...used];
+      if (used.size && blocked(v)) return;
+      for (const r of at.get(v)) {
+        if (used.has(r)) continue;
+        used.add(r);
+        go(r.a === v ? r.b : r.a);
+        used.delete(r);
+      }
+    };
+    for (const v of at.keys()) go(v);
     return best;
   }
   function updateAwards() {
     const msgs = [];
-    const lens = Array.from({ length: G.n }, (_, p) => roadLen(p)), mx = Math.max(...lens), L = G.longest;
+    const lens = Array.from({ length: G.n }, (_, p) => longestTrail(p).length), mx = Math.max(...lens), L = G.longest;
     const top = lens.map((l, p) => p).filter(p => lens[p] === mx);
     if (L.p >= 0 && lens[L.p] >= 5 && lens[L.p] >= mx) L.len = lens[L.p];
     else if (mx >= 5 && top.length === 1) {
@@ -607,7 +624,14 @@
     }
     else if (L.p >= 0 && !(lens[L.p] >= 5 && lens[L.p] >= mx)) { msgs.push('🛣️ Nobody has the Longest Road now'); G.longest = { p: -1, len: 0 }; }
     const A = G.army, big = Math.max(...G.knights);
-    if (big >= 3 && big > A.n) { const w = G.knights.indexOf(big); if (w !== A.p) msgs.push(`🛡️ ${nm(w)} has the Largest Army! (${big})`); G.army = { p: w, n: big }; }
+    if (big >= 3 && big > A.n) {
+      const w = G.knights.indexOf(big);
+      G.army = { p: w, n: big };
+      if (w !== A.p) {
+        G.log = `🛡️ ${pname(w)} earned the Largest Army card! +2 victory points`;
+        msgs.push(G.log);
+      }
+    }
     msgs.forEach(sys);
   }
   function sys(text) { const e = addChat(-1, text); if (link && link.isHost) link.send({ type: 'chat', p: -1, t: text, id: e.id }); }
@@ -1150,6 +1174,7 @@
 
   function refreshUI() {
     if (!G) return;
+    goldRoads = new Set(G.longest.p >= 0 ? longestTrail(G.longest.p) : []);
     const v = viewer(), hand = G.hands[v], P = PLAYERS[v];
     if (!(myTurn() && G.phase === 'main')) buildKind = null; else if (G.freeRoads > 0 && buildKind !== 'testCity') buildKind = 'r';
     const testTools = $('testTools'), testing = canTest(actor());
@@ -1188,7 +1213,7 @@
     $('plist').innerHTML = `<div class="pl" title="Cards left in the bank">🏦 Bank: ∞</div>` + Array.from({ length: G.n }, (_, p) => {
       let played = HAND_DEV.filter(d => G.played[p][d] > 0).map(d => `<span>${DEV[d][0]} ${DEV[d][1]} ×${G.played[p][d]}</span>`).join('');
       if (p === G.winner && G.dev[p].vp) played += `<span>🏆 Victory Point ×${G.dev[p].vp}</span>`;
-      return `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v || p === G.winner ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.army.p === p ? ' 🛡️' : ''}${G.longest.p === p ? `<div class="roadAward"><strong>🛣️ Longest Road</strong><small>${G.longest.len} roads · +2 victory points</small></div>` : ''}${played ? `<div class="playedCards" aria-label="Revealed development cards">${played}</div>` : ''}</div>`;
+      return `<div class="pl${G.phase !== 'over' && p === curPlayer() ? ' now' : ''}" data-p="${p}">${PLAYERS[p].dot} ${pname(p)}${G.bots[p] ? ' 🤖' : ''}${p === me ? ' (you)' : ''} · ⭐${p === v || p === G.winner ? total(p) : pts(p)}${p === v ? ' · 🃏' + cards(p) + ' · 🎴' + devCount(p) : ''}${G.longest.p === p ? `<div class="awardCard roadAward"><strong>🛣️ Longest Road</strong><small>${G.longest.len} roads · +2 victory points</small></div>` : ''}${G.army.p === p ? `<div class="awardCard armyAward"><strong>🛡️ Largest Army</strong><small>${G.army.n} Knights · +2 victory points</small></div>` : ''}${played ? `<div class="playedCards" aria-label="Revealed development cards">${played}</div>` : ''}</div>`;
     }).join('');
     if (diceT < 0) renderDice();
     layoutHud(); status(); renderModal(); renderTrade(); checkSteal(); scheduleBot();
@@ -1208,6 +1233,7 @@
     ctx.strokeStyle = '#000a'; ctx.lineWidth = s * 0.2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.strokeStyle = col; ctx.lineWidth = s * 0.13; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
   }
+  const roadColor = (r) => goldRoads.has(r) ? '#ffca3d' : PLAYERS[r.p].c;
   let LAY = { s: 50, ox: 0, oy: 0 };
   const toPx = (x, y) => [LAY.ox + x * LAY.s, LAY.oy + y * LAY.s];
   const activeKind = () => (!G || !ready() || !myTurn()) ? null : inSetup() ? (G.phase === 'settle' ? 's' : 'r') : (G.phase === 'main' ? buildKind : null);
@@ -1327,7 +1353,7 @@
     for (const r of G.roads) {
       const p = clamp((frame - r.t) / 22); if (p <= 0) continue;
       const a = board.verts[r.a], b = board.verts[r.b], [x1, y1] = P(a.x, a.y), [x2, y2] = P(b.x, b.y), e = easeOut(p);
-      road(x1, y1, x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, PLAYERS[r.p].c, 1, s);
+      road(x1, y1, x1 + (x2 - x1) * e, y1 + (y2 - y1) * e, roadColor(r), 1, s);
     }
     for (const st of G.settles) {
       const p = clamp((frame - st.t) / 22); if (p <= 0) continue;
@@ -1444,7 +1470,7 @@
       if (pt.type === 'any') { ctx.font = `800 ${rad * 0.8}px Georgia, serif`; ctx.fillText('3:1', cx, cy); }
       else { ctx.font = `${rad * 0.95}px system-ui`; ctx.fillText(RICON[pt.type], cx, cy - rad * 0.28); ctx.font = `800 ${rad * 0.55}px Georgia, serif`; ctx.fillText('2:1', cx, cy + rad * 0.52); }
     } else if (o.type === 'road') {
-      road((o.a.x - o.hx) * s, (o.a.y - o.hy) * s, (o.b.x - o.hx) * s, (o.b.y - o.hy) * s, PLAYERS[o.r.p].c, 1, s);
+      road((o.a.x - o.hx) * s, (o.a.y - o.hy) * s, (o.b.x - o.hx) * s, (o.b.y - o.hy) * s, roadColor(o.r), 1, s);
     } else if (o.type === 'house') house(0, 0, s * 0.2, PLAYERS[o.st.p].c, 1, o.st.city);
     else { const w = s * 0.2, rg = ctx.createLinearGradient(-w, 0, w, 0); rg.addColorStop(0, '#555'); rg.addColorStop(0.5, '#a5a5a5'); rg.addColorStop(1, '#2f2f2f');
       ctx.fillStyle = rg; ctx.lineWidth = 2; ctx.strokeStyle = '#000b'; ctx.beginPath(); ctx.moveTo(-w, w * 1.5); ctx.quadraticCurveTo(-w * 0.9, -w * 0.2, 0, -w * 0.3); ctx.quadraticCurveTo(w * 0.9, -w * 0.2, w, w * 1.5); ctx.closePath(); ctx.fill(); ctx.stroke();
