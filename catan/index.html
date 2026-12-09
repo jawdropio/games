@@ -542,7 +542,7 @@
   }
 
   // ---------- state ----------
-  const TILE_GAP = 7, TILE_IMPACT = 24, TILE_DUR = 44, PORT_GAP = 6, PORT_DUR = 24, TOKEN_GAP = 6, TOKEN_DUR = 50;
+  const TILE_GAP = 7, TILE_IMPACT = 24, TILE_DUR = 44, PORT_GAP = 6, PORT_IMPACT = 20, PORT_DUR = 36, TOKEN_GAP = 6, TOKEN_DUR = 50;
   const COST = { r: { forest: 1, hills: 1 }, s: { forest: 1, hills: 1, pasture: 1, fields: 1 }, c: { fields: 2, mountains: 3 }, d: { pasture: 1, fields: 1, mountains: 1 } };
   const LIMIT = { r: 15, s: 5, c: 4 };
   const RKEYS = ['forest', 'hills', 'pasture', 'fields', 'mountains'];
@@ -580,7 +580,7 @@
     let t = 20;
     board.hexes.forEach((h, i) => { h.t0 = t + i * TILE_GAP; events.push({ at: h.t0 + TILE_IMPACT, f: sndTile }); });
     t = board.hexes[board.hexes.length - 1].t0 + TILE_DUR - 6;
-    board.ports.forEach((p, i) => { p.t0 = t + i * PORT_GAP; events.push({ at: p.t0 + 8, f: sndPort }); });
+    board.ports.forEach((p, i) => { p.t0 = t + i * PORT_GAP; events.push({ at: p.t0 + PORT_IMPACT, f: sndPort }); });
     t = t + board.ports.length * PORT_GAP + PORT_DUR;
     let k = 0;
     board.hexes.forEach(h => { if (h.num) { h.tk0 = t + k * TOKEN_GAP; events.push({ at: h.tk0 + 8, f: sndToken }); k++; } });
@@ -1385,60 +1385,47 @@
     ctx.restore();
   }
 
-  function drawHarbor(pt, s, grow = 1) {
-    // Draw the shoreline, solid quay, and moored boat along the outward coast normal.
-    const angle = Math.atan2(pt.py, pt.px), dockScale = grow * 0.75, reach = 0.92 * dockScale;
+  function drawHarbor(pt, s) {
+    const angle = Math.atan2(pt.py, pt.px), dockScale = 0.75, reach = 0.92 * dockScale;
     ctx.save(); ctx.scale(s * dockScale, s * dockScale); ctx.rotate(angle);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
 
-    // A low stone seawall bends around the shelter side of the harbor.
-    ctx.beginPath(); ctx.moveTo(-0.05, 0.48); ctx.lineTo(-0.05, -0.52);
-    ctx.lineTo(0.88, -0.52); ctx.lineTo(1.01, -0.42);
-    ctx.strokeStyle = '#173f4ac2'; ctx.lineWidth = 0.23; ctx.stroke();
-    ctx.strokeStyle = '#58625c'; ctx.lineWidth = 0.178; ctx.stroke();
-    ctx.strokeStyle = '#9fa59a'; ctx.lineWidth = 0.113; ctx.stroke();
-    for (let k = 0; k < 8; k++) {
-      const x = 0.026 + k * 0.107;
-      ctx.strokeStyle = '#425653'; ctx.lineWidth = 0.013;
-      ctx.beginPath(); ctx.moveTo(x, -0.574); ctx.lineTo(x + 0.016, -0.47); ctx.stroke();
-      ctx.strokeStyle = '#e8e4c2b0';
-      ctx.beginPath(); ctx.moveTo(x + 0.032, -0.554); ctx.lineTo(x + 0.088, -0.554); ctx.stroke();
+    // The sandbar tapers into the open water beside the boat.
+    const beach = ctx.createLinearGradient(-0.24, -0.51, 1.05, 0.39);
+    beach.addColorStop(0, '#fff3cd'); beach.addColorStop(0.59, '#efcc91'); beach.addColorStop(1, '#cda470');
+    ctx.beginPath(); ctx.moveTo(-0.18, -0.49);
+    ctx.bezierCurveTo(0.13, -0.57, 0.30, -0.57, 0.56, -0.48);
+    ctx.bezierCurveTo(0.76, -0.41, 0.88, -0.26, 0.96, -0.07);
+    ctx.bezierCurveTo(1.04, 0.10, 0.73, 0.25, 0.50, 0.23);
+    ctx.bezierCurveTo(0.23, 0.21, 0.07, 0.45, -0.19, 0.46);
+    ctx.closePath();
+    ctx.strokeStyle = '#9be5d0aa'; ctx.lineWidth = 0.14; ctx.stroke();
+    ctx.strokeStyle = '#ba92618e'; ctx.lineWidth = 0.065; ctx.stroke();
+    ctx.fillStyle = beach; ctx.fill();
+    ctx.save(); ctx.clip();
+    const grain = rng(719 + Math.round(pt.mx * 391) + Math.round(pt.my * 761));
+    for (let i = 0; i < 37; i++) {
+      const x = grain() * 1.2 - 0.16, y = grain() * 0.99 - 0.51;
+      ctx.fillStyle = i % 3 ? '#8e65413c' : '#fff9e2b3';
+      ctx.beginPath(); ctx.ellipse(x, y, 0.009 + grain() * 0.012, 0.007, 0.2, 0, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = '#ffedc7b3'; ctx.lineWidth = 0.026;
+    ctx.beginPath(); ctx.moveTo(-0.11, 0.36); ctx.quadraticCurveTo(0.3, 0.1, 0.53, 0.178); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.05, -0.40); ctx.quadraticCurveTo(0.31, -0.50, 0.65, -0.28); ctx.stroke();
+    ctx.restore();
+
+    for (const [x, y, r] of [[0.17,-0.31,0.048], [0.24,-0.35,0.033], [0.29,-0.29,0.023], [0.21,0.14,0.036]]) {
+      ctx.fillStyle = '#b08863'; ctx.beginPath(); ctx.ellipse(x + 0.018, y + 0.016, r * 1.17, r * 0.74, 0.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#e5c7a0'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.77, 0.2, 0, TAU); ctx.fill();
     }
 
-    // A single wide wharf with a plank deck and a shaded wall at the waterline.
-    ctx.fillStyle = '#153b44a6'; ctx.fillRect(0.03, -0.383, 1.04, 0.787);
-    ctx.fillStyle = '#614030'; ctx.fillRect(-0.02, -0.413, 1.059, 0.767);
-    const deck = ctx.createLinearGradient(0, -0.41, 0.8, 0.31);
-    deck.addColorStop(0, '#d3ae77'); deck.addColorStop(1, '#ab744a');
-    ctx.fillStyle = deck; ctx.fillRect(-0.027, -0.416, 1.047, 0.713);
-    for (let i = 0; i < 11; i++) {
-      const x = 0.015 + i * 0.093;
-      ctx.strokeStyle = '#70493088'; ctx.lineWidth = 0.012;
-      ctx.beginPath(); ctx.moveTo(x, -0.414); ctx.lineTo(x, 0.293); ctx.stroke();
-      ctx.strokeStyle = '#f5d5a671'; ctx.lineWidth = 0.01;
-      ctx.beginPath(); ctx.moveTo(x + 0.016, -0.405); ctx.lineTo(x + 0.016, 0.281); ctx.stroke();
-    }
-    ctx.strokeStyle = '#ead0a1'; ctx.lineWidth = 0.02;
-    ctx.beginPath(); ctx.moveTo(-0.022, 0.285); ctx.lineTo(1.013, 0.285); ctx.stroke();
-
-    // Cargo shed with a gabled roof and stacked crates on the deck.
-    ctx.fillStyle = '#4c342a64'; ctx.fillRect(0.17, -0.33, 0.46, 0.30);
-    ctx.fillStyle = '#e4cba1'; ctx.fillRect(0.14, -0.345, 0.435, 0.254);
-    ctx.fillStyle = '#956547'; ctx.fillRect(0.185, -0.164, 0.14, 0.078);
-    ctx.fillStyle = '#58453d'; ctx.fillRect(0.388, -0.17, 0.097, 0.065);
-    const roof = ctx.createLinearGradient(0.13, -0.4, 0.38, -0.19);
-    roof.addColorStop(0, '#b76a50'); roof.addColorStop(0.5, '#b76348');
-    roof.addColorStop(0.52, '#8c493b'); roof.addColorStop(1, '#713e37');
-    ctx.fillStyle = roof; ctx.strokeStyle = '#634238'; ctx.lineWidth = 0.019;
-    ctx.beginPath(); ctx.moveTo(0.116, -0.386); ctx.lineTo(0.56, -0.386); ctx.lineTo(0.619, -0.194);
-    ctx.lineTo(0.115, -0.194); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#e17e60'; ctx.lineWidth = 0.013;
-    ctx.beginPath(); ctx.moveTo(0.12, -0.291); ctx.lineTo(0.587, -0.291); ctx.stroke();
-    for (const [x, y, size] of [[0.25, 0.105, 0.108], [0.372, 0.145, 0.102], [0.415, 0.025, 0.087]]) {
-      ctx.fillStyle = '#543a2a82'; ctx.fillRect(x + 0.019, y + 0.019, size, size);
-      ctx.fillStyle = '#c89b58'; ctx.fillRect(x, y, size, size);
-      ctx.strokeStyle = '#745034'; ctx.lineWidth = 0.012; ctx.strokeRect(x, y, size, size);
-      ctx.beginPath(); ctx.moveTo(x + 0.015, y + size - 0.015); ctx.lineTo(x + size - 0.015, y + 0.015); ctx.stroke();
+    // A short timber landing reaches from the beach to the moored boat.
+    ctx.fillStyle = '#3b3c3280'; ctx.fillRect(0.353, -0.045, 0.292, 0.457);
+    ctx.fillStyle = '#74513a'; ctx.fillRect(0.334, -0.075, 0.29, 0.452);
+    for (let i = 0; i < 7; i++) {
+      const y = -0.076 + i * 0.061;
+      ctx.fillStyle = i % 2 ? '#bd8d5d' : '#d8ac77'; ctx.fillRect(0.338, y, 0.278, 0.054);
+      ctx.fillStyle = '#ffe2ae83'; ctx.fillRect(0.343, y + 0.008, 0.259, 0.008);
     }
 
     // The boat moves inside the sheltered water while the port sign stays steady.
@@ -1460,7 +1447,7 @@
     ctx.fillStyle = '#eccb93'; ctx.fillRect(0.115, -0.048, 0.053, 0.09);
     ctx.restore();
 
-    const x = pt.px * reach * s, y = pt.py * reach * s, rad = s * 0.30 * grow;
+    const x = pt.px * reach * s, y = pt.py * reach * s, rad = s * 0.30;
     ctx.save(); ctx.translate(x, y);
     ctx.shadowColor = '#0b251bba'; ctx.shadowBlur = s * 0.09; ctx.shadowOffsetY = s * 0.05;
     const badge = ctx.createLinearGradient(-rad, -rad, rad, rad);
@@ -1482,6 +1469,37 @@
     ctx.fillStyle = '#2b2118'; hexPath(ctx, 0, s * 0.09, s * 0.97); ctx.fill();
     const { cvs, w, hh } = paintTile(h, s);
     ctx.drawImage(cvs, -w / 2, -hh / 2, w, hh);
+  }
+
+  function drawAssemblyPorts(s, height) {
+    for (const pt of board.ports) {
+      const age = frame - pt.t0;
+      if (age < 0) continue;
+      const [x, y] = toPx(pt.mx, pt.my);
+      const fall = clamp(age / PORT_IMPACT), rest = clamp((age - PORT_IMPACT) / (PORT_DUR - PORT_IMPACT));
+      const hop = Math.abs(Math.sin(rest * 2 * Math.PI)) * (1 - rest) ** 2;
+      const lift = (1 - fall ** 2) * Math.max(height * 0.46, s * 2) + hop * s * 0.25;
+      const centerX = x + pt.px * s * 0.38, centerY = y + pt.py * s * 0.38;
+      if (age < PORT_DUR) {
+        ctx.fillStyle = `rgba(20,54,53,${0.08 + 0.22 * fall})`;
+        ctx.beginPath(); ctx.ellipse(centerX, centerY + 0.09 * s, 0.42 * s, 0.28 * s, 0, 0, TAU); ctx.fill();
+      }
+      ctx.save(); ctx.translate(x, y - lift);
+      const lean = (1 - fall) * 0.19 + Math.sin(rest * Math.PI * 3) * (1 - rest) ** 3 * 0.06;
+      ctx.rotate(pt.mx < 0 ? lean : -lean);
+      ctx.scale(1 + (1 - fall) * 0.08, 0.86 + fall * 0.14);
+      drawHarbor(pt, s); ctx.restore();
+
+      const splash = (age - PORT_IMPACT) / 13;
+      if (splash < 0 || splash >= 1) continue;
+      ctx.strokeStyle = `rgba(223,255,243,${0.75 * (1 - splash) ** 2})`; ctx.lineWidth = Math.max(1, s * 0.029);
+      ctx.beginPath(); ctx.ellipse(centerX, centerY, s * (0.35 + splash * 0.6), s * (0.26 + splash * 0.28), 0, 0, TAU); ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = `rgba(233,255,243,${0.7 * (1 - splash)})`;
+        ctx.beginPath(); ctx.ellipse(centerX + side * s * (0.34 + splash * 0.27), centerY - s * Math.sin(Math.PI * splash) * 0.2,
+          s * 0.035, s * 0.023, side * 0.5, 0, TAU); ctx.fill();
+      }
+    }
   }
 
   function drawAssemblyTiles(s, H) {
@@ -1547,15 +1565,8 @@
     ctx.save(); ctx.globalAlpha = fp; ctx.translate(ox, oy); ctx.scale(0.92 + 0.08 * fp, 0.92 + 0.08 * fp);
     drawFrame(s); ctx.restore();
 
-    for (const pt of board.ports) {
-      const p = clamp((frame - pt.t0) / PORT_DUR); if (p <= 0) continue;
-      const [x, y] = P(pt.mx, pt.my);
-      ctx.save(); ctx.globalAlpha = clamp(p * 4); ctx.translate(x, y + (1 - easeOut(p)) * s * 0.36);
-      drawHarbor(pt, s, Math.max(0.1, back(p)));
-      ctx.restore();
-    }
-
     drawAssemblyTiles(s, H);
+    drawAssemblyPorts(s, H);
     // number tokens spin up out of the board
     for (const h of board.hexes) {
       if (!h.num) continue;
