@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Aether Sphere</title>
+<title>Neon Roll</title>
 <style>
   * { box-sizing: border-box; }
   html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
@@ -39,6 +39,9 @@
   .front-nav button { margin-left: 0; }
   .front-nav button:first-of-type { margin-left: auto; }
   #total { color: #ffe094; }
+  #wallet { color: #ffd272; }
+  #bot-toggle[aria-pressed="true"] { background: #862d98; border-color: #ffa5fd; box-shadow: 0 0 18px #ff62e899; }
+  #stunt { position: absolute; inset: 18% 0 auto; margin: 0; text-align: center; pointer-events: none; color: #fff1ff; font: 950 clamp(21px, 5vw, 48px)/1.1 system-ui; letter-spacing: .1em; text-shadow: 0 0 12px #f33ccc, 0 0 28px #e44bf7; }
   .hero { position: absolute; inset: 16% auto auto 7%; max-width: 87%; }
   .hero h1 { font: 950 clamp(55px, 10vw, 145px)/.81 system-ui, sans-serif; letter-spacing: -.07em; color: white; text-shadow: 0 0 7px #00f5ff, 0 0 26px #00f5ff, 0 0 54px #ff2a85; }
   .hero p { margin: 20px 0; color: #c3fcff; font: 700 clamp(11px, 2vw, 17px) monospace; letter-spacing: .12em; }
@@ -65,7 +68,7 @@
   #course { touch-action: none; }
   @media (min-width: 651px) and (pointer: fine) { #pad { right: 64px; } }
   @media (max-height: 420px) { .hero { top: 24%; } .hero h1 { font-size: 48px; } .hero p { margin: 8px 0; } .hero-actions { grid-template-columns: repeat(3, max-content); width: auto; } }
-  @media (max-width: 510px) { #sector { position: absolute; top: 55px; left: 10px; max-width: 60vw; font-size: 12px; } .front-nav .pill { padding: 6px 8px; font-size: 13px; } }
+  @media (max-width: 510px) { #sector { position: absolute; top: 55px; left: 10px; max-width: 60vw; font-size: 12px; } .front-nav .pill, #race-hud .pill { padding: 6px 8px; font-size: 13px; } #skin-tag { display: none; } }
 </style>
 </head>
 <body>
@@ -74,8 +77,10 @@
   <a class="pill" href="../">← Arcade</a>
   <span id="sector" class="pill"></span>
   <output id="gems" class="pill" aria-label="Stars collected">★ 0 / 3</output>
+  <button id="bot-toggle" class="pill" type="button" aria-pressed="false" title="Hold Ctrl and press 1 and 2">Bot</button>
   <button id="pause" class="pill" type="button">Pause</button>
 </div>
+<p id="stunt" hidden aria-live="polite"></p>
 <div id="effect" class="pill" hidden><span id="effect-ring"></span><span id="effect-name"></span><button id="anchor" class="pill" hidden type="button">Place</button></div>
 <p id="hint" hidden>WASD / Arrows to roll · Space to jump · P / Esc to pause</p>
 <div id="pad" aria-label="Touch steering" role="group" hidden>
@@ -89,17 +94,18 @@
   <nav class="front-nav" aria-label="Game settings">
     <a class="pill" href="../">← Arcade</a>
     <span class="pill" id="total"></span>
+    <span class="pill" id="wallet" aria-label="Coins"></span>
     <span class="pill" id="skin-tag"></span>
     <button class="pill" id="audio" type="button" aria-label="Synth audio">♫</button>
     <button class="pill" id="camera-setting" type="button" aria-label="Camera sensitivity">◉</button>
     <button class="pill" id="guide" type="button" aria-label="Controls guide">?</button>
   </nav>
   <main class="hero">
-    <h1>AETHER<br>SPHERE</h1>
-    <p>3D ARCADE ROLLER // 20 SECTORS</p>
+    <h1>NEON<br>ROLL</h1>
+    <p>3D ARCADE ROLLER // 40 LEVELS</p>
     <div class="hero-actions">
       <button class="pill" id="play" type="button">Play</button>
-      <button class="pill" id="courses" type="button">Courses · 1–20</button>
+      <button class="pill" id="courses" type="button">Levels · 1–40</button>
       <button class="pill" id="garage" type="button">Garage</button>
     </div>
   </main>
@@ -137,7 +143,10 @@
 
 
   const byId = id => document.getElementById(id);
-  const tiers = ['Momentum & Flow', 'Environmental Physics', 'Speed, Curves & Precision', 'Mastery & Combination Gauntlets'];
+  const tiers = [
+    'Momentum & Flow', 'Environmental Physics', 'Speed, Curves & Precision', 'Mastery & Combination Gauntlets',
+    'Precision Trials', 'Velocity Trials', 'Nightmare Grid', 'Final Rush'
+  ];
   const courses = [
     // Path rows are [center, half width, elevation] at 12-unit intervals.
     { name: 'Skyline Promenade', color: '#9ff3f9', path: [[0,5],[0,5],[-4,5,1],[-7,4,2],[-7,4,2],[-3,4,1],[2,4,0],[2,5],[2,5]], zones: [['guard',4,34],['ramp',43,47],['gap',48,51],['grip',52,56]], stars: [15,44,76], tip: 'Steer through the opening corner. Hold forward and press Jump at the lit ramp.' },
@@ -161,6 +170,29 @@
     { name: 'Cyberpunk Overpass', color: '#f872ff', path: [[0,5],[0,6],[0,6],[0,6],[2,6],[2,6],[0,6],[0,6],[0,5]], zones: [['ice',12,34],['boost',37,41],['ice',47,70]], hazards: [['shuttle',23],['shuttle',33,0,1.2],['shuttle',52],['shuttle',64,0,1.2],['blocks',75]], tip: 'Weave through the traffic waves. The wet lanes carry speed into each crossing.' },
     { name: 'Aether Singularity', color: '#e796ff', path: [[0,5],[0,4],[0,4],[2,4],[2,4],[0,4],[0,4],[0,4],[0,5]], zones: [['low',13,31],['zero',15,20],['gap',22,26],['zero',30,33],['crumble',45,60],['zero',62,64],['boost',69,74],['loop',75,88]], hazards: [['bar',53],['bar',65]], portals: [33,44], stars: [18,50,70], tip: 'Ride through the portals, hop the sweepers, and hit the final loop at boost speed.' }
   ];
+
+  courses.push(
+    { name:'Razorline Rooftops', color:'#ff548f', path:[[0,4],[0,2],[3,1.3],[5,1.35],[1,1.65],[-3,1.5],[-3,1.25],[0,2],[0,4]], zones:[['beam',16,43],['gap',30,33],['wind',48,61],['grip',61,70],['gap',73,77]], hazards:[['bar',56]], tip:'Line up the narrow landings before you jump. Crosswind starts after the first gap.' },
+    { name:'Ion Furnace', color:'#ff9a50', path:[[0,4],[0,3],[-2,3],[-2,3],[1,3],[1,3],[4,2.8],[4,3],[1,4]], zones:[['belt',13,33],['boost',35,39],['gap',42,47],['belt',54,75,-1],['grip',76,79]], hazards:[['piston',18],['blocks',28],['piston',54],['hammer',66],['piston',81]], tip:'Ride the boost into the gap, then time the crushers between the conveyor belts.' },
+    { name:'Prism Fracture', color:'#98ffb2', path:[[0,4],[0,3],[0,3],[2,2.9],[2,3],[-2,3,1],[-2,2.7,1],[1,3,1],[1,4,1]], zones:[['phase',16,21],['crumble',25,34],['spring',39,41],['gap',43,47],['phase',54,59],['crumble',61,74],['phase',79,84]], hazards:[['drone',71]], tip:'Amber, red, or empty means move fast. Use the spring to clear the center break.' },
+    { name:'Whiteout Switchback', color:'#c0efff', path:[[0,4],[0,4],[0,3.5],[5,3.5],[5,3.5],[-3,3.7],[-3,3.6],[0,3],[0,4]], zones:[['ice',12,32],['grip',33,41],['ice',42,57],['grip',57,67],['wind',67,77,-1],['gap',78,82]], hazards:[['shuttle',49],['bar',70]], tip:'Use the grip patches to slow down for the ice turns, and plan your final jump early.' },
+    { name:'Violet Undertow', color:'#af7aff', path:[[0,4],[0,4],[1,3.4],[1,3.2],[-3,3.5],[-3,3.4],[1,3.2],[1,3],[1,4]], zones:[['low',13,39],['gap',20,24],['zero',29,33],['grip',39,44],['high',48,59],['spring',62,64],['gap',66,72],['low',72,81]], hazards:[['bar',53],['sweepLaser',84]], powerAt:40, tip:'Gravity changes twice. Let the spring do the work over the long break.' },
+    { name:'Afterburn Alley', color:'#ffcf64', path:[[0,4],[0,3],[1,3],[1,3],[1,3],[1,2.8],[-1,2.7],[-1,3],[0,4]], zones:[['boost',12,16],['ramp',22,24],['gap',25,30],['boost',37,41],['crumble',43,53],['boost',56,60],['ramp',64,67],['gap',68,75]], hazards:[['shuttle',35],['wall',83]], tip:'Carry boost speed through both jumps. Weave past the shuttle before the next boost.' },
+    { name:'Copper Maelstrom', color:'#ffc463', path:[[0,4],[0,3],[2,4],[2,4],[-2,3.6],[-2,4],[2,4],[2,3],[0,4]], zones:[['gear',12,24],['crumble',25,34],['gear',39,55,-1],['gap',59,62],['gear',62,72],['grip',75,79]], hazards:[['wreck',22],['hammer',36],['bar',50],['hammer',69],['wall',83]], tip:'Gear spin can line you up for a jump or send you to the edge. Read the hammer stripes.' },
+    { name:'Stormglass Run', color:'#93eaff', path:[[0,4],[0,3],[2,2.7],[2,2.7],[-1,2.5],[-1,3],[3,2.7],[3,3],[1,4]], zones:[['wind',12,32],['gap',25,29],['ice',32,45],['wind',47,66,-1],['gap',60,64],['guard',64,73],['beam',69,78]], hazards:[['laser',35],['drone',72],['bar',81]], tip:'Point into the wind before takeoff. The ice and final beam punish late turns.' },
+    { name:'Nightshift Express', color:'#ff78d7', path:[[0,5],[0,4],[0,4],[2,4],[2,4],[-1,4],[-1,4],[0,3.5],[0,4]], zones:[['ice',17,32],['boost',35,38],['ice',43,56],['boost',65,68],['gap',71,75]], hazards:[['shuttle',17],['shuttle',27,0,1],['shuttle',45],['shuttle',55,0,1.1],['shuttle',65],['wall',82]], tip:'Pick your traffic lane early. Take enough speed off the last boost to steer into the landing.' },
+    { name:'Vector Inversion', color:'#e99aff', path:[[0,4],[0,3],[1,2.8],[1,2.8],[-1,3],[-1,3],[-1,3],[-1,3],[-1,4]], zones:[['beam',13,21],['gap',24,28],['crumble',36,51],['boost',60,64],['loop',66,80],['grip',82,87]], hazards:[['sweepLaser',34],['bar',49],['wall',85]], tip:'Clear the laser and sweeper, hit the boost, then stay centered through the corkscrew.' },
+    { name:'Blacklight Crossfire', color:'#ff3d8b', path:[[0,4],[0,3],[0,3],[2,3],[2,3],[-1,3],[-1,3],[0,3],[0,4]], zones:[['beam',18,24],['high',35,48],['crumble',55,70],['gap',73,77]], hazards:[['laser',16],['sweepLaser',28],['bar',42,0,1.05],['laser',50],['wall',64],['sweepLaser',82]], powerAt:33, extraPowers:[[12,17],[57,18]], dark:true, tip:'Wait for the lasers, then use Mini Mode under the high beam. The last gap is in shadow.' },
+    { name:'Shatterstep', color:'#ffaac2', path:[[0,4],[0,3],[0,2.6],[2,2.5],[2,2.7],[-1,2.6],[-1,2.4],[0,3],[0,4]], zones:[['crumble',12,26],['gap',26,30],['crumble',31,45],['phase',47,53],['crumble',55,72],['gap',72,76],['phase',78,84]], hazards:[['bar',39],['drone',65]], tip:'Keep moving across crumbling tiles. Time the two phase platforms before the safe docks.' },
+    { name:'Wrecker Junction', color:'#ff925a', path:[[0,5],[0,3.7],[0,3.6],[2,3.6],[2,3.2],[0,3.2],[-2,3.4],[-2,3.6],[0,4]], zones:[['sand',20,24],['updraft',34,39],['gap',39,44],['belt',48,58],['updraft',67,71],['gap',71,76],['down',78,84]], hazards:[['boulder',19,-1],['wreck',29],['boulder',55,0.8],['hammer',64],['blocks',85]], tip:'Dodge boulders in the marked lanes. Take both updrafts straight to the next ledges.' },
+    { name:'Gates of Static', color:'#ff6de0', path:[[0,4],[0,3.4],[0,3],[1,3],[1,3],[-1,3],[-1,3],[0,3],[0,4]], zones:[['switch',14,17],['bridge',22,27],['boost',32,35],['switch',48,51],['bridge',57,62],['grip',69,74]], hazards:[['wall',19],['laser',30],['bar',41],['wall',54],['laser',66],['sweepLaser',81]], tip:'Hit both center switches and cross each timed bridge before its countdown runs out.' },
+    { name:'Gauss Descent', color:'#55ffe8', path:[[0,4],[0,3,1],[3,3,2],[6,2.9,3],[6,3,2],[2,3,1],[-3,3.2],[-3,3],[0,4]], zones:[['mag',14,36],['mag',37,53,-1],['boost',53,56],['ramp',60,63],['gap',63,69],['chute',72,82]], hazards:[['repulsor',26,1],['bar',48],['wall',84]], tip:'The magnetic rails bank in opposite directions. Save your speed for the long downhill jump.' },
+    { name:'Tiltdown Towers', color:'#74ffd9', path:[[0,4],[0,3],[1,2.4],[1,2.5],[-1,2.5],[-1,2.4],[2,2.5],[2,3],[0,4]], zones:[['seesaw',12,25],['gap',27,30],['lift',35,42],['seesaw',44,56],['wind',55,68],['gap',63,67],['seesaw',71,84]], hazards:[['bar',52],['hammer',78]], extraPowers:[[45,5]], tip:'Center the seesaws, then jump from firm ground. Heavy Anchor steadies the windy middle.' },
+    { name:'Supernova Pinball', color:'#ff71c6', path:[[0,5],[0,6],[0,6],[1,5],[1,5],[-1,5],[-1,5],[0,4],[0,4]], zones:[['rubber',14,36],['guard',15,36],['half',39,55],['boost',54,57],['gap',64,68],['rubber',68,80]], hazards:[['bumper',19,-2],['bumper',23,0],['bumper',28,2],['bumper',33,-1],['bar',46],['bumper',70,2],['bumper',74,-2],['bumper',78,0]], tip:'Glancing hits send you sideways. Straight hits launch you over the pack.' },
+    { name:'Zero Hour Relay', color:'#ccb0ff', path:[[0,4],[0,3],[0,3],[1,3],[1,3],[-1,3.3],[-1,3],[0,3],[0,4]], zones:[['low',13,33],['gap',20,25],['zero',29,33],['crumble',47,56],['high',57,62],['spring',63,66],['gap',68,74],['phase',81,86]], hazards:[['bar',51],['laser',78]], portals:[34,45], tip:'Keep your heading through the portal. Land beyond the spring gap before the phase bridge.' },
+    { name:'Neon Lockdown', color:'#ff427a', path:[[0,4],[0,3],[0,3.2],[2,3.2],[2,3.1],[-1,3.1],[-1,3],[0,3],[0,4]], zones:[['phase',14,19],['boost',24,28],['gap',31,36],['crumble',43,54],['high',57,67],['gap',78,82]], hazards:[['sweepLaser',21],['wall',39],['shuttle',48],['bar',63,0,1.1],['blocks',70],['laser',85]], powerAt:56, extraPowers:[[13,17],[40,18],[68,2]], dark:true, tip:'Use Ghost Mode for the opening lasers and Mini Mode for the raised sweeper.' },
+    { name:'Neon Crown', color:'#ffee83', path:[[0,4],[0,3],[1,3],[1,3],[-1,3],[-1,3],[1,3],[1,3],[1,4]], zones:[['wind',12,24],['gap',19,24],['boost',27,30],['crumble',31,41],['phase',45,50],['ramp',54,56],['gap',59,63],['boost',68,72],['loop',74,88]], hazards:[['hammer',27],['bar',38],['wall',49],['shuttle',65],['laser',90]], portals:[41,44], extraPowers:[[49,2]], tip:'Everything comes together here. Dodge the final shuttle and carry the last boost into the crown loop.' }
+  );
 
   const skins = [
     { name: 'Synth Core', cost: 0, shades: ['#d8fffb','#1b7f99','#142743','#0b0b23'] },
@@ -196,18 +228,26 @@
   let up = Math.cos(0.65);
   let down = Math.sin(0.65);
   let courseIndex = 0;
-  let level, tiles, gems, hazards, pickups, collapse;
+  let level, tiles, gems, hazards, pickups, collapse, loopZone;
   let checkpoint, elapsed, hazardTime, time = 0, bridgeUntil, collapseClock;
   let collected, points, power, boostUntil, jumpQueued, canDouble, hoverTime, loopStarted;
   let lastPad, history, lastPulse, drift, pickupTone, lastStarTime, impact, bumpUntil;
   let attract = true;
   let transition = 0;
   let drawerType = '';
+  let botEnabled = false;
+  let botRun = false;
+  let botStuntUntil = 0;
+  let botAirReady = 0;
+  let botTurn = 1;
+  let botLastStunt = -10;
+  let earnedCoins = 0;
+  const botChord = new Set();
   let garageAngle = 0;
   let previewSkin, previewTrail;
   let width, height, focal;
   let mode = 'front';
-  const initialSave = { results: {}, skin: 0, trail: 0, audio: true, camera: 1, next: 0 };
+  const initialSave = { results: {}, coins: 0, skin: 0, trail: 0, audio: true, camera: 1, next: 0 };
   let save = { ...initialSave };
   try {
     const previousSave = JSON.parse(localStorage.getItem('aether-sphere-v1'));
@@ -217,6 +257,7 @@
       save.trail = trails[save.trail] ? save.trail : 0;
       save.next = courses[save.next] ? save.next : 0;
       save.camera = [0, 1, 2].includes(save.camera) ? save.camera : 1;
+      save.coins = Number.isSafeInteger(save.coins) && save.coins >= 0 ? save.coins : 0;
     }
   } catch {}
 
@@ -361,9 +402,10 @@
 
   function refreshMenu() {
     const total = totalStars();
-    byId('total').textContent = `★ ${total} / 60`;
+    byId('total').textContent = `★ ${total} / ${courses.length * 3}`;
+    byId('wallet').textContent = `◉ ${save.coins} coins`;
     byId('skin-tag').textContent = skins[save.skin].name;
-    byId('play').textContent = Object.keys(save.results).length ? 'Continue' : 'Play';
+    byId('play').textContent = botEnabled ? 'Play with bot' : (Object.keys(save.results).length ? 'Continue' : 'Play');
     byId('audio').textContent = save.audio ? '♫' : '♪ ×';
     byId('audio').setAttribute('aria-pressed', String(save.audio));
     byId('camera-setting').textContent = ['◉ Soft', '◉ Normal', '◉ Quick'][save.camera];
@@ -380,6 +422,7 @@
     byId('hint').hidden = next !== 'playing';
     overlay.hidden = front || next === 'playing';
     byId('effect').hidden = front || !power;
+    byId('stunt').hidden = next !== 'playing' || !botEnabled || elapsed >= botStuntUntil;
     pauseButton.disabled = next !== 'playing' && next !== 'paused';
     pauseButton.textContent = next === 'paused' ? 'Resume' : 'Pause';
     if (front) {
@@ -390,7 +433,7 @@
     const copy = {
       paused: ['Paused', level.name, 'Resume'],
       lost: ['Off the edge!', checkpoint.z > 0 ? 'Your checkpoint is ready.' : level.tip, 'Try again'],
-      won: ['Sector cleared!', `★ ${collected} / 3   ·   ${formatTime(elapsed)}${points > collected ? `   ·   ${points} points` : ''}`,
+      won: ['Level cleared!', `+${earnedCoins} coins · ${save.coins} total  ·  ★ ${collected} / 3${botRun ? '  ·  Bot run' : `  ·  ${formatTime(elapsed)}`}${points > collected ? `  ·  ${points} points` : ''}`,
         courseIndex + 1 < courses.length ? 'Next course' : 'Roll again']
     };
     [message.textContent, details.textContent, action.textContent] = copy[next];
@@ -398,16 +441,23 @@
   }
 
   function rememberFinish() {
+    if (mode !== 'playing') return;
     const old = save.results[courseIndex];
     const earned = gems.flatMap((gem, index) => gem.taken ? [index] : []);
+    earnedCoins = rewardFor(courseIndex) + earned.length * 3;
+    save.coins += earnedCoins;
     save.results[courseIndex] = {
       stars: [...new Set([...(old?.stars || []), ...earned])].slice(0, 3),
-      best: Math.min(elapsed, old?.best ?? Infinity)
+      best: botRun ? old?.best ?? null : Math.min(elapsed, old?.best ?? Infinity)
     };
     save.next = Math.min(courseIndex + 1, courses.length - 1);
     storeSave();
     sound([523, 659, 784, 1047]);
     show('won');
+  }
+
+  function rewardFor(index) {
+    return 10 + Math.floor(index / 5) * 5;
   }
 
   function openFront() {
@@ -426,6 +476,9 @@
   function startCourse(index) {
     courseIndex = index;
     level = courses[index];
+    loopZone = level.zones.find(([kind]) => kind === 'loop');
+    botRun = botEnabled;
+    earnedCoins = 0;
     attract = false;
     transition = 1;
     const resumeCamera = mode === 'front';
@@ -446,9 +499,12 @@
       const track = trackAt(z);
       return { z, x: track.x + offset, y: track.y + rise, taken: false, index };
     });
-    const powerLocations = level.powerAt ? [[level.powerAt,index]] : [[9,index],[62,index]];
+    const newPowers = [7,2,8,11,13,1,6,4,12,4,14,9,3,17,7,15,12,10,14,19];
+    const powerId = index < powers.length ? index : newPowers[index - powers.length];
+    const powerLocations = level.powerAt ? [[level.powerAt,powerId]] : [[9,powerId],[62,powerId]];
     if (courseIndex === 14) powerLocations.unshift([15,17],[43,18]);
     if (courseIndex === 15) powerLocations.push([47,5]);
+    powerLocations.push(...(level.extraPowers || []));
     pickups = powerLocations.map(([z,kind]) => ({ z, x: trackAt(z).x, y: trackAt(z).y, taken: false, kind }));
     hazards = (level.hazards || []).map(([kind, z, offset = 0, extra = 0], index) => ({ kind, z, offset, extra, index, cooldown: 0 }));
     tiles = Array.from({ length: 102 }, (_, i) => makeTile(i - 6));
@@ -476,6 +532,9 @@
     lastPad = '';
     loopStarted = false;
     bumpUntil = elapsed + 0.9;
+    botAirReady = elapsed;
+    botLastStunt = elapsed - 2;
+    botStuntUntil = elapsed;
     collapse.clear();
     hazards.forEach(hazard => { hazard.cooldown = 0; });
     show('playing');
@@ -484,6 +543,101 @@
   function togglePause() {
     if (mode === 'playing') show('paused');
     else if (mode === 'paused') show('playing');
+  }
+
+  function toggleBot() {
+    botEnabled = !botEnabled;
+    if (botEnabled && (mode === 'playing' || mode === 'paused')) botRun = true;
+    byId('bot-toggle').setAttribute('aria-pressed', String(botEnabled));
+    if (mode === 'playing' && botEnabled) {
+      botAirReady = elapsed;
+      botStunt('STUNT BOT ONLINE');
+    } else byId('stunt').hidden = true;
+    if (mode === 'front') byId('play').textContent = botEnabled ? 'Play with bot' :
+      (Object.keys(save.results).length ? 'Continue' : 'Play');
+  }
+
+  function botStunt(name) {
+    if (!botEnabled) return;
+    botStuntUntil = elapsed + 1.05;
+    botLastStunt = elapsed;
+    botTurn *= -1;
+    byId('stunt').textContent = name;
+    byId('stunt').hidden = false;
+  }
+
+  function botVault(name, height, speed) {
+    botStunt(name);
+    ball.grounded = false;
+    ball.vy = Math.max(ball.vy, height);
+    ball.vz = Math.max(ball.vz, speed);
+    botAirReady = elapsed + 0.48;
+  }
+
+  function botSteering(track) {
+    const speed = Math.max(0, ball.vz);
+    const aimZ = Math.min(95, ball.z + 0.75 + speed * 0.12);
+    const ahead = trackAt(aimZ);
+    if (!track || !ahead) return 0;
+    const edge = Math.min(track.width, ahead.width);
+    let target = ahead.x;
+    let jump = null;
+    const switchAhead = level.zones.find(([kind, start, end]) =>
+      kind === 'switch' && start < ball.z + 5 && end > ball.z);
+    const hardPads = level.zones.filter(([kind]) => ['gap','phase','bridge'].includes(kind));
+    const takeoff = 0.57 + speed * 0.074;
+    for (const [kind, start, end] of hardPads) {
+      if (switchAhead && kind === 'bridge') continue;
+      if (end <= ball.z || start > ball.z + takeoff) continue;
+      if (kind === 'phase' && phaseAt(Math.max(start + 0.001, ball.z)) < 1.55) continue;
+      if (kind === 'bridge' && bridgeUntil > hazardTime + 0.6) continue;
+      jump = kind === 'gap' ? 'GAP FLIP' : (kind === 'phase' ? 'PHASE VAULT' : 'BRIDGE JUMP');
+    }
+
+    for (const hazard of hazards) {
+      if (Math.abs(hazard.z - ball.z) > 9) continue;
+      const pose = hazardPose(hazard, hazardTime + 0.27);
+      const distance = pose.z - ball.z;
+      if (distance < 0.45 || distance > 4.2 || switchAhead) continue;
+      if (hazard.kind === 'ring' && distance < 2.4) jump ||= 'RING TRICK';
+      if (!pose.active) continue;
+      if (pose.line || pose.doors || ['shuttle','blocks'].includes(hazard.kind)) {
+        if (distance < takeoff + 0.85 && !(hazard.kind === 'bar' && power?.id === 14 && pose.y - track.y > 0.9)) {
+          jump ||= pose.line ? 'LASER HOP' : 'TRAFFIC VAULT';
+        }
+        continue;
+      }
+      if (Math.abs(pose.x - target) < (pose.sx || pose.r) + 0.62 && edge > 1.85) {
+        const lane = pose.x <= ahead.x ? 1 : -1;
+        const dodge = Math.min(edge * 0.59, pose.sx + 0.74);
+        target = ahead.x + lane * dodge;
+      }
+      if (distance < 2 && hazard.kind === 'bumper' && Math.abs(ball.x - pose.x) < 0.65 && elapsed - botLastStunt > 0.5) {
+        botStunt('PINBALL POP');
+      }
+    }
+
+    if (ball.grounded && jump && speed > 2) {
+      botVault(jump, jump === 'LASER HOP' ? 7.6 : 8.8, 11);
+    } else if (!ball.grounded && elapsed > botAirReady && !loopStarted &&
+      ball.vy < -2.4 && ball.y - track.y - ballRadius() < 1.35) {
+      const landingZ = Math.min(95, ball.z + Math.max(1.25,speed * 0.18));
+      const landing = trackAt(landingZ);
+      const landingFloor = floorAt(landing.x,landingZ);
+      const travelFloor = floorAt(ahead.x,aimZ);
+      if (landingFloor === null || travelFloor === null ||
+        ball.y - ballRadius() < Math.min(track.y,landing.y) - 0.26) {
+        botVault('MID-AIR KICK', 6.6, 13.1);
+      }
+    }
+
+    if (ball.grounded && speed > 7 && elapsed > botLastStunt + 3.2 &&
+      hasZone(ball.z,'rubber') && !jump) botVault('RUBBER BACKFLIP', 9.7, 10);
+
+    // Pick a line inside the next bend and counter lateral momentum.
+    const safe = Math.max(0.3, edge - 0.42);
+    target = clamp(target, ahead.x - safe, ahead.x + safe);
+    return clamp((target - ball.x) * 1.35 - ball.vx * 0.22, -1, 1);
   }
 
   function directionHeld(direction) {
@@ -607,8 +761,8 @@
   }
 
   function loopPoint(x, y, z) {
-    if (!attract && z > 75 && z < 88 && courseIndex === 19) {
-      const progress = (z - 75) / 13;
+    if (!attract && loopZone && z > loopZone[1] && z < loopZone[2]) {
+      const progress = (z - loopZone[1]) / (loopZone[2] - loopZone[1]);
       const angle = progress * Math.PI * 2;
       const track = trackAt(z);
       const side = x - track.x;
@@ -629,6 +783,7 @@
     if (mode !== 'playing') return;
     time += step;
     elapsed += step;
+    if (botEnabled && elapsed >= botStuntUntil) byId('stunt').hidden = true;
     hazardTime += step * (power?.id === 6 ? 0.5 : 1);
     collapseClock += step * (power?.id === 6 ? 0.5 : 1);
     updatePower();
@@ -639,12 +794,13 @@
     const zone = type => section.find(([kind]) => kind === type);
     const ground = zone('ice') && power?.id !== 11 ? 0.989 :
       (zone('grip') || power?.id === 11 ? 0.88 : (zone('sand') ? 0.82 : 0.958));
-    const dx = Number(directionHeld('right')) - Number(directionHeld('left'));
-    const dz = Number(directionHeld('up')) - Number(directionHeld('down'));
-    const force = (ball.grounded ? 27 : 17) * (power?.id === 1 ? 1.4 : 1) / (Math.hypot(dx, dz) || 1);
+    const track = trackAt(ball.z);
+    const dx = botEnabled ? botSteering(track) : Number(directionHeld('right')) - Number(directionHeld('left'));
+    const dz = botEnabled ? 1 : Number(directionHeld('up')) - Number(directionHeld('down'));
+    const force = (botEnabled ? (ball.grounded ? 33 : 28) : (ball.grounded ? 27 : 17)) *
+      (power?.id === 1 ? 1.4 : 1) / (Math.hypot(dx, dz) || 1);
     ball.vx = (ball.vx + dx * force * step) * (ball.grounded ? ground : 0.984);
     ball.vz = (ball.vz + dz * force * step) * (ball.grounded ? ground : 0.993);
-    const track = trackAt(ball.z);
     const boosted = elapsed < boostUntil;
     let speedLimit = boosted ? 22 : 13.5;
     if (power?.id === 1) speedLimit *= 1.4;
@@ -700,6 +856,7 @@
         boostUntil = elapsed + 1.5;
         ball.vz = Math.max(13, ball.vz + 9);
         sound([160, 240], 0.035);
+        if (botEnabled) botStunt('TURBO DRIFT');
       } else if (pad[0] === 'switch') {
         bridgeUntil = hazardTime + 8;
         sound([349, 523]);
@@ -708,6 +865,7 @@
         ball.vy = pad[0] === 'spring' ? 12.8 : 8.7;
         if (pad[0] !== 'spring') ball.vz = Math.max(ball.vz + 2, 10.5);
         sound([330, 520], 0.035);
+        if (botEnabled) botStunt(pad[0] === 'spring' ? 'SPRING SOMERSAULT' : 'RAMP TWIST');
       }
     }
 
@@ -753,17 +911,20 @@
     }
 
     if (nextTrack && hasZone(ball.z, 'loop')) {
-      if (!loopStarted && ball.vz >= 9) loopStarted = true;
+      if (!loopStarted && ball.vz >= 9) {
+        loopStarted = true;
+        if (botEnabled) botStunt('CORKSCREW');
+      }
       if (loopStarted) {
         ball.vz = Math.max(13, ball.vz);
         ball.x = lerp(ball.x, nextTrack.x, 0.14);
         ball.y = nextTrack.y + r;
         ball.grounded = true;
-      } else if (ball.z > 77) {
-        ball.z = 77;
+      } else if (ball.z > loopZone[1] + 2) {
+        ball.z = loopZone[1] + 2;
         ball.vz = Math.min(0, ball.vz);
       }
-    } else if (previousZ > 87) loopStarted = false;
+    } else if (loopZone && previousZ >= loopZone[2] - 0.3) loopStarted = false;
 
     if (level.portals && Math.abs(ball.z - level.portals[0]) < 0.37 && nextTrack &&
       Math.abs(ball.x - nextTrack.x) < 2.6 && ball.y < nextTrack.y + 2.7) {
@@ -772,6 +933,7 @@
       nextTrack = trackAt(ball.z);
       ball.x = nextTrack.x + offset;
       sound([880, 523], 0.045);
+      if (botEnabled) botStunt('PORTAL SPIN');
     }
 
     const floor = floorAt(ball.x, ball.z);
@@ -801,7 +963,12 @@
       } else ball.grounded = false;
     }
 
-    if ((nextTrack && ball.y < nextTrack.y - 5.8) || ball.y < -7) {
+    if (botEnabled && nextTrack && ball.y < nextTrack.y - 0.75) {
+      const ledge = trackAt(Math.min(95,ball.z + 1.6));
+      ball.x = lerp(ball.x,ledge.x,0.23);
+      ball.y = nextTrack.y + ballRadius() - 0.28;
+      botVault('EDGE REBOUND', 7, 12.6);
+    } else if ((nextTrack && ball.y < nextTrack.y - 5.8) || ball.y < -7) {
       rescue();
       return;
     }
@@ -833,11 +1000,13 @@
     }
     checkHazards();
     if (mode !== 'playing') return;
-    if (ball.z >= finish && ball.grounded) {
+    if (ball.z >= finish && nextTrack && Math.abs(ball.x - nextTrack.x) <= nextTrack.width &&
+      ball.y >= nextTrack.y && ball.y <= nextTrack.y + 3.2) {
       rememberFinish();
       return;
     }
-    rollSpots(ball.vx * step, ball.vz * step);
+    const flourish = botEnabled && !ball.grounded && elapsed < botStuntUntil ? Math.sin(elapsed * 16) * 0.12 * botTurn : 0;
+    rollSpots(ball.vx * step + flourish, ball.vz * step);
     addTrail();
     transition = Math.max(0, transition - step * 1.45);
     impact = Math.max(0, impact - step);
@@ -1002,6 +1171,14 @@
   }
 
   function hitHazard(hazard, x, z, force) {
+    if (botEnabled && hazard.kind !== 'bumper' && hazard.kind !== 'repulsor') {
+      hazard.cooldown = hazardTime + 0.45;
+      const track = trackAt(ball.z);
+      const lane = Math.sign((track?.x ?? ball.x) - ball.x) || (x > 0 ? 1 : -1);
+      ball.vx += lane * 1.9;
+      botVault(hazard.kind === 'laser' ? 'LASER DODGE' : 'REFLEX VAULT', 7.2, 10.5);
+      return;
+    }
     const distance = Math.hypot(x, z) || 1;
     hazard.cooldown = hazardTime + 0.48;
     bumpUntil = elapsed + 0.33;
@@ -1061,7 +1238,7 @@
           const index = group * 5 + member;
           const result = save.results[index];
           const count = result?.stars?.length || 0;
-          choice(grid, `${index + 1} · ${course.name}`, `${'★'.repeat(count)}${'☆'.repeat(3 - count)}  ·  ${result ? formatTime(result.best) : 'No time yet'}`,
+          choice(grid, `${index + 1} · ${course.name}`, `${'★'.repeat(count)}${'☆'.repeat(3 - count)} · ${result?.best != null ? formatTime(result.best) : 'No player time'} · ◉ ${rewardFor(index)}`,
             course.color, () => startCourse(index));
         });
       });
@@ -1087,7 +1264,7 @@
       cosmeticGrid(trails.map((name, i) => ({ name, cost: trailCosts[i], color: powerColors[i % 3] })), 'trail', makeChoices(content, 'Trails'));
     } else {
       const guide = document.createElement('p');
-      guide.textContent = 'WASD / Arrows to roll and brake. Space to jump or hold to Air Brake. Press Q to place a checkpoint with Respawn Anchor. Press P or Esc to pause. On a touch screen, use the arrows and jump button.';
+      guide.textContent = 'WASD / Arrows to roll and brake. Space to jump or hold to Air Brake. Q places a checkpoint with Respawn Anchor. P or Esc pauses. Hold Ctrl and press 1 and 2 to toggle the stunt bot, or tap Bot during a run.';
       content.append(guide);
     }
     byId('close-drawer').focus();
@@ -1610,6 +1787,20 @@
       }
     }
     ctx.restore();
+    if (!garage && !attract && botEnabled && elapsed < botStuntUntil) {
+      const spin = time * 8 * botTurn;
+      ctx.save();
+      ctx.shadowColor = '#ff56da';
+      ctx.shadowBlur = 15;
+      ctx.strokeStyle = '#ffa4ef';
+      ctx.lineWidth = Math.max(1.5,r * 0.07);
+      for (const tilt of [-0.65,0.65]) {
+        ctx.beginPath();
+        ctx.ellipse(center.x,center.y,r * 1.58,r * 0.53,tilt + spin,0,Math.PI * 1.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (!garage && power?.id === 2) {
       ctx.strokeStyle = '#b2faff';
       ctx.lineWidth = 2;
@@ -1634,8 +1825,9 @@
   function drawTrail(garage = false) {
     const type = previewTrail ?? save.trail;
     const bright = elapsed < boostUntil || power?.id === 1;
+    const stunt = !attract && botEnabled && elapsed < botStuntUntil;
     ctx.save();
-    ctx.fillStyle = bright ? '#ffbe7b' : (type === 3 ? '#e6a6ff' : '#68fff3');
+    ctx.fillStyle = stunt ? '#ff71e7' : (bright ? '#ffbe7b' : (type === 3 ? '#e6a6ff' : '#68fff3'));
     ctx.strokeStyle = ctx.fillStyle;
     for (let i = 0; i < trail.length; i++) {
       const dot = trail[i];
@@ -1644,7 +1836,7 @@
       if (!point) continue;
       const life = clamp(1 - (time - dot.time) / 0.32,0,1);
       const r = point.scale * radius * life * (bright ? 0.85 : 0.62);
-      ctx.globalAlpha = life * (type === 2 ? 0.82 : 0.28);
+      ctx.globalAlpha = life * (stunt || type === 2 ? 0.82 : 0.28);
       if (type === 1) ctx.fillRect(point.x - r * 0.3,point.y - r * 0.3,r * 0.6,r * 0.6);
       else if (type === 3) line([point,{ x: point.x + r * 0.7,y: point.y + (i % 2 ? -r : r) },{ x:point.x - r,y:point.y + r * 0.35 }],'#e6a6ff',1.5);
       else {
@@ -1711,7 +1903,7 @@
       }
       ctx.stroke();
     }
-    if (courseIndex === 14) {
+    if (courseIndex === 14 || level.dark) {
       const point = project(ball.x,ball.y,ball.z);
       if (!point) return;
       const limit = Math.min(width,height) * (power?.id === 18 ? 0.72 : 0.36);
@@ -1740,7 +1932,15 @@
   }
 
   window.addEventListener('keydown',event => {
-    if (event.code === 'Escape' && drawerType) {
+    const digit = { Digit1:'1', Numpad1:'1', Digit2:'2', Numpad2:'2' }[event.code];
+    if (event.ctrlKey && digit) {
+      event.preventDefault();
+      if (!event.repeat) botChord.add(digit);
+      if (botChord.size === 2) {
+        botChord.clear();
+        toggleBot();
+      }
+    } else if (event.code === 'Escape' && drawerType) {
       closeDrawer();
       event.preventDefault();
     } else if (event.code === 'KeyP' || event.code === 'Escape') {
@@ -1755,10 +1955,17 @@
       keys.add(event.code);
     }
   });
-  window.addEventListener('keyup',event => keys.delete(event.code));
-  window.addEventListener('blur',clearInput);
+  window.addEventListener('keyup',event => {
+    keys.delete(event.code);
+    if (event.code === 'ControlLeft' || event.code === 'ControlRight') botChord.clear();
+  });
+  window.addEventListener('blur',() => {
+    botChord.clear();
+    clearInput();
+  });
   window.addEventListener('resize',resize);
   pauseButton.addEventListener('click',togglePause);
+  byId('bot-toggle').addEventListener('click',toggleBot);
   action.addEventListener('click',() => {
     if (mode === 'paused') show('playing');
     else if (mode === 'lost') respawn();
