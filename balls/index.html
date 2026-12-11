@@ -2,16 +2,466 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Balls</title>
 <style>
-  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; display:grid; place-items:center; text-align:center; }
-  a { position:fixed; top:12px; left:12px; color:#a99ee0; text-decoration:none; font-weight:700; }
-  h1 { font-size:48px; margin:0 0 12px; }
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+  body { background: #0a1230; color: #f2fcff; font: 700 16px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  button, a { color: inherit; font: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 2px solid #ffda84; outline-offset: 4px; }
+  .hud { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px clamp(10px, 3vw, 26px); }
+  .pill { padding: 8px 13px; border: 1px solid #77daee66; border-radius: 12px; background: #101b3bdd; white-space: nowrap; }
+  a { text-decoration: none; }
+  #gems { color: #ffd789; font-variant-numeric: tabular-nums; }
+  #hint { position: absolute; inset: auto 12px 18px; margin: 0; color: #d1e8fc; text-align: center; text-shadow: 0 2px 4px #09132e; pointer-events: none; }
+  #pad { display: grid; position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); right: 14px; grid-template-columns: repeat(3, 48px); gap: 5px; touch-action: none; }
+  #pad button { width: 48px; height: 42px; padding: 0; font-size: 20px; user-select: none; }
+  #pad button:first-child { grid-column: 2; }
+  #pad button:nth-child(2) { grid-column: 1; }
+  #pad button.active { background: #246784; }
+  @media (any-pointer: coarse), (max-width: 650px) {
+    #pad { right: auto; left: 50%; transform: translateX(-50%); }
+    #hint { display: none; }
+  }
+  #overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: #070d25a8; }
+  #overlay[hidden] { display: none; }
+  .card { width: min(340px, 100%); padding: 25px; border: 1px solid #77daee88; border-radius: 22px; background: #101d3f; text-align: center; box-shadow: 0 16px 60px #040922aa; }
+  h1 { margin: 0; font-size: clamp(28px, 8vw, 44px); letter-spacing: -.04em; }
+  .card p { color: #c2dbf3; }
+  .card button { border: 0; border-radius: 12px; padding: 10px 22px; background: #84f3eb; color: #10253f; }
 </style>
 </head>
 <body>
-<a href="../">← Arcade</a>
-<div><h1>🎮 Balls</h1><p>🚧 Under construction. Tell your buddy what to build!</p></div>
+<canvas id="course" aria-label="3D ball rolling course"></canvas>
+<div class="hud">
+  <a class="pill" href="../">← Arcade</a>
+  <output id="gems" class="pill" aria-label="Gems collected">◆ 0 / 7</output>
+  <button id="pause" class="pill" type="button">Pause</button>
+</div>
+<p id="hint">WASD or arrow keys to roll · P or Esc to pause</p>
+<div id="pad" aria-label="Touch steering" role="group">
+  <button class="pill" type="button" data-key="ArrowUp" aria-label="Roll forward">↑</button>
+  <button class="pill" type="button" data-key="ArrowLeft" aria-label="Roll left">←</button>
+  <button class="pill" type="button" data-key="ArrowDown" aria-label="Roll backward">↓</button>
+  <button class="pill" type="button" data-key="ArrowRight" aria-label="Roll right">→</button>
+</div>
+<div id="overlay" hidden>
+  <section class="card" role="dialog" aria-modal="true" aria-labelledby="message">
+    <h1 id="message"></h1>
+    <p id="details"></p>
+    <button id="action" type="button"></button>
+  </section>
+</div>
+<script>
+  'use strict';
+
+  const canvas = document.querySelector('#course');
+  const ctx = canvas.getContext('2d');
+  const gemCounter = document.querySelector('#gems');
+  const pauseButton = document.querySelector('#pause');
+  const overlay = document.querySelector('#overlay');
+  const message = document.querySelector('#message');
+  const details = document.querySelector('#details');
+  const action = document.querySelector('#action');
+  const padButtons = document.querySelectorAll('#pad button');
+  const keys = new Set();
+  const pointers = new Map();
+  const controls = {
+    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'
+  };
+
+  // Each cross section gives the track's distance, center and half width.
+  const track = [
+    { z: -5, x: 0, width: 4.6 }, { z: 10, x: 0, width: 4.6 },
+    { z: 16, x: 0, width: 2.7 }, { z: 29, x: -6, width: 2.7 },
+    { z: 38, x: -6, width: 3.5 }, { z: 52, x: 3.5, width: 2.6 },
+    { z: 62, x: 3.5, width: 2.3 }, { z: 71, x: 0, width: 3.8 },
+    { z: 84, x: 0, width: 4.6 }
+  ];
+  const finish = 79;
+  const radius = 0.58;
+  const step = 1 / 60;
+  const tilt = 0.65;
+  const up = Math.cos(tilt);
+  const down = Math.sin(tilt);
+  const gemDistances = [6, 15, 24, 34, 46, 58, 71];
+  const gems = gemDistances.map(z => ({ z, x: trackAt(z).x, taken: false }));
+  const tiles = [];
+  for (let z = track[0].z; z < track.at(-1).z; z += 1) {
+    tiles.push({ z, front: trackAt(z), back: trackAt(z + 1) });
+  }
+
+  const stars = Array.from({ length: 88 }, (_, i) => ({
+    x: ((i * 137 + i * i * 13) % 997) / 997,
+    y: ((i * 89 + i * i * 17) % 991) / 991,
+    size: i % 7 === 0 ? 1.7 : 0.8
+  }));
+  const ball = { x: 0, y: radius, z: 0, vx: 0, vz: 0, vy: 0, falling: false };
+  const camera = { x: 0, y: 8, z: -10.5 };
+  const originalSpots = [
+    [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0]
+  ];
+  let spots = originalSpots.map(spot => [...spot]);
+  let width, height, focal;
+  let mode = 'playing';
+  let collected = 0;
+  let time = 0;
+
+  function trackAt(z) {
+    if (z < track[0].z || z > track.at(-1).z) return null;
+    const end = track.findIndex((section, i) => i > 0 && section.z >= z);
+    const a = track[end - 1];
+    const b = track[end];
+    const t = (z - a.z) / (b.z - a.z);
+    return { x: a.x + (b.x - a.x) * t, width: a.width + (b.width - a.width) * t };
+  }
+
+  function resize() {
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    focal = Math.min(height * 1.05, width * 1.2);
+  }
+
+  function updateCounter() {
+    gemCounter.textContent = `◆ ${collected} / ${gems.length}`;
+  }
+
+  function clearInput() {
+    keys.clear();
+    pointers.clear();
+    padButtons.forEach(button => button.classList.remove('active'));
+  }
+
+  function show(next) {
+    mode = next;
+    clearInput();
+    overlay.hidden = next === 'playing';
+    pauseButton.textContent = next === 'paused' ? 'Resume' : 'Pause';
+    pauseButton.disabled = next === 'lost' || next === 'won';
+    if (next === 'playing') return;
+    const copy = {
+      paused: ['Paused', 'Your ball is right where you left it.', 'Resume'],
+      lost: ['Off the edge!', 'Ready for another roll?', 'Try again'],
+      won: ['You made it!', `Gems collected: ${collected} / ${gems.length}`, 'Roll again']
+    };
+    [message.textContent, details.textContent, action.textContent] = copy[next];
+    action.focus();
+  }
+
+  function reset() {
+    Object.assign(ball, { x: 0, y: radius, z: 0, vx: 0, vy: 0, vz: 0, falling: false });
+    Object.assign(camera, { x: 0, y: 8, z: -10.5 });
+    spots = originalSpots.map(spot => [...spot]);
+    gems.forEach(gem => { gem.taken = false; });
+    collected = 0;
+    updateCounter();
+    show('playing');
+  }
+
+  function togglePause() {
+    if (mode === 'playing') show('paused');
+    else if (mode === 'paused') show('playing');
+  }
+
+  function directionHeld(direction) {
+    for (const key of keys) if (controls[key] === direction) return true;
+    for (const button of pointers.values()) {
+      if (controls[button.dataset.key] === direction) return true;
+    }
+    return false;
+  }
+
+  function rollSpots(dx, dz) {
+    const distance = Math.hypot(dx, dz);
+    if (!distance) return;
+    const ax = dz / distance;
+    const az = -dx / distance;
+    const cos = Math.cos(distance / radius);
+    const sin = Math.sin(distance / radius);
+    for (const spot of spots) {
+      const [x, y, z] = spot;
+      const dot = (ax * x + az * z) * (1 - cos);
+      spot[0] = x * cos - az * y * sin + ax * dot;
+      spot[1] = y * cos + (az * x - ax * z) * sin;
+      spot[2] = z * cos + ax * y * sin + az * dot;
+    }
+  }
+
+  function update() {
+    if (mode !== 'playing') return;
+    time += step;
+    if (!ball.falling) {
+      const dx = Number(directionHeld('right')) - Number(directionHeld('left'));
+      const dz = Number(directionHeld('up')) - Number(directionHeld('down'));
+      const force = 24 / (Math.hypot(dx, dz) || 1);
+      ball.vx = (ball.vx + dx * force * step) * 0.956;
+      ball.vz = (ball.vz + dz * force * step) * 0.956;
+    } else {
+      ball.vy -= 24 * step;
+      ball.y += ball.vy * step;
+    }
+
+    ball.x += ball.vx * step;
+    ball.z += ball.vz * step;
+    rollSpots(ball.vx * step, ball.vz * step);
+
+    if (ball.falling) {
+      if (ball.y < -5) show('lost');
+      return;
+    }
+
+    camera.x += (ball.x - camera.x) * 0.12;
+    camera.z += (ball.z - 10.5 - camera.z) * 0.16;
+    const surface = trackAt(ball.z);
+    if (!surface || Math.abs(ball.x - surface.x) > surface.width) {
+      ball.falling = true;
+      return;
+    }
+
+    for (const gem of gems) {
+      if (!gem.taken && Math.hypot(ball.x - gem.x, ball.z - gem.z) < 1.05) {
+        gem.taken = true;
+        collected++;
+        updateCounter();
+      }
+    }
+    if (ball.z >= finish) show('won');
+  }
+
+  function project(x, y, z) {
+    const dy = y - camera.y;
+    const dz = z - camera.z;
+    const depth = dz * up - dy * down;
+    if (depth < 0.8) return null;
+    const scale = focal / depth;
+    return {
+      x: width / 2 + (x - camera.x) * scale,
+      y: height * 0.46 - (dy * up + dz * down) * scale,
+      scale
+    };
+  }
+
+  function polygon(points, color) {
+    if (points.some(point => !point)) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawSky() {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#090f29');
+    sky.addColorStop(0.5, '#273862');
+    sky.addColorStop(1, '#10182f');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+
+    const glow = ctx.createRadialGradient(width * 0.66, height * 0.29, 0, width * 0.66, height * 0.29, Math.max(width, height) * 0.54);
+    glow.addColorStop(0, '#7264a16b');
+    glow.addColorStop(1, '#7264a100');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = '#d1edffaa';
+    for (const star of stars) {
+      const x = ((star.x * width - camera.x * star.size + width) % width + width) % width;
+      ctx.fillRect(x, star.y * height * 0.53, star.size, star.size);
+    }
+
+    for (let layer = 0; layer < 2; layer++) {
+      ctx.fillStyle = layer === 0 ? '#1e2a48' : '#17213b';
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let i = 0; i <= 18; i++) {
+        const wave = Math.sin(i * 2.8 + layer + camera.x * 0.035);
+        ctx.lineTo(i * width / 18, height * (0.57 + layer * 0.055 + wave * 0.065));
+      }
+      ctx.lineTo(width, height);
+      ctx.fill();
+    }
+  }
+
+  function drawTrack() {
+    for (let i = tiles.length - 1; i >= 0; i--) {
+      const { z, front, back } = tiles[i];
+      if (z < camera.z - 4) continue;
+      const point = (section, depth, side, y = 0) =>
+        project(section.x + section.width * side, y, depth);
+      const fl = point(front, z, -1);
+      const fr = point(front, z, 1);
+      const bl = point(back, z + 1, -1);
+      const br = point(back, z + 1, 1);
+      const leftWall = point(front, z, -1, -0.65);
+      const rightWall = point(front, z, 1, -0.65);
+
+      polygon([fl, bl, point(back, z + 1, -1, -0.65), leftWall], '#204165');
+      polygon([fr, br, point(back, z + 1, 1, -0.65), rightWall], '#183553');
+      if (i === 0) polygon([fl, fr, rightWall, leftWall], '#204165');
+      polygon([fl, fr, br, bl], i % 2 ? '#365c7d' : '#3a6181');
+      polygon([fl, point(front, z, -0.94), point(back, z + 1, -0.94), bl], '#71e7e4');
+      polygon([fr, point(front, z, 0.94), point(back, z + 1, 0.94), br], '#71e7e4');
+      if (i % 3 === 0 && z < finish - 1) {
+        polygon([point(front, z, -0.025), point(front, z, 0.025), point(back, z + 1, 0.025), point(back, z + 1, -0.025)], '#a5cee393');
+      }
+    }
+
+    const surface = trackAt(finish);
+    const span = surface.width * 2 / 10;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 10; col++) {
+        const x = surface.x - surface.width + span * col;
+        const z = finish - 0.5 + row * 0.5;
+        polygon([project(x, 0.015, z), project(x + span, 0.015, z), project(x + span, 0.015, z + 0.5), project(x, 0.015, z + 0.5)], (row + col) % 2 ? '#192744' : '#f0fcff');
+      }
+    }
+  }
+
+  function drawGate() {
+    const edge = trackAt(finish).width;
+    for (const x of [-edge, edge]) {
+      polygon([project(x - 0.11, 0, finish), project(x + 0.11, 0, finish), project(x + 0.11, 3.2, finish), project(x - 0.11, 3.2, finish)], '#8df5e7');
+    }
+    polygon([project(-edge, 2.5, finish), project(edge, 2.5, finish), project(edge, 3.2, finish), project(-edge, 3.2, finish)], '#91f4e5');
+    const label = project(0, 2.85, finish);
+    if (!label || label.scale < 5) return;
+    ctx.fillStyle = '#17314f';
+    ctx.font = `800 ${label.scale * 0.43}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FINISH', label.x, label.y);
+  }
+
+  function drawGem(gem) {
+    const y = 0.79 + Math.sin(time * 4 + gem.z) * 0.12;
+    const spin = time * 2.3 + gem.z;
+    const top = project(gem.x, y + 0.39, gem.z);
+    const bottom = project(gem.x, y - 0.39, gem.z);
+    const corners = Array.from({ length: 4 }, (_, i) => {
+      const angle = spin + i * Math.PI / 2;
+      return { x: gem.x + Math.cos(angle) * 0.32, z: gem.z + Math.sin(angle) * 0.32 };
+    });
+
+    const faces = corners.map((corner, i) => ({
+      a: corner, b: corners[(i + 1) % corners.length], i
+    }));
+    faces.sort((a, b) => b.a.z + b.b.z - a.a.z - a.b.z);
+    const gold = ['#ffcf71', '#fff2b8', '#ffc05f', '#ffe09a'];
+    for (const { a, b, i } of faces) {
+      const side = [project(a.x, y, a.z), project(b.x, y, b.z)];
+      polygon([top, ...side], gold[i]);
+      polygon([bottom, ...side], i % 2 ? '#f9ac54' : '#e9854c');
+    }
+  }
+
+  function drawBall() {
+    const center = project(ball.x, ball.y, ball.z);
+    if (!center) return;
+    const r = radius * center.scale;
+    const shadow = project(ball.x, 0.03, ball.z);
+    if (!ball.falling && shadow) {
+      ctx.fillStyle = '#09183470';
+      ctx.beginPath();
+      ctx.ellipse(shadow.x, shadow.y, r * 1.05, r * 0.53, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const shine = ctx.createRadialGradient(center.x - r * 0.34, center.y - r * 0.42, r * 0.07, center.x, center.y, r);
+    shine.addColorStop(0, '#fff2ba');
+    shine.addColorStop(0.4, '#ffbe78');
+    shine.addColorStop(0.79, '#f26872');
+    shine.addColorStop(1, '#a13468');
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = shine;
+    ctx.fill();
+    ctx.clip();
+
+    for (const [x, y, z] of spots) {
+      const facing = y * down - z * up;
+      if (facing <= 0) continue;
+      const sy = -(y * up + z * down);
+      ctx.fillStyle = '#a4366a9c';
+      ctx.beginPath();
+      ctx.ellipse(center.x + x * r * 0.93, center.y + sy * r * 0.93,
+        r * 0.23 * facing, r * 0.23, Math.atan2(sy, x), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    drawSky();
+    if (ball.falling) drawBall();
+    drawTrack();
+    const objects = gems.filter(gem => !gem.taken && gem.z > camera.z).map(gem => ({ z: gem.z, draw: () => drawGem(gem) }));
+    objects.push({ z: finish, draw: drawGate });
+    if (!ball.falling) objects.push({ z: ball.z, draw: drawBall });
+    objects.sort((a, b) => b.z - a.z);
+    objects.forEach(object => object.draw());
+  }
+
+  let previous;
+  let accumulated = 0;
+  function frame(now) {
+    if (previous !== undefined) accumulated += Math.min((now - previous) / 1000, 0.1);
+    previous = now;
+    while (accumulated >= step) {
+      update();
+      accumulated -= step;
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('keydown', event => {
+    if (event.code === 'KeyP' || event.code === 'Escape') {
+      if (!event.repeat) togglePause();
+      event.preventDefault();
+    } else if (controls[event.code]) {
+      event.preventDefault();
+      if (mode === 'playing') keys.add(event.code);
+    }
+  });
+  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('blur', clearInput);
+  window.addEventListener('resize', resize);
+  pauseButton.addEventListener('click', togglePause);
+  action.addEventListener('click', () => {
+    if (mode === 'paused') show('playing');
+    else reset();
+  });
+
+  for (const button of padButtons) {
+    button.addEventListener('pointerdown', event => {
+      if (mode !== 'playing' || event.button !== 0) return;
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, button);
+      button.classList.add('active');
+    });
+    function release(event) {
+      pointers.delete(event.pointerId);
+      if (![...pointers.values()].includes(button)) button.classList.remove('active');
+    }
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+  }
+
+  resize();
+  reset();
+  requestAnimationFrame(frame);
+</script>
 </body>
 </html>
