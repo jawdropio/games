@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HUNTING</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); pointer-events: none; }
+  header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); padding-top: max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)); padding-inline: max(clamp(10px, 2vw, 22px), env(safe-area-inset-left), env(safe-area-inset-right)); pointer-events: none; }
   header > a { justify-self: start; white-space: nowrap; }
   h1 { justify-self: end; margin: 0; font-size: clamp(17px, 3vw, 27px); font-weight: 900; letter-spacing: .10em; text-shadow: 0 2px 12px #17352f; }
   .header-actions { display: grid; grid-template-columns: minmax(58px, 1fr) auto minmax(58px, 1fr); align-items: center; gap: 8px; }
@@ -86,13 +86,20 @@
   .trail-actions button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
   .touch-modes { display: none; }
   body[data-touch="true"] .touch-modes { display: contents; }
-  body[data-touch="true"] .trail-actions { bottom: 94px; }
+  body[data-touch="true"] .trail-actions { right: max(14px, env(safe-area-inset-right)); bottom: calc(67px + env(safe-area-inset-bottom)); grid-template-columns: repeat(2, minmax(72px, max-content)); gap: 6px; }
+  body[data-touch="true"] .trail-actions button,
+  body[data-touch="true"] .field-stock button,
+  body[data-touch="true"] #pause { min-height: 44px; touch-action: manipulation; }
+  body[data-touch="true"] #touch-shoot { color: #172720; background: #f1ca87; border-color: #ffe6a4; }
+  @media (max-height: 535px) and (orientation: landscape) {
+    body[data-touch="true"] .trail-actions { grid-template-columns: repeat(3, minmax(63px, max-content)); }
+  }
   #world[data-aiming="true"] { cursor: none; }
   .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
   .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
   .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
   .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
-  .field-stock, .trail-actions, .movement, #pause { z-index: 1; }
+  .field-stock, .trail-actions, .joystick, #pause { z-index: 2; }
   .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(86px, 21vh, 190px); width: min(142px, 34vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
   .sound-tracker strong { display: block; }
   .sound-tracker p { margin: 6px 0 0; color: #e6d8af; }
@@ -124,15 +131,14 @@
   #ammo-buy, #quiver-buy { margin: 3px 0; background: #f1ca87; color: #192436; }
   #ammo-buy:disabled, #quiver-buy:disabled { opacity: .52; cursor: default; }
   #ammo-message { min-height: 1.35em; margin: 10px 0; font-size: 13px; }
-  body[data-touch="true"] #pause { bottom: 52px; }
+  body[data-touch="true"] #pause { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
   [hidden] { display: none !important; }
-  .movement { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; touch-action: none; }
-  .movement button { height: 44px; padding: 0; font-size: 20px; }
-  .movement button:first-child { grid-column: 2; }
-  .movement button:nth-child(2) { grid-column: 1; }
+  .joystick { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(17px, env(safe-area-inset-bottom)); width: clamp(104px, 16vw, 148px); aspect-ratio: 1; border: 1px solid #ffe8b479; border-radius: 50%; background: radial-gradient(circle, #192e27c0 0 52%, #75836b60 53% 54%, #101d17d4 55%); box-shadow: 0 4px 15px #050e0c77; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .joystick-thumb { position: absolute; left: 50%; top: 50%; width: 40%; height: 40%; transform: translate(calc(-50% + var(--stick-x, 0px)), calc(-50% + var(--stick-y, 0px))); border: 1px solid #ffdd98; border-radius: 50%; background: #f1ca87d9; box-shadow: 0 3px 9px #11191388; pointer-events: none; }
+  .joystick[data-active="true"] .joystick-thumb { background: #ffdb99; }
   body[data-touch="true"] .desktop { display: none; }
   body[data-touch="true"] .touch { display: block; }
-  body[data-touch="true"] .hint { left: auto; right: 14px; bottom: 16px; transform: none; }
+  body[data-touch="true"] .hint { bottom: max(14px, env(safe-area-inset-bottom)); font-size: 12px; }
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
@@ -186,15 +192,12 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WASD move · Space jump · V crouch</p>
+<p class="hint desktop" hidden>WASD or arrows to move · Space to jump</p>
 <div class="touch" hidden>
-  <div class="movement" aria-label="Movement controls">
-    <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
-    <button type="button" data-key="KeyA" aria-label="Move left">←</button>
-    <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
-    <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+  <div id="joystick" class="joystick" role="group" aria-label="Movement joystick">
+    <span class="joystick-thumb" aria-hidden="true"></span>
   </div>
-  <p class="hint">Drag to look · Tap to shoot</p>
+  <p class="hint">Drag to look</p>
 </div>
 <div class="scope-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
@@ -221,8 +224,9 @@
   <button id="animal-call" type="button">Call (H)</button>
   <button id="pitch-tent" type="button">Pitch tent (T)</button>
   <button id="change-light" type="button">Wait for night</button>
+  <button id="scope" type="button" aria-pressed="false">Zoom</button>
   <div class="touch-modes">
-    <button id="scope" type="button" aria-pressed="false">Scope</button>
+    <button id="touch-shoot" type="button">Shoot</button>
     <button id="crawl" type="button" aria-pressed="false">Crawl</button>
     <button id="crouch" type="button" aria-pressed="false">Crouch</button>
     <button id="sprint" type="button" aria-pressed="false">Sprint</button>
@@ -2361,19 +2365,21 @@ function start() {
   let callAudio;
   let soundSample;
   const desktopHint = document.querySelector('.desktop');
+  const joystick = document.querySelector('#joystick');
+  const stick = { pointerId: null, x: 0, y: 0 };
   let mouseLookUnavailable = !canvas.requestPointerLock;
   let mouseLookPending = false;
   let lastMouse = null;
   const keys = new Set();
-  const touches = new Map();
   let drag = null;
   let lookX = 0;
   let lookY = 0;
   let paused = false;
-  const touchMode = matchMedia('(pointer: coarse)');
+  const touchMode = matchMedia('(any-pointer: coarse), (pointer: coarse)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const updateTouchMode = () => {
     document.body.dataset.touch = touchMode.matches;
+    if (!touchMode.matches) resetJoystick();
     tentButton.textContent = touchMode.matches ? 'Grab tent' : 'Grab tent (G)';
     sleepButton.textContent = touchMode.matches ? 'Sleep' : 'Sleep (R)';
     callButton.textContent = touchMode.matches ? 'Call animals' : 'Call animals (H)';
@@ -2385,7 +2391,7 @@ function start() {
 
   function clearInput() {
     keys.clear();
-    touches.clear();
+    resetJoystick();
     drag = null;
     lookX = 0;
     lookY = 0;
@@ -2394,9 +2400,9 @@ function start() {
 
   function updateMouseHint() {
     desktopHint.textContent = document.pointerLockElement === canvas
-      ? 'WASD move · Space jump · V crouch · Esc frees mouse'
+      ? 'WASD or arrows move · Space jumps · Esc frees mouse'
       : mouseLookUnavailable
-        ? 'WASD move · Space jump · V crouch'
+        ? 'WASD or arrows move · Space jumps · IJKL looks'
         : 'Click the game to capture the mouse · Enter for scope';
   }
 
@@ -2730,6 +2736,11 @@ function start() {
 
   cabinDoor.addEventListener('click', toggleDoor);
   scopeButton.addEventListener('click', toggleScope);
+  document.querySelector('#touch-shoot').addEventListener('click', () => {
+    if (!inField()) return;
+    startFieldAudio();
+    shoot();
+  });
   document.querySelector('#jump').addEventListener('click', jump);
   nightButton.addEventListener('click', toggleDaylight);
   callButton.addEventListener('click', callAnimals);
@@ -2874,7 +2885,8 @@ function start() {
     setPaused(false);
   });
 
-  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+    'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open) return;
     if (event.code === 'Escape' && document.pointerLockElement === canvas) {
@@ -2973,17 +2985,55 @@ function start() {
     if (drag?.id === event.pointerId) drag = null;
   });
 
-  for (const button of document.querySelectorAll('.movement button')) {
-    button.addEventListener('pointerdown', event => {
-      if (paused) return;
-      button.setPointerCapture(event.pointerId);
-      touches.set(event.pointerId, button.dataset.key);
-    });
-    button.addEventListener('lostpointercapture', event => touches.delete(event.pointerId));
+  function resetJoystick() {
+    const pointerId = stick.pointerId;
+    stick.pointerId = null;
+    stick.x = 0;
+    stick.y = 0;
+    joystick.dataset.active = 'false';
+    joystick.style.setProperty('--stick-x', '0px');
+    joystick.style.setProperty('--stick-y', '0px');
+    if (pointerId !== null && joystick.hasPointerCapture?.(pointerId)) {
+      joystick.releasePointerCapture(pointerId);
+    }
   }
 
-  function pressed(key) {
-    return Number(keys.has(key) || Array.from(touches.values()).includes(key));
+  function steerJoystick(event) {
+    const rect = joystick.getBoundingClientRect();
+    const reach = Math.min(rect.width, rect.height) * .30;
+    if (reach <= 0) return;
+    const dx = event.clientX - rect.left - rect.width / 2;
+    const dy = event.clientY - rect.top - rect.height / 2;
+    const distance = Math.hypot(dx, dy);
+    const travel = Math.min(distance, reach);
+    const ux = distance ? dx / distance : 0;
+    const uy = distance ? dy / distance : 0;
+    const strength = clamp((travel / reach - .13) / .87, 0, 1);
+    stick.x = strength ? ux * strength : 0;
+    stick.y = strength ? uy * strength : 0;
+    joystick.style.setProperty('--stick-x', `${ux * travel}px`);
+    joystick.style.setProperty('--stick-y', `${uy * travel}px`);
+  }
+
+  joystick.addEventListener('pointerdown', event => {
+    if (!inField() || stick.pointerId !== null || event.button !== 0) return;
+    stick.pointerId = event.pointerId;
+    joystick.setPointerCapture(event.pointerId);
+    joystick.dataset.active = 'true';
+    startFieldAudio();
+    steerJoystick(event);
+  });
+  joystick.addEventListener('pointermove', event => {
+    if (event.pointerId === stick.pointerId) steerJoystick(event);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    joystick.addEventListener(event, input => {
+      if (input.pointerId === stick.pointerId) resetJoystick();
+    });
+  }
+
+  function pressed(...codes) {
+    return Number(codes.some(code => keys.has(code)));
   }
 
   function flightEnds(flight) {
@@ -3288,8 +3338,12 @@ function start() {
       }
       return;
     }
-    const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
-    const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
+    const lookRight = showingAnimals ? pressed('KeyL', 'ArrowRight') : pressed('KeyL');
+    const lookLeft = showingAnimals ? pressed('KeyJ', 'ArrowLeft') : pressed('KeyJ');
+    const lookUp = showingAnimals ? pressed('KeyI', 'ArrowUp') : pressed('KeyI');
+    const lookDown = showingAnimals ? pressed('KeyK', 'ArrowDown') : pressed('KeyK');
+    const horizontal = lookX * .004 + (lookRight - lookLeft) * step * 1.7;
+    const vertical = -lookY * .004 + (lookUp - lookDown) * step * 1.4;
     lookX = 0;
     lookY = 0;
     if (showingAnimals) {
@@ -3350,10 +3404,11 @@ function start() {
     player.yaw += horizontal * sensitivity;
     player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
     updateWildlife(step);
-    const forward = pressed('KeyW') - pressed('KeyS');
-    const strafe = pressed('KeyD') - pressed('KeyA');
-    if (!forward && !strafe) return;
-    const distance = step * (swimming() ? 2.9 : movementModes[stance]?.speed ?? 5) / Math.hypot(forward, strafe);
+    const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - stick.y;
+    const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
+    const movement = Math.hypot(forward, strafe);
+    if (!movement) return;
+    const distance = step * (swimming() ? 2.9 : movementModes[stance]?.speed ?? 5) / Math.max(1, movement);
     const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
     const x = player.x + (forward * sine + strafe * cosine) * distance;
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
