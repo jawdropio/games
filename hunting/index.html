@@ -87,14 +87,15 @@
   .touch-modes { display: none; }
   body[data-touch="true"] .touch-modes { display: contents; }
   body[data-touch="true"] .trail-actions { bottom: 94px; }
-  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
-  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
+  #world[data-aiming="true"] { cursor: none; }
+  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle min(50vw, 50vh) at var(--aim-x, 50%) var(--aim-y, 50%), transparent 89%, #12191d 94%, #050708 98%); }
+  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: var(--aim-y, 50%); left: var(--aim-x, 50%); transform: translate(-50%, -50%); background: #101517bb; }
   .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
   .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
   .field-stock, .trail-actions, .movement, #pause { z-index: 1; }
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
   .gear-buy:disabled { opacity: .55; cursor: default; }
-  .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
+  .crosshair { position: absolute; z-index: 1; inset: var(--aim-y, 50%) auto auto var(--aim-x, 50%); width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
   .crosshair::after { inset: 0 8px; }
@@ -168,7 +169,7 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WAS/F to move · Enter scope · C crawl · D crouch · X sprint</p>
+<p class="hint desktop" hidden>Mouse to aim · Drag to look · Enter for scope</p>
 <div class="touch" hidden>
   <div class="movement" aria-label="Movement controls">
     <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
@@ -501,7 +502,8 @@ function start() {
   const doorX = camp.cabinX - .67;
   const doorZ = camp.cabinZ + camp.halfDepth;
   const loftHeight = 2.9;
-  const stairs = { x: camp.cabinX - 3.94, south: camp.cabinZ + 2.95, north: camp.cabinZ - 2.95, half: .74 };
+  const stairs = { x: camp.cabinX - 3.94, south: camp.cabinZ + 2.95, north: camp.cabinZ - 2.95, half: .87, steps: 15 };
+  const porch = { x: doorX, landing: doorZ + .68, bottom: doorZ + 5.60, half: 1.35, steps: 0, ground: 0 };
   const bed = { x: camp.cabinX + 2.76, z: camp.cabinZ - 2.55, level: 1 };
   const tentRack = { x: camp.cabinX + 1.28, z: camp.cabinZ - 3.92, level: 0 };
   const gearDesk = { x: camp.cabinX + 3.85, z: camp.cabinZ + 3.32, level: 0 };
@@ -580,9 +582,8 @@ function start() {
     const z = (a[2] + b[2] + c[2]) / 3;
     const distance = Math.abs(x - trail(z));
     const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
-    const cabinFront = camp.cabinZ + camp.halfDepth;
     const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
-      ? clamp((2.4 - Math.abs(z - cabinFront - 3.4)) / 1.2, 0, 1)
+      ? clamp((2.4 - Math.abs(z - porch.bottom)) / 1.2, 0, 1)
       : 0;
     const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((3 - distance) / 1.1, 0, 1) : 0);
     const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
@@ -679,6 +680,34 @@ function start() {
     const top = corners(y1);
     sides(corners(y0), top, color);
     cap(top, [(x0 + x1) / 2, y1, (z0 + z1) / 2], color);
+  }
+
+  function stairFlight(x, half, bottomZ, topZ, bottomY, topY, steps, foundation, tread, trim) {
+    for (let i = 0; i < steps; i++) {
+      const a = mix(bottomZ, topZ, i / steps);
+      const b = mix(bottomZ, topZ, (i + 1) / steps);
+      const floor = mix(bottomY, topY, (i + 1) / steps);
+      box(x - half, foundation, Math.min(a, b), x + half, floor - .085, Math.max(a, b), trim);
+      box(x - half - .035, floor - .085, Math.min(a, b), x + half + .035, floor, Math.max(a, b), tread);
+    }
+  }
+
+  function stairRail(x, bottomZ, topZ, bottomY, topY, color) {
+    const thickness = .059;
+    const end = [bottomZ, topZ];
+    const base = [bottomY, topY];
+    const corners = lift => [
+      [x + thickness, base[0] + lift, end[0]], [x - thickness, base[0] + lift, end[0]],
+      [x - thickness, base[1] + lift, end[1]], [x + thickness, base[1] + lift, end[1]]
+    ];
+    for (const position of [0, .33, .66, 1]) {
+      const z = mix(bottomZ, topZ, position);
+      const y = mix(bottomY, topY, position);
+      box(x - .065, y - .09, z - .069, x + .065, y + .83, z + .069, color);
+    }
+    const top = corners(.88);
+    sides(corners(.77), top, color);
+    cap(top, [x, (bottomY + topY) / 2 + .88, (bottomZ + topZ) / 2], color);
   }
 
   function buildProp(builder) {
@@ -781,10 +810,16 @@ function start() {
     box(windowX - .57, cabinFloor + 3.9, front + .24, windowX + .57, cabinFloor + 4.78, front + .32, [.96, .65, .25]);
     box(windowX - .04, cabinFloor + 3.9, front + .31, windowX + .04, cabinFloor + 4.78, front + .36, trim);
 
-    const lowest = Math.min(ground(doorX - 1, front + 3.2), ground(doorX + 1, front + 3.2)) - .25;
-    for (let step = 0; step < 6; step++) {
-      box(doorX - 1.16, lowest, front + step * .50, doorX + 1.16,
-        cabinFloor - step * .17, front + (step + 1) * .50, step % 2 ? timber : trim);
+    const lowest = Math.min(ground(doorX - 1, porch.bottom), ground(doorX + 1, porch.bottom)) - .28;
+    porch.ground = Math.min(cabinFloor - .51, ground(doorX, porch.bottom));
+    porch.steps = Math.ceil((cabinFloor - porch.ground) / .22);
+    box(doorX - porch.half, lowest, front, doorX + porch.half, cabinFloor, porch.landing, stone);
+    stairFlight(doorX, porch.half, porch.bottom, porch.landing, porch.ground, cabinFloor, porch.steps,
+      Math.min(lowest, porch.ground - .20), timber, stone);
+    for (const side of [-1, 1]) {
+      const x = doorX + side * (porch.half - .085);
+      stairRail(x, porch.bottom - .09, porch.landing, porch.ground, cabinFloor, trim);
+      box(x - .07, cabinFloor, front + .08, x + .07, cabinFloor + .84, front + .22, trim);
     }
     const loft = cabinFloor + loftHeight;
     bedroomLight[1] = loft + .92;
@@ -793,17 +828,16 @@ function start() {
       [stairs.x - stairs.half, back, stairs.x + stairs.half, stairs.north],
       [stairs.x - stairs.half, stairs.south, stairs.x + stairs.half, front]
     ]) box(x0, loft - .18, z0, x1, loft, z1, timber);
-    for (let step = 0; step < 15; step++) {
-      const from = stairs.south - step * (stairs.south - stairs.north) / 15;
-      box(stairs.x - stairs.half, cabinFloor, from - (stairs.south - stairs.north) / 15,
-        stairs.x + stairs.half, cabinFloor + (step + 1) * loftHeight / 15, from, step % 2 ? trim : timber);
-    }
+    stairFlight(stairs.x, stairs.half, stairs.south, stairs.north, cabinFloor, loft, stairs.steps,
+      cabinFloor - .12, timber, trim);
     for (const railX of [stairs.x - stairs.half, stairs.x + stairs.half]) {
+      stairRail(railX, stairs.south - .09, stairs.north + .07, cabinFloor, loft, trim);
+      const guardX = railX + Math.sign(railX - stairs.x) * .16;
       for (let i = 0; i < 6; i++) {
         const zz = stairs.north + i * .92;
-        box(railX - .046, loft, zz, railX + .046, loft + .73, zz + .085, trim);
+        box(guardX - .046, loft, zz, guardX + .046, loft + .73, zz + .085, trim);
       }
-      box(railX - .065, loft + .69, stairs.north, railX + .065, loft + .78, stairs.south, trim);
+      box(guardX - .065, loft + .69, stairs.north, guardX + .065, loft + .78, stairs.south, trim);
     }
     box(bed.x - .75, loft, bed.z - 1.17, bed.x + .75, loft + .27, bed.z + 1.17, timber);
     box(bed.x - .76, loft + .25, bed.z - 1.15, bed.x + .76, loft + .41, bed.z + 1.15, [.80, .76, .62]);
@@ -1615,7 +1649,7 @@ function start() {
   let callTime = 0;
   let callPosition = null;
   let callAudio;
-  let pointerLockFailed = false;
+  const aimPointer = { x: .5, y: .5 };
   const keys = new Set();
   const touches = new Map();
   let drag = null;
@@ -1643,13 +1677,18 @@ function start() {
     lookY = 0;
   }
 
-  function releaseAim() {
-    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  function setAimCursor(x, y) {
+    aimPointer.x = x;
+    aimPointer.y = y;
+    for (const element of [crosshair, scopeMask]) {
+      element.style.setProperty('--aim-x', `${x * 100}%`);
+      element.style.setProperty('--aim-y', `${y * 100}%`);
+    }
   }
 
   function syncView() {
-    releaseAim();
     clearInput();
+    setAimCursor(.5, .5);
     restTime = 0;
     sleepShade.hidden = true;
     fieldMessage.hidden = true;
@@ -1658,6 +1697,7 @@ function start() {
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
+    canvas.dataset.aiming = !showingMap && !showingAnimals;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
     syncCampButtons();
@@ -1705,7 +1745,6 @@ function start() {
 
   function openGear(visit) {
     gearVisit = visit;
-    releaseAim();
     clearInput();
     syncGear();
     gunsMenu.showModal();
@@ -1891,7 +1930,6 @@ function start() {
 
   function sleep() {
     if (!inField() || (!near(bed) && !campsites.some(near))) return;
-    releaseAim();
     clearInput();
     restTime = 1.1;
     sleepShade.hidden = false;
@@ -1903,7 +1941,6 @@ function start() {
   sleepButton.addEventListener('click', sleep);
   function openAmmoShop() {
     if (!inField() || !nearCabin()) return;
-    releaseAim();
     clearInput();
     showSupplies();
     shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
@@ -1963,7 +2000,6 @@ function start() {
 
   function setPaused(value) {
     paused = value;
-    if (paused) releaseAim();
     clearInput();
     if (paused) menu.showModal();
     else menu.close();
@@ -2019,31 +2055,33 @@ function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', clearInput);
 
-  function useDragAim() {
-    pointerLockFailed = true;
-    document.querySelector('.desktop').textContent = 'WAS/F to move · Drag to look · Enter for scope';
+  function followPointer(event) {
+    if (!inField()) return;
+    if (event.pointerType !== 'mouse') {
+      setAimCursor(.5, .5);
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    setAimCursor(clamp((event.clientX - rect.left) / rect.width, 0, 1),
+      clamp((event.clientY - rect.top) / rect.height, 0, 1));
   }
-  document.addEventListener('pointerlockerror', useDragAim);
-  document.addEventListener('mousemove', event => {
-    if (document.pointerLockElement !== canvas || !inField()) return;
-    lookX += event.movementX;
-    lookY += event.movementY;
-  });
 
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
-    if (inField() && document.pointerLockElement === canvas) {
-      shoot();
-      return;
-    }
+    followPointer(event);
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   });
   canvas.addEventListener('pointermove', event => {
+    followPointer(event);
     if (drag?.id !== event.pointerId) return;
-    lookX += event.clientX - drag.x;
-    lookY += event.clientY - drag.y;
-    drag.travel += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.travel += Math.abs(dx) + Math.abs(dy);
+    if (drag.travel >= 6) {
+      lookX += dx;
+      lookY += dy;
+    }
     drag.x = event.clientX;
     drag.y = event.clientY;
   });
@@ -2053,16 +2091,12 @@ function start() {
       preview.reveal = 0;
       preview.turnSpeed = 0;
     } else if (inField()) {
-      if (event.pointerType === 'mouse' && !touchMode.matches && !pointerLockFailed && canvas.requestPointerLock) {
-        try {
-          canvas.requestPointerLock()?.catch(useDragAim);
-        } catch {
-          useDragAim();
-        }
-      } else {
-        shoot();
-      }
+      followPointer(event);
+      shoot();
     }
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (!drag && inField()) setAimCursor(.5, .5);
   });
   canvas.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId) drag = null;
@@ -2109,16 +2143,30 @@ function start() {
         ? loftHeight * clamp((stairs.south - player.z) / (stairs.south - stairs.north), 0, 1)
         : loftHeight * player.level));
     }
-    if (Math.abs(player.x - doorX) < 1.16 && player.z >= doorZ && player.z < doorZ + 3.0) {
-      floor = Math.max(ground(player.x, player.z), cabinFloor - Math.floor((player.z - doorZ) / .50) * .17);
+    if (Math.abs(player.x - porch.x) < porch.half && player.z >= doorZ && player.z <= porch.bottom) {
+      const rise = clamp((porch.bottom - player.z) / (porch.bottom - porch.landing), 0, 1);
+      floor = Math.max(ground(player.x, player.z), mix(porch.ground, cabinFloor, rise));
     }
     const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
     return [player.x, Math.max(floor + eyeHeight, waterEye), player.z];
   }
 
+  function aimLens() {
+    return (scoped ? 2.45 : 1) / Math.tan(Math.PI / 5.5);
+  }
+
   function cameraAim() {
-    const horizontal = Math.cos(player.pitch);
-    return [Math.sin(player.yaw) * horizontal, Math.sin(player.pitch), -Math.cos(player.yaw) * horizontal];
+    const yawSin = Math.sin(player.yaw), yawCos = Math.cos(player.yaw);
+    const pitchSin = Math.sin(player.pitch), pitchCos = Math.cos(player.pitch);
+    const lens = aimLens();
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const side = (aimPointer.x * 2 - 1) * aspect / lens;
+    const height = (1 - aimPointer.y * 2) / lens;
+    return unit([
+      yawSin * pitchCos + yawCos * side - yawSin * pitchSin * height,
+      pitchSin + pitchCos * height,
+      -yawCos * pitchCos + yawSin * side + yawCos * pitchSin * height
+    ]);
   }
 
   function inHabitat(creature, x, z) {
@@ -2359,7 +2407,7 @@ function start() {
     const right = [cy, 0, sy];
     const up = [-sy * sp, cp, cy * sp];
     const forward = [sy * cp, sp, -cy * cp];
-    const verticalLens = (scoped && !showingAnimals ? 2.45 : 1) / Math.tan(Math.PI / 5.5);
+    const verticalLens = aimLens();
     const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
     const eye = showingAnimals
       ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
