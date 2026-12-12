@@ -88,8 +88,8 @@
   body[data-touch="true"] .touch-modes { display: contents; }
   body[data-touch="true"] .trail-actions { bottom: 94px; }
   #world[data-aiming="true"] { cursor: none; }
-  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle min(50vw, 50vh) at var(--aim-x, 50%) var(--aim-y, 50%), transparent 89%, #12191d 94%, #050708 98%); }
-  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: var(--aim-y, 50%); left: var(--aim-x, 50%); transform: translate(-50%, -50%); background: #101517bb; }
+  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
+  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
   .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
   .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
   .field-stock, .trail-actions, .movement, #pause { z-index: 1; }
@@ -106,7 +106,7 @@
   .held-gear[data-kind="crossbow"]::after { background: #b08b5e; clip-path: polygon(45% 48%, 53% 47%, 72% 89%, 67% 100%, 61% 98%); }
   .held-gear[data-fired="true"] { transform: translate(-32%, 8px) rotate(3deg); }
   @media (prefers-reduced-motion: reduce) { .held-gear[data-fired="true"] { transform: translateX(-35%); } }
-  .crosshair { position: absolute; z-index: 1; inset: var(--aim-y, 50%) auto auto var(--aim-x, 50%); width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
+  .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
   .crosshair::after { inset: 0 8px; }
@@ -180,7 +180,7 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>Mouse to aim · Drag to look · Enter for scope</p>
+<p class="hint desktop" hidden>Move mouse to look · Click to use gear · Enter for scope</p>
 <div class="touch" hidden>
   <div class="movement" aria-label="Movement controls">
     <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
@@ -512,12 +512,12 @@ function start() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
-  const camp = { x: trail(54), z: 54, cabinX: trail(54) + 12.5, cabinZ: 42, halfWidth: 5.9, halfDepth: 5.0 };
+  const camp = { x: trail(54), z: 54, cabinX: trail(54) + 12.5, cabinZ: 42, halfWidth: 5.9, halfDepth: 5.0, padHeight: .86 };
   const doorX = camp.cabinX - .67;
   const doorZ = camp.cabinZ + camp.halfDepth;
   const loftHeight = 2.9;
   const stairs = { x: camp.cabinX - 3.94, south: camp.cabinZ + 2.95, north: camp.cabinZ - 2.95, half: .87, steps: 15 };
-  const porch = { x: doorX, landing: doorZ + .68, bottom: doorZ + 5.60, half: 1.35, steps: 0, ground: 0 };
+  const porch = { x: doorX, landing: doorZ + .68, bottom: doorZ + 2.95, half: 1.35, steps: 0, ground: 0 };
   const bed = { x: camp.cabinX + 2.76, z: camp.cabinZ - 2.55, level: 1 };
   const tentRack = { x: camp.cabinX + 1.28, z: camp.cabinZ - 3.92, level: 0 };
   const gearDesk = { x: camp.cabinX + 3.85, z: camp.cabinZ + 3.32, level: 0 };
@@ -553,8 +553,12 @@ function start() {
     const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
     const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
     const bank = shoreline(x, z, lake);
-    if (bank > 12) return terrain;
-    if (bank >= 0) return mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
+    if (bank >= 0) {
+      const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
+      const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
+      const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
+      return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+    }
     const bed = lake.level + Math.max(-5.7, bank * .59);
     const woodedRise = lake.level - shoreline(x, z, island) * .50;
     return Math.max(bed, woodedRise);
@@ -748,14 +752,20 @@ function start() {
     const { cabinX: x, cabinZ: z, halfWidth, halfDepth } = camp;
     const left = x - halfWidth, right = x + halfWidth;
     const back = z - halfDepth, front = z + halfDepth;
-    const corners = [ground(left, back), ground(left, front), ground(right, back), ground(right, front)];
-    const base = Math.max(...corners) + .75;
+    const base = camp.padHeight + .14;
     cabinFloor = base + .16;
     cabinFire[1] = cabinFloor + .72;
     const eave = base + 6.15;
     const peak = eave + 2.28;
     const stone = [.34, .34, .31], timber = [.46, .29, .16], trim = [.30, .18, .105];
-    box(left - .07, Math.min(...corners) - .31, back - .07, right + .07, base + .16, front + .07, stone);
+    box(left - .055, base + .035, back - .055, right + .055, cabinFloor, front + .055, trim);
+    for (const footX of [left + .28, x, right - .28]) {
+      for (const footZ of [back + .28, z, front - .28]) {
+        const footing = ground(footX, footZ);
+        box(footX - .21, footing - .055, footZ - .21, footX + .21, footing + .058, footZ + .21, stone);
+        box(footX - .13, footing + .04, footZ - .13, footX + .13, base + .058, footZ + .13, timber);
+      }
+    }
 
     function log(lengthwise, start, end, cross, y, color) {
       const radius = .202;
@@ -824,12 +834,11 @@ function start() {
     box(windowX - .57, cabinFloor + 3.9, front + .24, windowX + .57, cabinFloor + 4.78, front + .32, [.96, .65, .25]);
     box(windowX - .04, cabinFloor + 3.9, front + .31, windowX + .04, cabinFloor + 4.78, front + .36, trim);
 
-    const lowest = Math.min(ground(doorX - 1, porch.bottom), ground(doorX + 1, porch.bottom)) - .28;
-    porch.ground = Math.min(cabinFloor - .51, ground(doorX, porch.bottom));
-    porch.steps = Math.ceil((cabinFloor - porch.ground) / .22);
-    box(doorX - porch.half, lowest, front, doorX + porch.half, cabinFloor, porch.landing, stone);
+    porch.ground = Math.min(cabinFloor - .15, ground(doorX, porch.bottom));
+    porch.steps = Math.ceil((cabinFloor - porch.ground) / .17);
+    box(doorX - porch.half, cabinFloor - .16, front, doorX + porch.half, cabinFloor, porch.landing, timber);
     stairFlight(doorX, porch.half, porch.bottom, porch.landing, porch.ground, cabinFloor, porch.steps,
-      Math.min(lowest, porch.ground - .20), timber, stone);
+      porch.ground - .085, timber, trim);
     for (const side of [-1, 1]) {
       const x = doorX + side * (porch.half - .085);
       stairRail(x, porch.bottom - .09, porch.landing, porch.ground, cabinFloor, trim);
@@ -1680,7 +1689,10 @@ function start() {
   let callTime = 0;
   let callPosition = null;
   let callAudio;
-  const aimPointer = { x: .5, y: .5 };
+  const desktopHint = document.querySelector('.desktop');
+  let mouseLookUnavailable = !canvas.requestPointerLock;
+  let mouseLookPending = false;
+  let lastMouse = null;
   const keys = new Set();
   const touches = new Map();
   let drag = null;
@@ -1706,20 +1718,51 @@ function start() {
     drag = null;
     lookX = 0;
     lookY = 0;
+    lastMouse = null;
   }
 
-  function setAimCursor(x, y) {
-    aimPointer.x = x;
-    aimPointer.y = y;
-    for (const element of [crosshair, scopeMask]) {
-      element.style.setProperty('--aim-x', `${x * 100}%`);
-      element.style.setProperty('--aim-y', `${y * 100}%`);
+  function updateMouseHint() {
+    desktopHint.textContent = document.pointerLockElement === canvas
+      ? 'Move mouse to look · Click to use gear · Esc frees mouse'
+      : mouseLookUnavailable
+        ? 'Move mouse to look · Click to use gear · Enter for scope'
+        : 'Click the game to capture the mouse · Enter for scope';
+  }
+
+  function mouseLookDenied() {
+    mouseLookPending = false;
+    mouseLookUnavailable = true;
+    updateMouseHint();
+  }
+
+  function captureMouse() {
+    if (!inField() || touchMode.matches || mouseLookUnavailable || document.pointerLockElement === canvas) return false;
+    if (mouseLookPending) return true;
+    mouseLookPending = true;
+    try {
+      canvas.requestPointerLock()?.catch(mouseLookDenied);
+      return true;
+    } catch {
+      mouseLookDenied();
+      return false;
     }
   }
 
+  function freeMouse() {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
+  document.addEventListener('pointerlockchange', () => {
+    mouseLookPending = false;
+    lastMouse = null;
+    if (!inField()) freeMouse();
+    updateMouseHint();
+  });
+  document.addEventListener('pointerlockerror', mouseLookDenied);
+
   function syncView() {
     clearInput();
-    setAimCursor(.5, .5);
+    if (showingMap || showingAnimals) freeMouse();
     restTime = 0;
     sleepShade.hidden = true;
     fieldMessage.hidden = true;
@@ -1736,6 +1779,7 @@ function start() {
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
     if (showingMap) drawMap();
     else if (!showingAnimals) canvas.focus?.({ preventScroll: true });
+    updateMouseHint();
   }
 
   playButton.addEventListener('click', () => {
@@ -1746,6 +1790,7 @@ function start() {
     showingAnimals = false;
     showingMap = false;
     syncView();
+    captureMouse();
   });
 
   viewButton.addEventListener('click', () => {
@@ -1770,6 +1815,7 @@ function start() {
   }
 
   function openGear() {
+    freeMouse();
     clearInput();
     syncGear();
     gunsMenu.showModal();
@@ -1959,6 +2005,7 @@ function start() {
 
   function sleep() {
     if (!inField() || (!near(bed) && !campsites.some(near))) return;
+    freeMouse();
     clearInput();
     restTime = 1.1;
     sleepShade.hidden = false;
@@ -1970,6 +2017,7 @@ function start() {
   sleepButton.addEventListener('click', sleep);
   function openAmmoShop() {
     if (!inField() || !nearCabin()) return;
+    freeMouse();
     clearInput();
     showSupplies();
     shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
@@ -2038,6 +2086,7 @@ function start() {
 
   function setPaused(value) {
     paused = value;
+    if (paused) freeMouse();
     clearInput();
     if (paused) menu.showModal();
     else menu.close();
@@ -2053,6 +2102,11 @@ function start() {
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyF', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open) return;
+    if (event.code === 'Escape' && document.pointerLockElement === canvas) {
+      event.preventDefault();
+      freeMouse();
+      return;
+    }
     const mode = Object.keys(movementModes).find(name => movementModes[name].key === event.code);
     if (inField() && (mode || ['KeyG', 'KeyR', 'KeyT', 'KeyH', 'KeyN', 'Enter', 'Space'].includes(event.code))) {
       if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
@@ -2093,26 +2147,31 @@ function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', clearInput);
 
-  function followPointer(event) {
-    if (!inField()) return;
-    if (event.pointerType !== 'mouse') {
-      setAimCursor(.5, .5);
-      return;
-    }
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    setAimCursor(clamp((event.clientX - rect.left) / rect.width, 0, 1),
-      clamp((event.clientY - rect.top) / rect.height, 0, 1));
-  }
+  document.addEventListener('mousemove', event => {
+    if (document.pointerLockElement !== canvas || !inField()) return;
+    lookX += event.movementX;
+    lookY += event.movementY;
+  });
 
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
-    followPointer(event);
+    if (inField() && event.pointerType === 'mouse') {
+      if (!captureMouse()) shoot();
+      return;
+    }
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   });
   canvas.addEventListener('pointermove', event => {
-    followPointer(event);
+    if (inField() && event.pointerType === 'mouse') {
+      if (document.pointerLockElement === canvas) return;
+      if (lastMouse) {
+        lookX += event.clientX - lastMouse.x;
+        lookY += event.clientY - lastMouse.y;
+      }
+      lastMouse = { x: event.clientX, y: event.clientY };
+      return;
+    }
     if (drag?.id !== event.pointerId) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     drag.travel += Math.abs(dx) + Math.abs(dy);
@@ -2129,13 +2188,10 @@ function start() {
       preview.reveal = 0;
       preview.turnSpeed = 0;
     } else if (inField()) {
-      followPointer(event);
       shoot();
     }
   });
-  canvas.addEventListener('pointerleave', () => {
-    if (!drag && inField()) setAimCursor(.5, .5);
-  });
+  canvas.addEventListener('pointerleave', () => { lastMouse = null; });
   canvas.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId) drag = null;
   });
@@ -2194,17 +2250,8 @@ function start() {
   }
 
   function cameraAim() {
-    const yawSin = Math.sin(player.yaw), yawCos = Math.cos(player.yaw);
-    const pitchSin = Math.sin(player.pitch), pitchCos = Math.cos(player.pitch);
-    const lens = aimLens();
-    const aspect = canvas.width / Math.max(1, canvas.height);
-    const side = (aimPointer.x * 2 - 1) * aspect / lens;
-    const height = (1 - aimPointer.y * 2) / lens;
-    return unit([
-      yawSin * pitchCos + yawCos * side - yawSin * pitchSin * height,
-      pitchSin + pitchCos * height,
-      -yawCos * pitchCos + yawSin * side + yawCos * pitchSin * height
-    ]);
+    const pitchCos = Math.cos(player.pitch);
+    return [Math.sin(player.yaw) * pitchCos, Math.sin(player.pitch), -Math.cos(player.yaw) * pitchCos];
   }
 
   function inHabitat(creature, x, z) {
