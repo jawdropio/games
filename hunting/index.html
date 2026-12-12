@@ -100,9 +100,11 @@
   .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
   .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
   .field-stock, .trail-actions, .joystick, #pause { z-index: 2; }
-  .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(86px, 21vh, 190px); width: min(142px, 34vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
+  .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(86px, 21vh, 190px); width: min(170px, 38vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
   .sound-tracker strong { display: block; }
   .sound-tracker p { margin: 6px 0 0; color: #e6d8af; }
+  .sound-tracker p + p { padding-top: 5px; border-top: 1px solid #d2b78144; }
+  #sound-status[data-reply="true"] { color: #ffdd8d; font-weight: 700; }
   .sound-meter { width: 100%; height: 6px; margin-top: 5px; appearance: none; accent-color: #f3c451; }
   .sound-meter::-webkit-progress-bar { background: #413824; border-radius: 5px; }
   .sound-meter::-webkit-progress-value { background: #f3c451; border-radius: 5px; }
@@ -142,6 +144,11 @@
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
+  #call-menu { width: min(380px, 92vw); padding: 16px; }
+  #call-menu h2 { margin-bottom: 12px; }
+  #call-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  #call-options button { min-height: 44px; padding-inline: 7px; touch-action: manipulation; }
+  #call-close { min-height: 44px; margin-top: 11px; }
   #guns-menu { inset: clamp(64px, 10vh, 80px) 0 auto; margin: 0 auto; width: min(740px, calc(100vw - 20px)); max-height: min(680px, calc(100vh - 95px)); padding: 16px; text-align: left; background: #151c1a; }
   #guns-menu[open] { display: flex; flex-direction: column; }
   .guns-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -205,7 +212,8 @@
 <aside class="sound-tracker" aria-label="Sound tracker" hidden>
   <strong>Your noise</strong>
   <progress class="sound-meter" aria-label="Your noise level" value="0" max="100"></progress>
-  <p id="sound-status">Quiet</p>
+  <p id="own-sound">Quiet</p>
+  <p id="sound-status" role="status" hidden></p>
 </aside>
 <p class="field-message" role="status" hidden></p>
 <div class="sleep-shade" role="status" hidden>Resting…</div>
@@ -221,7 +229,7 @@
   <button id="sleep" type="button">Sleep (R)</button>
 </aside>
 <div class="trail-actions" aria-label="Trail actions" hidden>
-  <button id="animal-call" type="button">Call (H)</button>
+  <button id="animal-call" type="button" aria-haspopup="dialog" aria-controls="call-menu">Call (H)</button>
   <button id="pitch-tent" type="button">Pitch tent (Y)</button>
   <button id="tree-stand" type="button" aria-pressed="false">Tree stand (T)</button>
   <button id="change-light" type="button">Wait for night</button>
@@ -254,6 +262,11 @@
   <button id="quiver-buy" type="button"></button>
   <p id="ammo-message" role="status"></p>
   <button id="ammo-close" type="button">Back to camp</button>
+</dialog>
+<dialog id="call-menu" aria-labelledby="call-title">
+  <h2 id="call-title">Choose a call</h2>
+  <div id="call-options"></div>
+  <button id="call-close" type="button">Cancel</button>
 </dialog>
 <script>
 const canvas = document.querySelector('#world');
@@ -2394,6 +2407,7 @@ function start() {
   const scopeButton = document.querySelector('#scope');
   const nightButton = document.querySelector('#change-light');
   const callButton = document.querySelector('#animal-call');
+  const callMenu = document.querySelector('#call-menu');
   const pitchButton = document.querySelector('#pitch-tent');
   const movementModes = {
     crawl: { key: 'KeyC', speed: 1.42, height: .56, button: document.querySelector('#crawl') },
@@ -2487,11 +2501,26 @@ function start() {
   let noiseRefresh = 0;
   let heardTime = 0;
   let heardDirection = '';
+  let heardMessage = '';
+  let heardReply = false;
+  let ownSound = '';
+  let ownSoundTime = 0;
   const soundMeter = document.querySelector('.sound-meter');
+  const ownSoundStatus = document.querySelector('#own-sound');
   const soundStatus = document.querySelector('#sound-status');
   let daylight = .20;
-  let callTime = 0;
-  let callPosition = null;
+  let activeCall = null;
+  let relockAfterCall = false;
+  const calls = [
+    { name: 'Elk', tones: [290, 535, 420] },
+    { name: 'Deer', tones: [210, 265, 195] },
+    { name: 'Moose', tones: [118, 170, 106] },
+    { name: 'Wolf', tones: [200, 354, 275, 210] },
+    { name: 'Bear', tones: [135, 112, 98] },
+    { name: 'Fox', tones: [470, 630, 340] },
+    { name: 'Raccoon', tones: [275, 432, 302, 385] },
+    { name: 'Mountain lion', tones: [310, 221, 120] }
+  ];
   let callAudio;
   let soundSample;
   const desktopHint = document.querySelector('.desktop');
@@ -2612,6 +2641,9 @@ function start() {
     noiseLevel = 0;
     footDistance = 0;
     heardTime = 0;
+    ownSoundTime = 0;
+    activeCall = null;
+    callButton.disabled = false;
     refreshSound();
     syncStance();
     showingAnimals = false;
@@ -2678,7 +2710,7 @@ function start() {
   }
 
   function inField() {
-    return !paused && !showingAnimals && !showingMap && !gunsMenu.open && !ammoMenu.open && restTime === 0;
+    return !paused && !showingAnimals && !showingMap && !gunsMenu.open && !ammoMenu.open && !callMenu.open && restTime === 0;
   }
 
   function syncStandButton() {
@@ -2855,18 +2887,36 @@ function start() {
 
   function refreshSound() {
     soundMeter.value = Math.round(noiseLevel);
-    soundStatus.textContent = heardTime > 0 ? `Rustle ${heardDirection}`
-      : noiseLevel < 8 ? 'Quiet' : noiseLevel < 33 ? 'Soft steps' : noiseLevel < 72 ? 'Footsteps' : 'Loud';
+    const own = ownSoundTime > 0 ? ownSound : 'Quiet';
+    const nearby = heardTime > 0 ? heardMessage : '';
+    if (ownSoundStatus.textContent !== own) ownSoundStatus.textContent = own;
+    if (soundStatus.textContent !== nearby) soundStatus.textContent = nearby;
+    soundStatus.hidden = !nearby;
+    soundStatus.dataset.reply = heardTime > 0 && heardReply;
   }
 
-  function hearAnimal(dx, dz, distance) {
+  function markOwnSound(message, duration) {
+    ownSound = message;
+    ownSoundTime = duration;
+    refreshSound();
+  }
+
+  function soundLocation(dx, dz) {
     const front = Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz;
     const side = Math.cos(player.yaw) * dx + Math.sin(player.yaw) * dz;
     const direction = Math.abs(side) > Math.abs(front) * .62 ? (side > 0 ? 'right' : 'left') : (front > 0 ? 'ahead' : 'behind');
+    return { direction, pan: clamp(side / Math.max(1, Math.hypot(dx, dz)), -.9, .9) };
+  }
+
+  function hearAnimal(dx, dz, distance) {
+    const { direction, pan } = soundLocation(dx, dz);
+    if ((heardReply && heardTime > 0) || activeCall?.replyIn > 0) return;
     if (heardTime < 1.25 || direction === heardDirection) {
       heardDirection = direction;
+      heardMessage = `Rustle ${direction}`;
+      heardReply = false;
       heardTime = 1.8;
-      playRustle(.10 - distance * .0028, clamp(side / Math.max(1, distance), -.9, .9), true);
+      playRustle(.10 - distance * .0028, pan, true);
     }
   }
 
@@ -2887,27 +2937,88 @@ function start() {
     if (nightButton.textContent !== label) nightButton.textContent = label;
   }
 
-  function callAnimals() {
-    if (!inField() || callTime > 0) return;
-    callPosition = { x: player.x, z: player.z };
-    callTime = 8;
-    tellPlayer('You called to nearby animals.');
-    startFieldAudio();
+  function playCall(call, strength, pan, reply = false) {
     if (!callAudio) return;
     try {
       const note = callAudio.createOscillator(), volume = callAudio.createGain();
       const now = callAudio.currentTime;
+      const beat = reply ? .19 : .16;
+      const end = now + call.tones.length * beat;
       note.type = 'sine';
-      note.frequency.setValueAtTime(315, now);
-      note.frequency.exponentialRampToValueAtTime(590, now + .14);
-      note.frequency.exponentialRampToValueAtTime(392, now + .68);
+      note.frequency.setValueAtTime(call.tones[0] * (reply ? .92 : 1), now);
+      for (const [index, frequency] of call.tones.entries()) {
+        if (index) note.frequency.exponentialRampToValueAtTime(frequency * (reply ? .92 : 1), now + index * beat);
+      }
       volume.gain.setValueAtTime(.0001, now);
-      volume.gain.exponentialRampToValueAtTime(.14, now + .06);
-      volume.gain.exponentialRampToValueAtTime(.0001, now + .72);
-      note.connect(volume).connect(callAudio.destination);
+      volume.gain.exponentialRampToValueAtTime(strength, now + .055);
+      volume.gain.setValueAtTime(strength, end - .13);
+      volume.gain.exponentialRampToValueAtTime(.0001, end);
+      note.connect(volume);
+      if (pan && callAudio.createStereoPanner) {
+        const stereo = callAudio.createStereoPanner();
+        stereo.pan.value = pan;
+        volume.connect(stereo).connect(callAudio.destination);
+      } else volume.connect(callAudio.destination);
       note.start(now);
-      note.stop(now + .73);
+      note.stop(end + .02);
     } catch {}
+  }
+
+  function openCallMenu() {
+    if (!inField() || activeCall?.replyIn > 0) return;
+    relockAfterCall = document.pointerLockElement === canvas;
+    freeMouse();
+    clearInput();
+    callMenu.showModal();
+  }
+
+  function sendCall(call) {
+    if (!callMenu.open) return;
+    callMenu.close();
+    const x = player.x, z = player.z;
+    let animal = null, nearest = 54;
+    for (const creature of wildlife) {
+      if (creature.respawn > 0 || creature.animal.name !== call.name) continue;
+      const distance = Math.hypot(x - creature.x, z - creature.z);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      animal = creature;
+    }
+    activeCall = { call, x, z, animal, replyIn: animal ? 1.18 + nearest * .017 : 2.25, remaining: 8 };
+    callButton.disabled = true;
+    heardTime = 2.35;
+    heardMessage = 'Listening for a reply…';
+    heardReply = false;
+    noiseLevel = Math.max(noiseLevel, 58);
+    markOwnSound(`Your ${call.name.toLowerCase()} call`, 2.55);
+    startFieldAudio();
+    playCall(call, .124, 0);
+    if (relockAfterCall) captureMouse();
+  }
+
+  function updateCall(step) {
+    if (!activeCall) return;
+    activeCall.remaining -= step;
+    if (activeCall.remaining <= 0) {
+      activeCall = null;
+      return;
+    }
+    if (activeCall.replyIn <= 0) return;
+    activeCall.replyIn -= step;
+    if (activeCall.replyIn > 0) return;
+    callButton.disabled = false;
+    const { call, animal } = activeCall;
+    const distance = animal ? Math.hypot(animal.x - player.x, animal.z - player.z) : Infinity;
+    heardTime = 3.8;
+    heardReply = false;
+    heardMessage = 'No reply heard';
+    if (animal && animal.respawn === 0 && distance < 63) {
+      const { direction, pan } = soundLocation(animal.x - player.x, animal.z - player.z);
+      heardReply = true;
+      heardMessage = `${call.name} called back · ${direction}`;
+      playCall(call, .102 - distance * .00108, pan, true);
+    }
+    refreshSound();
   }
 
   function pitchTent() {
@@ -2942,7 +3053,16 @@ function start() {
   });
   document.querySelector('#jump').addEventListener('click', jump);
   nightButton.addEventListener('click', toggleDaylight);
-  callButton.addEventListener('click', callAnimals);
+  callButton.addEventListener('click', openCallMenu);
+  document.querySelector('#call-close').addEventListener('click', () => callMenu.close());
+  const callOptions = document.querySelector('#call-options');
+  for (const call of calls) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${call.name} call`;
+    button.addEventListener('click', () => sendCall(call));
+    callOptions.append(button);
+  }
   pitchButton.addEventListener('click', pitchTent);
   for (const [name, mode] of Object.entries(movementModes)) mode.button.addEventListener('click', () => changeStance(name));
 
@@ -3087,7 +3207,7 @@ function start() {
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
     'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
-    if (gunsMenu.open || ammoMenu.open) return;
+    if (gunsMenu.open || ammoMenu.open || callMenu.open) return;
     if (event.code === 'Escape' && (document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
       event.preventDefault();
       freeMouse();
@@ -3107,7 +3227,7 @@ function start() {
       if (event.code === 'KeyR') sleep();
       if (event.code === 'KeyT') toggleStand();
       if (event.code === 'KeyY') pitchTent();
-      if (event.code === 'KeyH') callAnimals();
+      if (event.code === 'KeyH') openCallMenu();
       if (event.code === 'KeyN') toggleDaylight();
       if (event.code === 'Enter') toggleScope();
       if (event.code === 'Space') jump();
@@ -3394,14 +3514,15 @@ function start() {
         continue;
       }
       const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
-      const heard = callTime > 0 && Math.hypot(callPosition.x - creature.x, callPosition.z - creature.z) < 31;
-      const called = heard && inHabitat(creature, callPosition.x, callPosition.z);
+      const heard = activeCall && activeCall.call.name === creature.animal.name &&
+        Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < 54;
+      const called = heard && inHabitat(creature, activeCall.x, activeCall.z);
       const evading = !defensive && alerted && distance < 5;
       const cycle = pack ? 11 : 15;
       creature.activity = (creature.activity + step) % cycle;
       if (!chasing && !called && !evading && creature.activity > (pack ? 5 : 2.7)) continue;
-      let goalZ = chasing ? player.z : called ? callPosition.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
-      let goalX = chasing ? player.x : called ? callPosition.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
+      let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
       if (evading) {
         goalX = creature.x + (creature.x - player.x);
         goalZ = creature.z + (creature.z - player.z);
@@ -3443,7 +3564,7 @@ function start() {
     heldGear.dataset.fired = 'true';
     supplies[supply]--;
     noiseLevel = Math.max(noiseLevel, noise);
-    refreshSound();
+    markOwnSound(supply === 'ammo' ? 'Your shot' : 'Your bow release', 2.4);
     playRustle(noise * .0024, 0, supply !== 'ammo');
     const eye = fieldEye(), aim = cameraAim();
     let nearest = 65;
@@ -3531,7 +3652,7 @@ function start() {
   }
 
   function update(step) {
-    if (paused || showingMap || gunsMenu.open || ammoMenu.open) return;
+    if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open) return;
     if (restTime > 0) {
       restTime = Math.max(0, restTime - step);
       if (restTime === 0) {
@@ -3575,10 +3696,9 @@ function start() {
     wildlifeTime = (wildlifeTime + step) % 10000;
     daylight = (daylight + step / 200) % 1;
     syncDaylight();
-    callTime = Math.max(0, callTime - step);
-    callButton.disabled = callTime > 0;
     shotCooldown = Math.max(0, shotCooldown - step);
     heardTime = Math.max(0, heardTime - step);
+    ownSoundTime = Math.max(0, ownSoundTime - step);
     noiseLevel = Math.max(0, noiseLevel - step * 42);
     noiseRefresh -= step;
     if (noiseRefresh <= 0) {
@@ -3592,6 +3712,7 @@ function start() {
         jumpHeight = 0;
         jumpVelocity = 0;
         noiseLevel = Math.max(noiseLevel, 62);
+        markOwnSound('Your landing', 1.15);
         playRustle(.10, 0, false);
       }
     }
@@ -3611,6 +3732,7 @@ function start() {
     const sensitivity = scoped ? .44 : 1;
     player.yaw += horizontal * sensitivity;
     player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
+    updateCall(step);
     updateWildlife(step);
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - stick.y;
     const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
@@ -3630,6 +3752,7 @@ function start() {
       footDistance += moved;
       if (footDistance > (stance === 'crawl' ? .67 : 1.6)) {
         footDistance = 0;
+        if (!ownSoundTime || ownSound === 'Your footsteps') markOwnSound('Your footsteps', .85);
         playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || stance === 'crawl');
       }
     }
