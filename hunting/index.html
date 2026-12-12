@@ -589,6 +589,7 @@ function start() {
   const sectors = new Map();
   const obstacleCells = new Map();
   const islandTrees = [];
+  const standTreeHeight = 22;
   const shadeCells = new Map();
   const shadeCellSize = 16;
   let seed = 18247;
@@ -612,23 +613,37 @@ function start() {
     return value - Math.floor(value);
   }
 
-  const pineSpacing = 11.2;
-  for (let z = -island.radiusZ + 2; z <= island.radiusZ - 2; z += pineSpacing) {
-    for (let x = -island.radiusX + 2; x <= island.radiusX - 2; x += pineSpacing) {
-      const tx = x + (patchNoise(x, z) - .5) * 3.2;
-      const tz = z + (patchNoise(z, -x) - .5) * 3.2;
-      if (shoreline(tx, tz, island) < -4) {
-        const height = 12 + 9 * patchNoise(tz, tx);
-        islandTrees.push({ x: tx, z: tz, height });
-        const shadeX = tx + 1.5, shadeZ = tz + 1.8, radius = height * .48;
-        const shadow = { x: shadeX, z: shadeZ, radiusSquared: radius ** 2 };
-        for (let col = Math.floor((shadeX - radius) / shadeCellSize); col <= Math.floor((shadeX + radius) / shadeCellSize); col++) {
-          for (let row = Math.floor((shadeZ - radius) / shadeCellSize); row <= Math.floor((shadeZ + radius) / shadeCellSize); row++) {
-            const key = `${col},${row}`;
-            if (!shadeCells.has(key)) shadeCells.set(key, []);
-            shadeCells.get(key).push(shadow);
-          }
-        }
+  // Scatter pines across the island, with enough space to pass between trunks.
+  const pineSpacing = 7.6;
+  const pineCells = new Map();
+  for (let sample = 0; sample < 5000 && islandTrees.length < 800; sample++) {
+    const x = (2 * patchNoise(sample, 91) - 1) * island.radiusX;
+    const z = (2 * patchNoise(sample, 37) - 1) * island.radiusZ;
+    if (shoreline(x, z, island) >= -4) continue;
+    const col = Math.floor(x / pineSpacing), row = Math.floor(z / pineSpacing);
+    let crowded = false;
+    for (let dx = -1; dx <= 1 && !crowded; dx++) {
+      for (let dz = -1; dz <= 1 && !crowded; dz++) {
+        const nearby = pineCells.get(`${col + dx},${row + dz}`);
+        crowded = nearby?.some(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 < pineSpacing ** 2);
+      }
+    }
+    if (crowded) continue;
+    const size = patchNoise(sample, 62);
+    const height = size < .88 ? mix(12, 21, size / .88) : mix(standTreeHeight, 27, (size - .88) / .12);
+    const tree = { x, z, height };
+    islandTrees.push(tree);
+    const key = `${col},${row}`;
+    if (!pineCells.has(key)) pineCells.set(key, []);
+    pineCells.get(key).push(tree);
+
+    const shadeX = x + 1.5, shadeZ = z + 1.8, radius = height * .48;
+    const shadow = { x: shadeX, z: shadeZ, radiusSquared: radius ** 2 };
+    for (let shadeCol = Math.floor((shadeX - radius) / shadeCellSize); shadeCol <= Math.floor((shadeX + radius) / shadeCellSize); shadeCol++) {
+      for (let shadeRow = Math.floor((shadeZ - radius) / shadeCellSize); shadeRow <= Math.floor((shadeZ + radius) / shadeCellSize); shadeRow++) {
+        const key = `${shadeCol},${shadeRow}`;
+        if (!shadeCells.has(key)) shadeCells.set(key, []);
+        shadeCells.get(key).push(shadow);
       }
     }
   }
@@ -1452,26 +1467,18 @@ function start() {
   placePine(camp.cabinX - 22, camp.cabinZ - 12, 9.4);
   placePine(camp.cabinX + 13, camp.cabinZ - 16, 8.0);
   placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
-  function makeTreeStand(x, z, tree, origin) {
+  function makeTreeStand(tree, origin) {
+    const { x, z, bark } = tree;
     const base = ground(x, z);
     const stand = {
       x: x + 1.84, z, left: x + .40, right: x + 3.27, back: z - 1.28, front: z + 1.36,
       floor: base + 5.05, ladderX: x + 1.97, ladderZ: z + 1.53,
-      trunkX: x, trunkRadius: tree?.bark ?? 0, origin
+      trunkX: x, trunkRadius: bark, origin
     };
     stand.mesh = buildProp(() => {
       const { left, right, back, front, floor, ladderX, ladderZ } = stand;
       const planks = [.53, .364, .222], dark = [.31, .22, .144], trim = [.60, .44, .275];
-      if (tree) {
-        box(x - .46, floor - .24, z - .65, left + .82, floor + .02, z + .65, trim);
-      } else {
-        for (const postX of [left + .17, right - .17]) {
-          for (const postZ of [back + .17, front - .17]) {
-            box(postX - .12, ground(postX, postZ) - .10, postZ - .12,
-              postX + .12, floor - .14, postZ + .12, dark);
-          }
-        }
-      }
+      box(x - .46, floor - .24, z - .65, left + .82, floor + .02, z + .65, trim);
       for (let edge = left; edge < right; edge += .27) {
         const tint = Math.floor((edge - left) / .27) % 3 * .036;
         box(edge, floor - .14, back, Math.min(edge + .261, right), floor, front, planks.map(channel => channel + tint));
@@ -2428,16 +2435,17 @@ function start() {
   const fieldStock = document.querySelector('#field-stock');
   const equippedLabel = document.querySelector('#equipped-gear');
   const shopStock = document.querySelector('#ammo-stock');
-  const ammoPack = { rounds: 500, cost: 50 };
+  const ammoPack = { rounds: 100, cost: 100 };
+  const starterRounds = 500;
   const quiverPack = { arrows: 100, bolts: 100, cost: 50 };
   buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
-  quiverButton.textContent = `100 arrows + 100 bolts · ${quiverPack.cost} coins`;
+  quiverButton.textContent = `${quiverPack.arrows} bow arrows + ${quiverPack.bolts} crossbow bolts · ${quiverPack.cost} coins`;
   const suppliesKey = 'hunting-camp-supplies';
   const maxTents = 10;
   let starterKitAdded = true;
   let movedCamps = false;
   const supplies = {
-    coins: ammoPack.cost, ammo: ammoPack.rounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
+    coins: 50, ammo: starterRounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
     tents: 0, points: 0, equipped: starterGear, camps: [], starterKit: true
   };
   try {
@@ -2445,7 +2453,7 @@ function start() {
     if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
       starterKitAdded = saved.starterKit !== true;
       Object.assign(supplies, {
-        coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, ammoPack.rounds) : saved.ammo,
+        coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, starterRounds) : saved.ammo,
         arrows: Number.isSafeInteger(saved.arrows) && saved.arrows >= 0 ? saved.arrows : quiverPack.arrows,
         bolts: Number.isSafeInteger(saved.bolts) && saved.bolts >= 0 ? saved.bolts : quiverPack.bolts,
         tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
@@ -2458,7 +2466,8 @@ function start() {
             Math.abs(site.x) >= mapEdge - 4 || Math.abs(site.z) >= mapEdge - 4) continue;
         const fits = (x, z) => Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23
           && Math.abs(x) < mapEdge - 4 && Math.abs(z) < mapEdge - 4
-          && (shoreline(x, z, lake) > 2 || shoreline(x, z, island) < -3)
+          && (shoreline(x, z, lake) > 2 || (shoreline(x, z, island) < -3 &&
+            !islandTrees.some(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 < 3.7 ** 2)))
           && supplies.camps.every(other => Math.hypot(x - other.x, z - other.z) > 4.8);
         if (fits(site.x, site.z)) supplies.camps.push({ x: site.x, z: site.z });
         else {
@@ -2800,19 +2809,18 @@ function start() {
     const origin = { x: player.x, z: player.z };
     let tree = null, distance = 3.6;
     for (const candidate of trees) {
-      if (candidate.height < 10.5) continue;
+      if (candidate.height < standTreeHeight) continue;
       const gap = Math.hypot(candidate.x - origin.x, candidate.z - origin.z);
-      if (gap >= distance) continue;
+      if (gap >= distance || !canWalk(candidate.x + 1.84, candidate.z + .88) ||
+          !canWalk(candidate.x + 1.97, candidate.z + 1.53)) continue;
       distance = gap;
       tree = candidate;
     }
-    let x = tree?.x ?? origin.x - 1.84, z = tree?.z ?? origin.z;
-    if (tree && !canWalk(x + 1.97, z + .88)) {
-      tree = null;
-      x = origin.x - 1.84;
-      z = origin.z;
+    if (!tree) {
+      tellPlayer('Get close to a huge tree with room for a stand.');
+      return;
     }
-    const stand = makeTreeStand(x, z, tree, origin);
+    const stand = makeTreeStand(tree, origin);
     player.stand = stand;
     player.x = stand.x;
     player.z = stand.front - .48;
@@ -3126,7 +3134,7 @@ function start() {
     freeMouse();
     clearInput();
     showSupplies();
-    shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
+    shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack of rounds.` : '';
     ammoMenu.showModal();
   }
 
