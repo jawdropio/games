@@ -35,6 +35,7 @@
   .habitat-stats div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; }
   .habitat-stats dt { color: #ece4cc; }
   .habitat-stats dd { margin: 0; font-weight: 700; }
+  #animal-coins { color: #ffce4f; }
   #animal-rarity[data-tier="rare"] { color: #ffce4f; }
   #animal-rarity[data-tier="uncommon"] { color: #aadbc7; }
   #animal-rarity[data-tier="common"] { color: #d1dded; }
@@ -80,9 +81,15 @@
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
-  #guns-menu { inset: clamp(54px, 10vh, 80px) clamp(10px, 3vw, 28px) auto auto; margin: 0; width: min(228px, 88vw); padding: 16px; text-align: left; }
-  #guns-menu h2 { margin-bottom: 4px; font-size: 19px; }
-  #guns-menu p { margin: 0 0 14px; color: #d7dbc6; }
+  #guns-menu { inset: clamp(54px, 10vh, 80px) clamp(10px, 3vw, 28px) auto auto; margin: 0; width: min(460px, calc(100vw - 20px)); max-height: min(650px, calc(100vh - 95px)); padding: 16px; text-align: left; background: #151c1a; }
+  #guns-menu[open] { display: flex; flex-direction: column; }
+  .guns-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #guns-menu h2 { margin: 0; font-size: 21px; }
+  #guns-menu p { margin: 6px 0 12px; color: #d7dbc6; font-size: 13px; }
+  #gun-list { min-height: 0; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
+  #gun-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 9px 0; border-top: 1px solid #fff6df24; }
+  #gun-list small { display: block; margin-top: 2px; color: #c5c9b6; }
+  .gun-price { color: #ffce4f; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -114,6 +121,8 @@
     <dl class="habitat-stats">
       <div><dt>Rarity</dt><dd id="animal-rarity"></dd></div>
       <div><dt>Habitat</dt><dd id="animal-habitat"></dd></div>
+      <div><dt>Value</dt><dd id="animal-coins"></dd></div>
+      <div id="antler-stat" hidden><dt>Antler points</dt><dd id="animal-antlers"></dd></div>
     </dl>
     <div class="stat-list"></div>
   </aside>
@@ -134,9 +143,12 @@
   <button id="resume" type="button">Resume</button>
 </dialog>
 <dialog id="guns-menu" aria-labelledby="guns-title">
-  <h2 id="guns-title">Guns</h2>
-  <p>No guns yet.</p>
-  <button id="guns-close" type="button">Close</button>
+  <div class="guns-heading">
+    <h2 id="guns-title">Guns &amp; bows</h2>
+    <button id="guns-close" type="button">Close</button>
+  </div>
+  <p id="gun-pricing"></p>
+  <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
 </dialog>
 <script>
 const canvas = document.querySelector('#world');
@@ -1024,15 +1036,56 @@ function start() {
     lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
   };
   const animals = [
-    { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.lakeIsland, points: 110, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.lakeIsland, points: 100, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
-    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
-    { name: 'Wolf', points: 70, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
-    { name: 'Deer', habitat: habitats.lakePlains, points: 60, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
-    { name: 'Fox', habitat: habitats.lakePlains, points: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
-    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
+    { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
+    { name: 'Moose', habitat: habitats.lakeIsland, points: 110, sizeCoins: 160, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, points: 100, sizeCoins: 130, antlerPoints: 8, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 150, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Wolf', points: 70, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
+    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
   ];
+  const coinsPerAntlerPoint = 8;
+  const animalCoins = animal => animal.sizeCoins + (animal.antlerPoints ?? 0) * coinsPerAntlerPoint;
+  const gear = [
+    ['Winchester Model 70', '.243 Win / .308 Win'],
+    ['Remington 700', '.243 Win / .308 Win'],
+    ['Marlin 336', '.30-30 Win'],
+    ['Winchester Model 94', '.30-30 Win'],
+    ['AR-15', '.223 Rem / 6.5 Grendel'],
+    ['Browning X-Bolt', '.30-06 Springfield / .300 Win Mag'],
+    ['Tikka T3x', '.30-06 Springfield / .300 Win Mag'],
+    ['Marlin 1895', '.45-70 Government'],
+    ['Remington 870', '12-Gauge with Buckshot / Slugs'],
+    ['Mossberg 500', '12-Gauge with Buckshot / Slugs'],
+    ['CVA Accura', '.50 Cal Muzzleloader'],
+    ['Compound Bow'],
+    ['Crossbow']
+  ];
+  const animalValues = animals.map(animalCoins);
+  const minPrice = 2 * Math.min(...animalValues);
+  const maxPrice = 2 * Math.max(...animalValues);
+  const gunList = document.querySelector('#gun-list');
+  document.querySelector('#gun-pricing').textContent =
+    `Gear prices scale with animal values. Each antler point adds ${coinsPerAntlerPoint} coins.`;
+  for (const [index, [name, variant]] of gear.entries()) {
+    const price = Math.round(mix(minPrice, maxPrice, index / (gear.length - 1)) / 5) * 5;
+    const item = document.createElement('li');
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = name;
+    details.append(title);
+    if (variant) {
+      const subtitle = document.createElement('small');
+      subtitle.textContent = variant;
+      details.append(subtitle);
+    }
+    const cost = document.createElement('span');
+    cost.className = 'gun-price';
+    cost.textContent = `${price} coins`;
+    item.append(details, cost);
+    gunList.append(item);
+  }
   for (const animal of animals) {
     const top = ring(0, -.025, 0, animal.stage, 48, .1);
     const bevel = ring(0, -.11, 0, animal.stage * 1.025, 48, .1);
@@ -1056,6 +1109,9 @@ function start() {
   const animalPoints = document.querySelector('#animal-points');
   const animalRarity = document.querySelector('#animal-rarity');
   const animalHabitat = document.querySelector('#animal-habitat');
+  const coinValue = document.querySelector('#animal-coins');
+  const antlerStat = document.querySelector('#antler-stat');
+  const antlerPoints = document.querySelector('#animal-antlers');
   const statList = document.querySelector('.stat-list');
   const stats = [
     { key: 'health', label: 'Health', max: 160, unit: ' HP' },
@@ -1136,6 +1192,9 @@ function start() {
     animalRarity.textContent = rarity;
     animalRarity.dataset.tier = rarity.toLowerCase();
     animalHabitat.textContent = animal.habitat?.label ?? 'Undecided';
+    coinValue.textContent = `${animalCoins(animal)} coins`;
+    antlerStat.hidden = !animal.antlerPoints;
+    antlerPoints.textContent = animal.antlerPoints ?? '';
     for (const stat of stats) {
       const value = animal[stat.key];
       stat.value.textContent = value + stat.unit;
