@@ -199,7 +199,7 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WASD or arrows to move · Space to jump</p>
+<p class="hint desktop" hidden>WASD or arrows move · Shift crouch · X sprint</p>
 <div class="touch" hidden>
   <div id="joystick" class="joystick" role="group" aria-label="Movement joystick">
     <span class="joystick-thumb" aria-hidden="true"></span>
@@ -302,6 +302,7 @@ function start() {
   }
 
   const fogShader = `
+    uniform float uFogSteps;
     float fogHash(vec2 p) {
       vec3 cell = fract(p.xyx * .1031);
       cell += dot(cell, cell.yzx + 19.19);
@@ -323,10 +324,11 @@ function start() {
       float start = max(0., -crossSection - radius);
       float finish = min(depth, -crossSection + radius);
       if (finish <= start) return background;
-      float stepSize = (finish - start) / 7.;
+      float stepSize = (finish - start) / uFogSteps;
       vec3 light = vec3(0.);
       float visibility = 1.;
       for (int i = 0; i < 7; i++) {
+        if (float(i) >= uFogSteps) break;
         vec3 p = eye + ray * (start + (float(i) + .5) * stepSize);
         vec2 wind = p.xz * .92 + vec2(-time * .30, time * .075);
         float curl = clouds(wind + vec2(p.y * .72, -p.y * .49));
@@ -525,7 +527,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uNight', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uNight', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -1714,7 +1716,8 @@ function start() {
       }
       meadowQueue = nearby.filter(tile => !meadowTiles.has(tile.key)).sort((a, b) => a.priority - b.priority);
     }
-    for (let budget = 0; budget < 2 && meadowQueue.length; budget++) {
+    const tileBudget = renderQuality >= 2 ? 1 : 2;
+    for (let built = 0; built < tileBudget && meadowQueue.length; built++) {
       const next = meadowQueue.shift();
       meadowTiles.set(next.key, meadowTile(next.col, next.row));
     }
@@ -2410,9 +2413,9 @@ function start() {
   const callMenu = document.querySelector('#call-menu');
   const pitchButton = document.querySelector('#pitch-tent');
   const movementModes = {
-    crawl: { key: 'KeyC', speed: 1.42, height: .56, button: document.querySelector('#crawl') },
-    crouch: { key: 'KeyV', speed: 2.55, height: 1.02, button: document.querySelector('#crouch') },
-    sprint: { key: 'KeyX', speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
+    crawl: { keys: ['KeyC'], speed: 1.42, height: .56, button: document.querySelector('#crawl') },
+    crouch: { keys: ['ShiftLeft', 'ShiftRight', 'KeyV'], height: 1.02, button: document.querySelector('#crouch') },
+    sprint: { keys: ['KeyX'], speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
   };
   const crosshair = document.querySelector('.crosshair');
   const heldGear = document.querySelector('.held-gear');
@@ -2564,7 +2567,7 @@ function start() {
     const locked = document.pointerLockElement === canvas;
     canvas.dataset.aiming = locked;
     desktopHint.textContent = locked
-      ? 'WASD or arrows move · Space jumps · Esc frees mouse'
+      ? 'Shift crouch · X sprint · Space jump · Esc frees mouse'
       : mouseLookUnavailable
         ? (window.self !== window.top
           ? 'Open ⛶ Full screen in the studio to lock the mouse'
@@ -3213,7 +3216,7 @@ function start() {
       freeMouse();
       return;
     }
-    const mode = Object.keys(movementModes).find(name => movementModes[name].key === event.code);
+    const mode = Object.keys(movementModes).find(name => movementModes[name].keys.includes(event.code));
     if (inField() && (mode || ['KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'Enter', 'Space'].includes(event.code))) {
       if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
       event.preventDefault();
@@ -3477,7 +3480,7 @@ function start() {
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
 
-  function updateWildlife(step) {
+  function updateWildlife(step, movingStance = stance) {
     for (const creature of wildlife) {
       if (creature.respawn > 0) {
         creature.respawn = Math.max(0, creature.respawn - step);
@@ -3490,8 +3493,8 @@ function start() {
       if (distance > 73) continue;
       const pack = creature.pack;
       const defensive = pack || creature.animal.build === bear;
-      const stealth = stance === 'crawl' ? .55 : stance === 'crouch' ? .76 : stance === 'sprint' ? 1.20 : 1;
-      const grassCover = (stance === 'crawl' || stance === 'crouch') && !player.stand && inMeadow(player.x, player.z) ? .57 : 1;
+      const stealth = movingStance === 'crawl' ? .55 : movingStance === 'crouch' ? .76 : movingStance === 'sprint' ? 1.20 : 1;
+      const grassCover = (movingStance === 'crawl' || movingStance === 'crouch') && !player.stand && inMeadow(player.x, player.z) ? .57 : 1;
       const notice = (pack ? 12 + nightAmount() * 10 : 10) * stealth * grassCover + noiseLevel * .055;
       const alerted = distance < notice || (pack && wildlife.some(other =>
         other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
@@ -3720,7 +3723,6 @@ function start() {
       shotFlash = Math.max(0, shotFlash - step);
       if (shotFlash === 0) heldGear.dataset.fired = 'false';
     }
-    eyeHeight = mix(eyeHeight, movementModes[stance]?.height ?? 1.66, Math.min(1, step * 10));
     if (messageTime > 0) {
       messageTime = Math.max(0, messageTime - step);
       if (messageTime === 0) fieldMessage.hidden = true;
@@ -3733,12 +3735,14 @@ function start() {
     player.yaw += horizontal * sensitivity;
     player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
     updateCall(step);
-    updateWildlife(step);
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - stick.y;
     const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
     const movement = Math.hypot(forward, strafe);
+    const movingStance = stance === 'crouch' && movement > 0 ? 'crawl' : stance;
+    eyeHeight = mix(eyeHeight, movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
+    updateWildlife(step, movingStance);
     if (!movement) return;
-    const distance = step * (swimming() ? 2.9 : movementModes[stance]?.speed ?? 5) / Math.max(1, movement);
+    const distance = step * (swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5) / Math.max(1, movement);
     const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
     const x = player.x + (forward * sine + strafe * cosine) * distance;
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
@@ -3747,13 +3751,13 @@ function start() {
     if (canWalk(player.x, z)) player.z = z;
     const moved = Math.hypot(player.x - lastX, player.z - lastZ);
     if (moved > 0 && jumpHeight === 0) {
-      const movingNoise = stance === 'crawl' ? 15 : stance === 'crouch' ? 29 : stance === 'sprint' ? 90 : 53;
+      const movingNoise = movingStance === 'crawl' ? 15 : movingStance === 'sprint' ? 90 : 53;
       noiseLevel = Math.max(noiseLevel, movingNoise);
       footDistance += moved;
-      if (footDistance > (stance === 'crawl' ? .67 : 1.6)) {
+      if (footDistance > (movingStance === 'crawl' ? .67 : 1.6)) {
         footDistance = 0;
         if (!ownSoundTime || ownSound === 'Your footsteps') markOwnSound('Your footsteps', .85);
-        playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || stance === 'crawl');
+        playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || movingStance === 'crawl');
       }
     }
     if (player.stairs && !insideFlight(player.stairs, player.x, player.z)) {
@@ -3768,7 +3772,8 @@ function start() {
     lastWidth = canvas.clientWidth;
     lastHeight = canvas.clientHeight;
     const area = Math.max(1, lastWidth * lastHeight);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25, Math.sqrt((showingAnimals ? 890000 : 1500000) / area));
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, touchMode.matches ? 1 : 1.25,
+      Math.sqrt((showingAnimals ? 680000 : 1220000) / area)) * renderScales[renderQuality];
     const width = Math.max(1, Math.round(lastWidth * pixelRatio));
     const height = Math.max(1, Math.round(lastHeight * pixelRatio));
     if (canvas.width !== width || canvas.height !== height) {
@@ -3807,6 +3812,7 @@ function start() {
       gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
       gl.uniform1f(uniforms.uTime, stormTime);
       gl.uniform1f(uniforms.uFlash, flash);
+      gl.uniform1f(uniforms.uFogSteps, fogSteps[renderQuality]);
       gl.uniform1f(uniforms.uNight, night);
       return { uniforms, position, color, normal };
     }
@@ -3892,9 +3898,18 @@ function start() {
       gl.uniform3fv(uniforms.uBedroomLight, cabinLamp);
       gl.uniform3fv(uniforms.uCampLight, litCamp);
       gl.uniform1f(uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
+      // Visible neighbors in the same buffer can share a draw call.
+      let batchStart = 0, batchCount = 0;
       for (const section of worldSections) {
-        if (visible(...section.center, section.radius, 174)) gl.drawArrays(gl.TRIANGLES, section.start, section.count);
+        if (!visible(...section.center, section.radius, 174)) continue;
+        if (batchStart + batchCount !== section.start) {
+          if (batchCount) gl.drawArrays(gl.TRIANGLES, batchStart, batchCount);
+          batchStart = section.start;
+          batchCount = 0;
+        }
+        batchCount += section.count;
       }
+      if (batchCount) gl.drawArrays(gl.TRIANGLES, batchStart, batchCount);
       for (const tile of meadowTiles.values()) {
         if (!tile.count || !visible(...tile.center, 19, 36)) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, tile.buffer);
@@ -3904,7 +3919,8 @@ function start() {
       }
       const lodgeProps = nearLodge ? [doors[Number(doorOpen)], trapOpen ? cellarRim : cellarCover, shelfDoor[Number(shelfOpen)]] : [];
       const standProps = player.stand ? [player.stand.mesh] : [];
-      for (const prop of [...lodgeProps, ...campsites.map(site => site.mesh), ...standProps]) {
+      const campProps = campsites.filter(site => visible(site.x, site.light[1], site.z, 5, 124)).map(site => site.mesh);
+      for (const prop of [...lodgeProps, ...campProps, ...standProps]) {
         gl.bindBuffer(gl.ARRAY_BUFFER, prop.buffer);
         gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
         gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
@@ -3952,6 +3968,7 @@ function start() {
         gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
         const driftTime = reducedMotion.matches ? 0 : lakeTime;
         for (const source of smokeSources) {
+          if (!visible(source[0], source[1] + 2, source[2], 4, 164)) continue;
           for (let i = 4; i >= 0; i--) {
             const rise = (driftTime * .44 + i * .83) % 4.15;
             gl.uniform1f(uniforms.uOpacity, .25 * Math.sin(rise / 4.15 * Math.PI));
@@ -3968,18 +3985,60 @@ function start() {
   }
 
   const step = 1 / 60;
+  const renderScales = [1, .88, .74, .62];
+  const fogSteps = [7, 5, 4, 4];
+  let renderQuality = 0;
+  let lastDraw = null;
+  let sampleCount = 0, sampleTime = 0, slowFrames = 0, smoothWindows = 0;
   let previous = performance.now();
   let accumulated = 0;
   let lastWidth = 0, lastHeight = 0;
+
+  function measureRendering(now) {
+    const interval = lastDraw === null ? 0 : now - lastDraw;
+    lastDraw = now;
+    if (interval <= 0 || interval > 120) return;
+    sampleTime += interval;
+    sampleCount++;
+    if (interval >= 21) slowFrames++;
+    if (sampleCount < 30) return;
+    const average = sampleTime / sampleCount;
+    if (average > 20.8 && slowFrames >= 8) {
+      renderQuality = Math.min(renderScales.length - 1, renderQuality + 1);
+      smoothWindows = 0;
+    } else {
+      smoothWindows = average < 17.6 ? smoothWindows + 1 : 0;
+      if (smoothWindows >= 6) {
+        renderQuality = Math.max(0, renderQuality - 1);
+        smoothWindows = 0;
+      }
+    }
+    sampleCount = sampleTime = slowFrames = 0;
+  }
+
   function frame(now) {
-    accumulated += Math.min((now - previous) / 1000, .1);
+    const elapsed = Math.min((now - previous) / 1000, .1);
     previous = now;
-    const needsFrame = accumulated >= step || canvas.clientWidth !== lastWidth || canvas.clientHeight !== lastHeight;
+    const covered = paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open;
+    if (covered || document.hidden) {
+      accumulated = 0;
+    } else {
+      accumulated += elapsed;
+    }
+    const advanced = accumulated >= step;
     while (accumulated >= step) {
       update(step);
       accumulated -= step;
     }
-    if (!showingMap && needsFrame) draw();
+    const resized = canvas.clientWidth !== lastWidth || canvas.clientHeight !== lastHeight;
+    if (covered || document.hidden || restTime > 0) {
+      lastDraw = null;
+      sampleCount = sampleTime = slowFrames = smoothWindows = 0;
+      if (resized && !showingMap && !document.hidden) draw();
+    } else if (advanced || resized || lastDraw === null) {
+      measureRendering(now);
+      draw();
+    }
     requestAnimationFrame(frame);
   }
   for (const creature of wildlife) {
