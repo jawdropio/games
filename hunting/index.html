@@ -16,15 +16,32 @@
   .gallery-title { position: absolute; top: clamp(58px, 11%, 100px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
   .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
-  .animals { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(900px, calc(100% - 20px)); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .animals { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(760px, calc(100% - 20px)); display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
   .animals button { min-width: 0; min-height: 48px; padding: 6px 4px; border-color: #8ba4be66; background: #101b29ed; color: #edf4fb; font-size: clamp(11px, 1.7vw, 14px); line-height: 1.15; }
   .animals button:hover { background: #263a50; }
   .animals button span { display: block; margin-top: 3px; color: #b8cce2; font-size: 11px; }
   .animals button[aria-pressed="true"] { background: #f1ca87; color: #192436; border-color: #ffe2ad; }
   .animals button[aria-pressed="true"] span { color: #433b30; }
+  .animal-stats { position: absolute; right: clamp(14px, 4vw, 56px); bottom: clamp(70px, 14vh, 116px); width: clamp(154px, 23vw, 254px); padding: 13px 15px; border: 1px solid #b98d3577; border-radius: 12px; background: #09090bf5; box-shadow: 0 12px 32px #05060aa8; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .animal-stats h3 { margin: 0 0 8px; font-size: 14px; }
+  .stat + .stat { margin-top: 10px; }
+  .stat-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-bottom: 4px; color: #ece4cc; font-size: 12px; line-height: 1.2; }
+  .stat-label strong { color: #ffce4f; }
+  .stat-track { height: 6px; overflow: hidden; border-radius: 6px; background: #3c3422; }
+  .stat-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #d99820, #ffdf69); box-shadow: 0 0 8px #ffcb4a88; transition: width 420ms ease-out; }
   @media (max-width: 680px) {
     .animals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .animal-stats { bottom: calc(106px + clamp(8px, 3vh, 26px)); }
     header a, header button { padding: 8px; font-size: 13px; }
+  }
+  @media (max-width: 680px) and (orientation: portrait) {
+    .animal-stats { left: 10px; right: 10px; bottom: calc(106px + clamp(8px, 3vh, 26px)); width: auto; padding: 8px 10px; }
+    .animal-stats h3 { margin-bottom: 5px; font-size: 12px; }
+    .stat-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .stat + .stat { margin-top: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stat-fill { transition: none; }
   }
   .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
   .touch { display: none; }
@@ -56,6 +73,10 @@
     <h2 id="animal-name" aria-live="polite"></h2>
     <p id="animal-points"></p>
   </div>
+  <aside class="animal-stats" aria-labelledby="animal-stats-heading">
+    <h3 id="animal-stats-heading">Animal stats</h3>
+    <div class="stat-list"></div>
+  </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
 <p class="hint desktop" hidden>WASD to move · Drag or use arrows to look</p>
@@ -98,6 +119,54 @@ function start() {
     return result;
   }
 
+  const fogShader = `
+    float fogHash(vec2 p) {
+      vec3 cell = fract(p.xyx * .1031);
+      cell += dot(cell, cell.yzx + 19.19);
+      return fract((cell.x + cell.y) * cell.z);
+    }
+    float clouds(vec2 p) {
+      vec2 cell = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3. - 2. * f);
+      return mix(mix(fogHash(cell), fogHash(cell + vec2(1., 0.)), f.x),
+                 mix(fogHash(cell + vec2(0., 1.)), fogHash(cell + vec2(1., 1.)), f.x), f.y);
+    }
+    vec3 litFog(vec3 background, vec3 eye, vec3 ray, float depth, float time, float flash) {
+      vec3 offset = eye - vec3(0., 1., 0.);
+      float crossSection = dot(offset, ray);
+      float reach = crossSection * crossSection - dot(offset, offset) + 23.;
+      if (reach <= 0.) return background;
+      float radius = sqrt(reach);
+      float start = max(0., -crossSection - radius);
+      float finish = min(depth, -crossSection + radius);
+      if (finish <= start) return background;
+      float stepSize = (finish - start) / 10.;
+      vec3 light = vec3(0.);
+      float visibility = 1.;
+      for (int i = 0; i < 10; i++) {
+        vec3 p = eye + ray * (start + (float(i) + .5) * stepSize);
+        vec2 wind = p.xz * .92 + vec2(-time * .30, time * .075);
+        float curl = clouds(wind + vec2(p.y * .72, -p.y * .49));
+        float wisps = clouds(wind * 1.95 + vec2(curl, -curl));
+        float floorFog = exp(-max(0., p.y - .04) * 1.85);
+        float edge = 1. - smoothstep(2.0, 4.6, length(p.xz));
+        vec3 blue = p - vec3(-3.6, 4.2, .9);
+        vec3 gold = p - vec3(3.3, 3.7, -1.9);
+        float coldBeam = smoothstep(.86, .98, dot(normalize(blue), normalize(vec3(3.3, -3.6, -.9))));
+        float warmBeam = smoothstep(.89, .99, dot(normalize(gold), normalize(vec3(-3.0, -3.3, 1.55))));
+        float density = edge * (.06 + floorFog * .72 + (coldBeam + warmBeam) * .17)
+                      * smoothstep(.22, .81, curl * .64 + wisps * .36);
+        vec3 tint = vec3(.18, .24, .32) + coldBeam * vec3(.27, .55, .77)
+                  + warmBeam * vec3(.78, .44, .12) + flash * vec3(.26, .33, .41);
+        float opacity = 1. - exp(-density * stepSize);
+        light += visibility * opacity * tint;
+        visibility *= 1. - opacity;
+      }
+      return background * visibility + light;
+    }
+  `;
+
   const sky = program(`
     attribute vec2 aPosition;
     varying mediump vec2 vScreen;
@@ -107,10 +176,11 @@ function start() {
     }
   `, `
     precision mediump float;
-    uniform vec3 uRight, uUp, uForward;
+    uniform vec3 uRight, uUp, uForward, uEye;
     uniform vec2 uLens;
     uniform float uStorm, uTime, uFlash;
     varying mediump vec2 vScreen;
+    ${fogShader}
     float hash(vec2 p) {
       return fract(sin(dot(p, vec2(41.7, 27.1))) * 4375.3);
     }
@@ -128,7 +198,7 @@ function start() {
         float drops = step(.925, fract(rain.x)) * smoothstep(.59, .93, fract(rain.y))
                       * hash(floor(rain));
         night += vec3(.16, .24, .34) * drops + vec3(.14, .20, .28) * uFlash * (.45 + glow);
-        gl_FragColor = vec4(night, 1.);
+        gl_FragColor = vec4(litFog(night, uEye, ray, 40., uTime, uFlash), 1.);
         return;
       }
       vec3 horizon = vec3(.77, .81, .74);
@@ -141,14 +211,14 @@ function start() {
   `);
   const world = program(`
     attribute vec3 aPosition, aColor, aNormal;
-    uniform vec3 uEye, uRight, uUp, uForward;
+    uniform mediump vec3 uEye;
+    uniform vec3 uRight, uUp, uForward;
     uniform vec2 uLens;
     uniform mediump float uStorm, uTime;
     uniform float uTurn, uLift, uBreath;
     varying mediump vec3 vColor;
     varying mediump vec3 vOffset;
     varying mediump vec3 vNormal;
-    varying mediump float vHeight;
     varying mediump float vRadius;
     varying mediump vec3 vGrainPosition;
     void main() {
@@ -163,7 +233,6 @@ function start() {
         position.y += uLift;
         vNormal.xz = rotation * vNormal.xz;
       }
-      vHeight = position.y;
       vRadius = length(position.xz);
       vGrainPosition = aPosition;
       vOffset = position - uEye;
@@ -174,13 +243,14 @@ function start() {
     }
   `, `
     precision mediump float;
+    uniform vec3 uEye;
     uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat;
     varying vec3 vColor;
     varying vec3 vOffset;
     varying vec3 vNormal;
-    varying float vHeight;
     varying float vRadius;
     varying vec3 vGrainPosition;
+    ${fogShader}
     float grainHash(vec3 p) {
       p = fract(p * vec3(.1031, .1030, .0973));
       p += dot(p, p.yzx + 19.19);
@@ -216,9 +286,7 @@ function start() {
         light += uFlash * (.085 + back * .16);
         float ringLight = exp(-abs(vRadius - uStageRadius * (.40 + uPulse * .58)) * 29.);
         light += vec3(.22, .53, .80) * ringLight * sin(uPulse * 3.14159) * max(normal.y, 0.);
-        float drift = .50 + .50 * sin(vOffset.x * 1.8 + vOffset.z * .67 + uTime * .72);
-        float fog = exp(-max(0., vHeight + .12) * 2.9) * (.20 + .19 * drift);
-        gl_FragColor = vec4(mix(light, vec3(.22, .32, .43), fog), 1.);
+        gl_FragColor = vec4(litFog(light, uEye, -view, length(vOffset), uTime, uFlash), 1.);
         return;
       }
       float fog = smoothstep(25., 165., length(vOffset));
@@ -404,7 +472,6 @@ function start() {
   const fur = hex => [16, 8, 0].map(shift => ((hex >> shift) & 255) / 255);
   const ivory = 0xe8d7b2;
   const charcoal = 0x30282a;
-  const pink = 0xd29a99;
 
   function part(x, y, z, rx, ry, rz, hex, tilt = 0) {
     const color = fur(hex);
@@ -507,26 +574,6 @@ function start() {
     }
   }
 
-  function mouse() {
-    const coat = 0x8c858a;
-    part(-.10, .54, 0, .74, .47, .47, coat);
-    part(.13, .36, 0, .51, .29, .39, 0xc7b5a8);
-    part(.53, .55, 0, .47, .38, .36, coat);
-    part(.85, .42, 0, .35, .21, .25, 0xb9a7a4);
-    part(1.14, .43, 0, .080, .075, .093, pink);
-    eyes(.70, .62, .315, .084);
-    const tail = [[-.67, .36, 0], [-1.03, .14, .07], [-1.46, .075, .26], [-1.83, .05, .48], [-1.97, .065, .69]];
-    for (let i = 0; i < tail.length - 1; i++) branch(tail[i], tail[i + 1], .068 - i * .013, .055 - i * .013, pink);
-    for (const side of [-1, 1]) {
-      const z = side * .26;
-      part(.34, .86, side * .24, .17, .26, .23, coat, .22);
-      part(.41, .91, side * .30, .13, .18, .15, pink, .22);
-      part(-.40, .11, z, .22, .11, .15, 0xa9979b);
-      part(.49, .09, z, .14, .09, .105, 0xa9979b);
-      for (const height of [.32, .39, .46]) branch([.96, .40, side * .15], [1.09, height, side * .44], .011, .003, ivory);
-    }
-  }
-
   function bear() {
     const coat = 0x76513e, paws = 0x53392e;
     part(-.23, 1.26, 0, 1.27, .80, .68, coat);
@@ -544,27 +591,6 @@ function start() {
       part(-1.00, .67, z, .41, .65, .30, coat, -.16);
       part(.73, .16, z, .33, .16, .24, paws);
       part(-.90, .16, z, .33, .16, .25, paws);
-    }
-  }
-
-  function rabbit() {
-    const coat = 0x9f8b76;
-    part(-.19, .68, 0, .83, .58, .49, coat, .28);
-    part(.25, .56, 0, .46, .36, .42, ivory, .35);
-    part(.49, 1.14, 0, .44, .39, .34, coat, -.15);
-    part(.77, .98, 0, .28, .20, .24, ivory);
-    part(.99, 1.02, 0, .075, .061, .09, pink);
-    part(-.95, .65, 0, .26, .24, .24, ivory);
-    eyes(.66, 1.24, .28, .089);
-    for (const side of [-1, 1]) {
-      const z = .24 * side;
-      const tilt = side === 1 ? .30 : .48;
-      part(.36, 1.84, z, .145, .53, .108, coat, tilt);
-      part(.42, 1.88, z + side * .025, .089, .43, .086, pink, tilt);
-      part(-.49, .44, z * 1.5, .39, .34, .23, coat, -.23);
-      part(-.25, .12, z * 1.5, .40, .12, .16, coat);
-      part(.49, .16, z, .12, .16, .10, coat, .21);
-      part(.56, .075, z, .19, .075, .105, ivory);
     }
   }
 
@@ -676,15 +702,45 @@ function start() {
     }
   }
 
+  function wolf() {
+    const coat = 0x726f6e, back = 0x474b51, cream = 0xc3bbaa, legs = 0x8c8578;
+    part(-.25, 1.25, 0, 1.13, .48, .43, coat);
+    part(-.30, 1.48, 0, 1.02, .30, .38, back);
+    part(-.14, 1.12, 0, .82, .34, .34, cream);
+    part(.58, 1.46, 0, .59, .48, .43, coat, .42);
+    part(.77, 1.46, 0, .34, .44, .37, cream, -.45);
+    part(.99, 1.72, 0, .47, .34, .36, coat);
+    part(1.19, 1.55, 0, .39, .20, .25, cream, -.20);
+    part(1.38, 1.65, 0, .42, .18, .26, coat, -.18);
+    part(1.75, 1.56, 0, .106, .097, .14, charcoal);
+    part(-1.58, .96, 0, .46, .19, .20, back, .48);
+    part(-1.89, .77, 0, .36, .18, .18, coat, .42);
+    part(-2.12, .69, 0, .20, .125, .13, back, .27);
+    eyes(1.25, 1.79, .30, .079);
+    for (const side of [-1, 1]) {
+      const z = .28 * side;
+      branch([.85, 1.90, z * .81], [.70, 2.42, z * 1.19], .186, .018, back);
+      branch([.92, 1.95, z * .85], [.78, 2.32, z * 1.12], .105, .012, legs);
+      part(.99, 1.64, z * .98, .32, .21, .17, coat, .40);
+      part(.49, 1.03, z, .23, .37, .18, coat, -.12);
+      branch([.52, 1.01, z], [.65, .47, z], .15, .094, legs);
+      branch([.65, .47, z], [.64, .14, z], .094, .072, legs);
+      part(-.96, 1.01, z, .33, .37, .21, coat, .31);
+      branch([-1.03, .97, z], [-1.17, .47, z], .169, .085, coat);
+      branch([-1.17, .47, z], [-.96, .14, z], .085, .072, legs);
+      part(.73, .101, z, .205, .101, .128, back);
+      part(-.88, .101, z, .205, .101, .128, back);
+    }
+  }
+
   const animals = [
-    { name: 'Mountain lion', points: 120, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Elk', points: 100, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
-    { name: 'Bear', points: 80, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
-    { name: 'Deer', points: 60, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
-    { name: 'Fox', points: 40, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
-    { name: 'Raccoon', points: 30, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 },
-    { name: 'Rabbit', points: 20, build: rabbit, center: [.02, .95, 0], distance: 4.85, stage: 1.55 },
-    { name: 'Mouse', points: 10, build: mouse, center: [-.25, .56, .05], distance: 4.6, stage: 2.15 }
+    { name: 'Mountain lion', points: 120, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
+    { name: 'Elk', points: 100, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', points: 80, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Wolf', points: 70, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Deer', points: 60, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
+    { name: 'Fox', points: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', points: 30, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
   ];
   for (const animal of animals) {
     const top = ring(0, -.025, 0, animal.stage, 48, .1);
@@ -707,6 +763,22 @@ function start() {
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
   const animalPoints = document.querySelector('#animal-points');
+  const statList = document.querySelector('.stat-list');
+  const stats = [
+    { key: 'health', label: 'Health', max: 160, unit: ' HP' },
+    { key: 'speed', label: 'Speed', max: 80, unit: ' km/h' },
+    { key: 'alertness', label: 'Alertness', max: 100, unit: '%' }
+  ];
+  for (const stat of stats) {
+    const entry = document.createElement('div');
+    entry.className = 'stat';
+    entry.innerHTML = `<div class="stat-label"><span>${stat.label}</span><strong></strong></div>
+      <div class="stat-track" role="meter" aria-label="${stat.label}" aria-valuemin="0" aria-valuemax="${stat.max}"><span class="stat-fill"></span></div>`;
+    stat.value = entry.querySelector('strong');
+    stat.meter = entry.querySelector('.stat-track');
+    stat.fill = entry.querySelector('.stat-fill');
+    statList.append(entry);
+  }
   const forestControls = document.querySelectorAll('.desktop, .touch');
   let selectedAnimal = animals[0];
   let showingAnimals = true;
@@ -743,6 +815,13 @@ function start() {
     selectedAnimal = animal;
     animalName.textContent = animal.name;
     animalPoints.textContent = animal.points + ' points · Drag to turn';
+    for (const stat of stats) {
+      const value = animal[stat.key];
+      stat.value.textContent = value + stat.unit;
+      stat.meter.setAttribute('aria-valuenow', value);
+      stat.meter.setAttribute('aria-valuetext', stat.value.textContent);
+      stat.fill.style.width = (100 * value / stat.max) + '%';
+    }
     for (const option of animals) option.button.setAttribute('aria-pressed', option === animal);
     preview.yaw = -.60;
     preview.pitch = -.18;
@@ -870,6 +949,10 @@ function start() {
     const up = [-sy * sp, cp, cy * sp];
     const forward = [sy * cp, sp, -cy * cp];
     const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+    const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
+    const eye = showingAnimals
+      ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
+      : [player.x, ground(player.x, player.z) + 1.66, player.z];
     const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
     const flashPhase = stormTime % 12 - 8.2;
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
@@ -880,6 +963,7 @@ function start() {
       gl.uniform3fv(uniforms.uRight, right);
       gl.uniform3fv(uniforms.uUp, up);
       gl.uniform3fv(uniforms.uForward, forward);
+      gl.uniform3fv(uniforms.uEye, eye);
       gl.uniform2f(uniforms.uLens, verticalLens * height / width, verticalLens);
       gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
       gl.uniform1f(uniforms.uTime, stormTime);
@@ -902,14 +986,10 @@ function start() {
     gl.enableVertexAttribArray(scene.position);
     gl.enableVertexAttribArray(scene.color);
     if (showingAnimals) {
-      const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
-      const eye = selectedAnimal.center.map((value, axis) => value - distance * forward[axis]);
-      gl.uniform3fv(scene.uniforms.uEye, eye);
       gl.bindBuffer(gl.ARRAY_BUFFER, selectedAnimal.buffer);
       gl.enableVertexAttribArray(scene.normal);
       gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, stride, 24);
     } else {
-      gl.uniform3f(scene.uniforms.uEye, player.x, ground(player.x, player.z) + 1.66, player.z);
       gl.bindBuffer(gl.ARRAY_BUFFER, worldBuffer);
     }
     gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
