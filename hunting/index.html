@@ -181,9 +181,6 @@ function start() {
     uniform float uStorm, uTime, uFlash;
     varying mediump vec2 vScreen;
     ${fogShader}
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(41.7, 27.1))) * 4375.3);
-    }
     void main() {
       vec3 ray = normalize(uForward + uRight * vScreen.x / uLens.x + uUp * vScreen.y / uLens.y);
       if (uStorm > .5) {
@@ -193,11 +190,7 @@ function start() {
                          + 1.4 * sin(vScreen.x * 7. - vScreen.y * 8. - uTime * .19));
         vec3 night = vec3(.031, .052, .092) + vec3(.10, .15, .21) * glow
                      + vec3(.075, .10, .13) * haze * (.60 + .40 * drift);
-        vec2 rain = vec2((vScreen.x + vScreen.y * .21) * 68., vScreen.y * 12. + uTime * 19.);
-        rain.y += hash(vec2(floor(rain.x), 4.)) * 30.;
-        float drops = step(.925, fract(rain.x)) * smoothstep(.59, .93, fract(rain.y))
-                      * hash(floor(rain));
-        night += vec3(.16, .24, .34) * drops + vec3(.14, .20, .28) * uFlash * (.45 + glow);
+        night += vec3(.14, .20, .28) * uFlash * (.45 + glow);
         gl_FragColor = vec4(litFog(night, uEye, ray, 40., uTime, uFlash), 1.);
         return;
       }
@@ -654,13 +647,21 @@ function start() {
     part(1.88, 2.48, 0, .115, .11, .19, charcoal);
     eyes(1.42, 2.78, .29, .083);
     for (const side of [-1, 1]) {
-      const z = .35 * side;
-      branch([.72, 1.62, z], [.70, .79, z], .18, .095, mane);
-      branch([.70, .79, z], [.75, .14, z], .095, .059, lowerLeg);
-      branch([-.97, 1.57, z], [-1.22, .76, z], .24, .095, coat);
-      branch([-1.22, .76, z], [-1.03, .14, z], .095, .060, lowerLeg);
-      part(.80, .105, z, .15, .105, .104, charcoal);
-      part(-.985, .105, z, .15, .105, .104, charcoal);
+      const z = .33 * side;
+      part(.68, 1.55, z * .83, .24, .34, .21, mane);
+      part(-.93, 1.50, z * .83, .30, .39, .24, coat, -.16);
+      branch([.71, 1.61, z * .83], [.70, .78, z], .18, .095, mane);
+      branch([.70, .81, z], [.75, .10, z], .095, .059, lowerLeg);
+      branch([-.96, 1.57, z * .83], [-1.22, .75, z], .22, .095, coat);
+      branch([-1.22, .78, z], [-1.03, .10, z], .095, .060, lowerLeg);
+      part(.70, .79, z, .103, .127, .103, lowerLeg);
+      part(-1.22, .76, z, .104, .135, .103, lowerLeg);
+      for (const ankle of [.75, -1.03]) {
+        const sole = ring(ankle + .05, -.028, z, .139, 10, .14, 0, .77);
+        const top = ring(ankle + .015, .147, z, .099, 10, .14, 0, .93);
+        sides(sole, top, fur(charcoal));
+        cap(top, [ankle + .01, .175, z], fur(charcoal));
+      }
       part(1.02, 2.87, .40 * side, .23, .117, .30, coat, .26);
       part(1.08, 2.95, .44 * side, .152, .056, .205, 0xaf8774, .23);
       const rack = [[1.14, 2.93, .19], [.95, 3.26, .37], [.52, 3.54, .69], [.02, 3.83, .93], [-.39, 4.12, 1.10]]
@@ -759,7 +760,7 @@ function start() {
   }
 
   const player = { x: trail(6), z: 6, yaw: -.48, pitch: -.015 };
-  const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0 };
+  const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
   const animalPoints = document.querySelector('#animal-points');
@@ -826,6 +827,9 @@ function start() {
     preview.yaw = -.60;
     preview.pitch = -.18;
     preview.reveal = 0;
+    preview.turn = 0;
+    preview.turnSpeed = 0;
+    preview.turnDelay = 0;
   }
 
   for (const animal of animals) {
@@ -883,7 +887,10 @@ function start() {
     drag.y = event.clientY;
   });
   canvas.addEventListener('pointerup', event => {
-    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) preview.reveal = 0;
+    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) {
+      preview.reveal = 0;
+      preview.turnSpeed = 0;
+    }
   });
   canvas.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId) drag = null;
@@ -918,6 +925,16 @@ function start() {
       preview.stormTime = (preview.stormTime + step) % 60;
       preview.yaw += horizontal;
       preview.pitch = clamp(preview.pitch + vertical, -.72, -.055);
+      if (drag || horizontal || vertical) {
+        preview.turnDelay = 2.4;
+        preview.turnSpeed = 0;
+      } else {
+        preview.turnDelay = Math.max(0, preview.turnDelay - step);
+      }
+      if (!reducedMotion.matches && preview.reveal === 1 && preview.turnDelay === 0) {
+        preview.turnSpeed = Math.min(.36, preview.turnSpeed + step * .48);
+        preview.turn = (preview.turn + preview.turnSpeed * step) % (2 * Math.PI);
+      }
       return;
     }
     player.yaw += horizontal;
@@ -1007,7 +1024,7 @@ function start() {
       const spin = progress * progress * (3 - 2 * progress);
       const lift = Math.sin(Math.PI * progress) ** 2 * .48;
       gl.uniform1f(scene.uniforms.uPulse, 0);
-      gl.uniform1f(scene.uniforms.uTurn, spin * 2 * Math.PI);
+      gl.uniform1f(scene.uniforms.uTurn, preview.turn + spin * 2 * Math.PI);
       gl.uniform1f(scene.uniforms.uLift, lift);
       gl.uniform1f(scene.uniforms.uBreath, reducedMotion.matches ? 0 : .013);
       gl.uniform1f(scene.uniforms.uCoat, 1);
