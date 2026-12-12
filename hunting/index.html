@@ -1,0 +1,1481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUNTING</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); pointer-events: none; }
+  header > a { justify-self: start; white-space: nowrap; }
+  h1 { justify-self: end; margin: 0; font-size: clamp(17px, 3vw, 27px); font-weight: 900; letter-spacing: .10em; text-shadow: 0 2px 12px #17352f; }
+  .header-actions { display: grid; grid-template-columns: minmax(58px, 1fr) auto minmax(58px, 1fr); align-items: center; gap: 8px; }
+  a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
+  a:hover, button:hover { background: #31483b; }
+  #play { padding: 10px 26px; border-color: #ffe1a1; background: #f1ca87; color: #192436; cursor: default; font-size: 19px; font-weight: 900; }
+  #map-toggle[aria-pressed="true"] { background: #f1ca87; color: #192436; }
+  .map-view { position: absolute; inset: 0; display: grid; place-items: center; padding: 76px 12px 14px; background: #0a1519e8; }
+  .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 90px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
+  .map-frame canvas { display: block; }
+  .map-frame h2 { position: absolute; top: 10px; left: 13px; margin: 0; color: #f9e8c0; font-size: clamp(14px, 2.5vw, 20px); text-shadow: 0 2px 6px #131c15; }
+  .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
+  .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
+  #view { position: absolute; right: 10px; bottom: 10px; padding: 6px 9px; font-size: 12px; }
+  .gallery-title { position: absolute; top: clamp(72px, 13%, 110px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
+  .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
+  .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
+  .animals { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(810px, calc(100% - 20px)); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .animals button { min-width: 0; min-height: 48px; padding: 6px 4px; border-color: #8ba4be66; background: #101b29ed; color: #edf4fb; font-size: clamp(11px, 1.7vw, 14px); line-height: 1.15; }
+  .animals button:hover { background: #263a50; }
+  .animals button span { display: block; margin-top: 3px; color: #b8cce2; font-size: 11px; }
+  .animals button[aria-pressed="true"] { background: #f1ca87; color: #192436; border-color: #ffe2ad; }
+  .animals button[aria-pressed="true"] span { color: #433b30; }
+  .animal-stats { position: absolute; top: clamp(94px, 26vh, 250px); left: clamp(14px, 4vw, 56px); width: clamp(154px, 20vw, 226px); padding: 13px 15px; border: 1px solid #b98d3577; border-radius: 12px; background: #09090bf5; box-shadow: 0 12px 32px #05060aa8; font-variant-numeric: tabular-nums; pointer-events: none; }
+  .animal-stats h3 { margin: 0 0 8px; font-size: 14px; }
+  .habitat-stats { display: grid; gap: 5px; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid #b98d354d; font-size: 12px; }
+  .habitat-stats div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; }
+  .habitat-stats dt { color: #ece4cc; }
+  .habitat-stats dd { margin: 0; font-weight: 700; }
+  #animal-coins { color: #ffce4f; }
+  #animal-rarity[data-tier="rare"] { color: #ffce4f; }
+  #animal-rarity[data-tier="uncommon"] { color: #aadbc7; }
+  #animal-rarity[data-tier="common"] { color: #d1dded; }
+  .stat + .stat { margin-top: 10px; }
+  .stat-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-bottom: 4px; color: #ece4cc; font-size: 12px; line-height: 1.2; }
+  .stat-label strong { color: #ffce4f; }
+  .stat-track { height: 6px; overflow: hidden; border-radius: 6px; background: #3c3422; }
+  .stat-fill { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #d99820, #ffdf69); box-shadow: 0 0 8px #ffcb4a88; transition: width 420ms ease-out; }
+  @media (max-width: 680px) {
+    .animals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    header a, header button { padding: 8px; font-size: 13px; }
+  }
+  @media (max-width: 440px) {
+    header { gap: 4px; }
+    .header-actions { grid-template-columns: minmax(38px, 1fr) auto minmax(38px, 1fr); gap: 4px; }
+    #play { padding: 9px 15px; font-size: 17px; }
+    h1 { font-size: 14px; letter-spacing: .06em; }
+  }
+  @media (max-width: 360px) {
+    header { padding: 9px 6px; }
+    header a, header button { padding: 7px 5px; }
+  }
+  @media (max-width: 315px) {
+    header h1 { font-size: 12px; letter-spacing: 0; }
+    #play { padding-inline: 12px; }
+  }
+  @media (max-width: 680px) and (orientation: portrait) {
+    .animal-stats { top: max(118px, 23vh); left: 10px; width: clamp(116px, 32vw, 148px); padding: 8px 10px; }
+    .animal-stats h3 { margin-bottom: 5px; font-size: 12px; }
+    .stat + .stat { margin-top: 6px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stat-fill { transition: none; }
+  }
+  .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
+  .touch { display: none; }
+  #pause { position: absolute; right: 14px; bottom: 14px; font-size: 12px; }
+  body[data-touch="true"] #pause { bottom: 52px; }
+  [hidden] { display: none !important; }
+  .movement { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; touch-action: none; }
+  .movement button { height: 44px; padding: 0; font-size: 20px; }
+  .movement button:first-child { grid-column: 2; }
+  .movement button:nth-child(2) { grid-column: 1; }
+  body[data-touch="true"] .desktop { display: none; }
+  body[data-touch="true"] .touch { display: block; }
+  body[data-touch="true"] .hint { left: auto; right: 14px; bottom: 16px; transform: none; }
+  dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
+  dialog h2 { margin: 0 0 16px; }
+  dialog::backdrop { background: #101c17a6; }
+  #guns-menu { inset: clamp(64px, 10vh, 80px) 0 auto; margin: 0 auto; width: min(460px, calc(100vw - 20px)); max-height: min(650px, calc(100vh - 95px)); padding: 16px; text-align: left; background: #151c1a; }
+  #guns-menu[open] { display: flex; flex-direction: column; }
+  .guns-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #guns-menu h2 { margin: 0; font-size: 21px; }
+  #guns-menu p { margin: 6px 0 12px; color: #d7dbc6; font-size: 13px; }
+  #gun-list { min-height: 0; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
+  #gun-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 9px 0; border-top: 1px solid #fff6df24; }
+  #gun-list small { display: block; margin-top: 2px; color: #c5c9b6; }
+  .gun-price { color: #ffce4f; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<canvas id="world" aria-label="3D animal preview"></canvas>
+<section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
+  <div class="map-frame">
+    <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
+    <h2 id="map-title">Trail map</h2>
+    <p class="map-legend"><span></span> You</p>
+    <button id="view" type="button">Explore</button>
+  </div>
+</section>
+<header>
+  <a href="../">← Arcade</a>
+  <nav class="header-actions" aria-label="Game menu">
+    <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Guns</button>
+    <button id="play" type="button" disabled>Play</button>
+    <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
+  </nav>
+  <h1>HUNTING</h1>
+</header>
+<section id="gallery" aria-label="Animal preview">
+  <div class="gallery-title">
+    <h2 id="animal-name" aria-live="polite"></h2>
+    <p id="animal-points"></p>
+  </div>
+  <aside class="animal-stats" aria-labelledby="animal-stats-heading">
+    <h3 id="animal-stats-heading">Animal stats</h3>
+    <dl class="habitat-stats">
+      <div><dt>Rarity</dt><dd id="animal-rarity"></dd></div>
+      <div><dt>Habitat</dt><dd id="animal-habitat"></dd></div>
+      <div><dt>Value</dt><dd id="animal-coins"></dd></div>
+      <div id="antler-stat" hidden><dt>Antler points</dt><dd id="animal-antlers"></dd></div>
+    </dl>
+    <div class="stat-list"></div>
+  </aside>
+  <div class="animals" aria-label="Animals ranked by points"></div>
+</section>
+<p class="hint desktop" hidden>WASD to move · Drag or use arrows to look</p>
+<div class="touch" hidden>
+  <div class="movement" aria-label="Movement controls">
+    <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
+    <button type="button" data-key="KeyA" aria-label="Move left">←</button>
+    <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
+    <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+  </div>
+  <p class="hint">Drag the forest to look</p>
+</div>
+<button id="pause" type="button" hidden>Pause</button>
+<dialog id="menu">
+  <h2>Paused</h2>
+  <button id="resume" type="button">Resume</button>
+</dialog>
+<dialog id="guns-menu" aria-labelledby="guns-title">
+  <div class="guns-heading">
+    <h2 id="guns-title">Guns &amp; bows</h2>
+    <button id="guns-close" type="button">Close</button>
+  </div>
+  <p id="gun-pricing"></p>
+  <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
+</dialog>
+<script>
+const canvas = document.querySelector('#world');
+const pauseButton = document.querySelector('#pause');
+const menu = document.querySelector('#menu');
+const gallery = document.querySelector('#gallery');
+const viewButton = document.querySelector('#view');
+const mapButton = document.querySelector('#map-toggle');
+const mapView = document.querySelector('#map-view');
+const terrainMap = document.querySelector('#terrain-map');
+const gunsButton = document.querySelector('#guns-toggle');
+const gunsMenu = document.querySelector('#guns-menu');
+
+function start() {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) throw new Error('WebGL unavailable');
+
+  function program(vertexSource, fragmentSource) {
+    const result = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(result, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(result);
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result));
+    return result;
+  }
+
+  const fogShader = `
+    float fogHash(vec2 p) {
+      vec3 cell = fract(p.xyx * .1031);
+      cell += dot(cell, cell.yzx + 19.19);
+      return fract((cell.x + cell.y) * cell.z);
+    }
+    float clouds(vec2 p) {
+      vec2 cell = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3. - 2. * f);
+      return mix(mix(fogHash(cell), fogHash(cell + vec2(1., 0.)), f.x),
+                 mix(fogHash(cell + vec2(0., 1.)), fogHash(cell + vec2(1., 1.)), f.x), f.y);
+    }
+    vec3 litFog(vec3 background, vec3 eye, vec3 ray, float depth, float time, float flash) {
+      vec3 offset = eye - vec3(0., 1., 0.);
+      float crossSection = dot(offset, ray);
+      float reach = crossSection * crossSection - dot(offset, offset) + 23.;
+      if (reach <= 0.) return background;
+      float radius = sqrt(reach);
+      float start = max(0., -crossSection - radius);
+      float finish = min(depth, -crossSection + radius);
+      if (finish <= start) return background;
+      float stepSize = (finish - start) / 10.;
+      vec3 light = vec3(0.);
+      float visibility = 1.;
+      for (int i = 0; i < 10; i++) {
+        vec3 p = eye + ray * (start + (float(i) + .5) * stepSize);
+        vec2 wind = p.xz * .92 + vec2(-time * .30, time * .075);
+        float curl = clouds(wind + vec2(p.y * .72, -p.y * .49));
+        float wisps = clouds(wind * 1.95 + vec2(curl, -curl));
+        float floorFog = exp(-max(0., p.y - .04) * 1.85);
+        float edge = 1. - smoothstep(2.0, 4.6, length(p.xz));
+        vec3 blue = p - vec3(-3.6, 4.2, .9);
+        vec3 gold = p - vec3(3.3, 3.7, -1.9);
+        float coldBeam = smoothstep(.86, .98, dot(normalize(blue), normalize(vec3(3.3, -3.6, -.9))));
+        float warmBeam = smoothstep(.89, .99, dot(normalize(gold), normalize(vec3(-3.0, -3.3, 1.55))));
+        float density = edge * (.06 + floorFog * .72 + (coldBeam + warmBeam) * .17)
+                      * smoothstep(.22, .81, curl * .64 + wisps * .36);
+        vec3 tint = vec3(.18, .24, .32) + coldBeam * vec3(.27, .55, .77)
+                  + warmBeam * vec3(.78, .44, .12) + flash * vec3(.26, .33, .41);
+        float opacity = 1. - exp(-density * stepSize);
+        light += visibility * opacity * tint;
+        visibility *= 1. - opacity;
+      }
+      return background * visibility + light;
+    }
+  `;
+
+  const sky = program(`
+    attribute vec2 aPosition;
+    varying mediump vec2 vScreen;
+    void main() {
+      vScreen = aPosition;
+      gl_Position = vec4(aPosition, 0., 1.);
+    }
+  `, `
+    precision mediump float;
+    uniform vec3 uRight, uUp, uForward, uEye;
+    uniform vec2 uLens;
+    uniform float uStorm, uTime, uFlash;
+    varying mediump vec2 vScreen;
+    ${fogShader}
+    void main() {
+      vec3 ray = normalize(uForward + uRight * vScreen.x / uLens.x + uUp * vScreen.y / uLens.y);
+      if (uStorm > .5) {
+        float haze = exp(-abs(vScreen.y + .06) * 3.1);
+        float glow = exp(-length((vScreen - vec2(.21, .24)) * vec2(1.08, 1.8)));
+        float drift = .5 + .5 * sin(5. * vScreen.x + 9. * vScreen.y + uTime * .32
+                         + 1.4 * sin(vScreen.x * 7. - vScreen.y * 8. - uTime * .19));
+        vec3 night = vec3(.031, .052, .092) + vec3(.10, .15, .21) * glow
+                     + vec3(.075, .10, .13) * haze * (.60 + .40 * drift);
+        night += vec3(.14, .20, .28) * uFlash * (.45 + glow);
+        gl_FragColor = vec4(litFog(night, uEye, ray, 40., uTime, uFlash), 1.);
+        return;
+      }
+      vec3 horizon = vec3(.77, .81, .74);
+      vec3 color = mix(horizon, vec3(.33, .61, .69), smoothstep(-.04, .7, ray.y));
+      float sun = max(0., dot(ray, normalize(vec3(-.48, .42, -.76))));
+      color = mix(color, vec3(1., .76, .46), pow(sun, 20.) * .32);
+      color = mix(color, vec3(1., .92, .73), smoothstep(.9984, .9989, sun));
+      gl_FragColor = vec4(color, 1.);
+    }
+  `);
+  const world = program(`
+    attribute vec3 aPosition, aColor, aNormal;
+    uniform mediump vec3 uEye;
+    uniform vec3 uRight, uUp, uForward;
+    uniform vec2 uLens;
+    uniform mediump float uStorm, uTime;
+    uniform float uTurn, uLift, uBreath;
+    varying mediump vec3 vColor;
+    varying mediump vec3 vOffset;
+    varying mediump vec3 vNormal;
+    varying mediump float vRadius;
+    varying mediump vec3 vGrainPosition;
+    void main() {
+      vec3 position = aPosition;
+      vNormal = aNormal;
+      if (uStorm > .5) {
+        float s = sin(uTurn), c = cos(uTurn);
+        mat2 rotation = mat2(c, s, -s, c);
+        float sway = sin(uTime * 2.8) * uBreath;
+        position.xz = rotation * position.xz;
+        position.y *= 1. + sway;
+        position.y += uLift;
+        vNormal.xz = rotation * vNormal.xz;
+      }
+      vRadius = length(position.xz);
+      vGrainPosition = aPosition;
+      vOffset = position - uEye;
+      float depth = dot(vOffset, uForward);
+      gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
+                        depth * 1.0005 - .16, depth);
+      vColor = aColor;
+    }
+  `, `
+    precision mediump float;
+    uniform vec3 uEye;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime;
+    varying vec3 vColor;
+    varying vec3 vOffset;
+    varying vec3 vNormal;
+    varying float vRadius;
+    varying vec3 vGrainPosition;
+    ${fogShader}
+    float grainHash(vec3 p) {
+      p = fract(p * vec3(.1031, .1030, .0973));
+      p += dot(p, p.yzx + 19.19);
+      return fract((p.x + p.y) * p.z);
+    }
+    float grain(vec3 p) {
+      vec3 cell = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3. - 2. * f);
+      float low = mix(
+        mix(grainHash(cell), grainHash(cell + vec3(1, 0, 0)), f.x),
+        mix(grainHash(cell + vec3(0, 1, 0)), grainHash(cell + vec3(1, 1, 0)), f.x), f.y);
+      float high = mix(
+        mix(grainHash(cell + vec3(0, 0, 1)), grainHash(cell + vec3(1, 0, 1)), f.x),
+        mix(grainHash(cell + vec3(0, 1, 1)), grainHash(cell + vec3(1, 1, 1)), f.x), f.y);
+      return mix(low, high, f.z);
+    }
+    void main() {
+      if (uStorm > .5) {
+        vec3 normal = normalize(vNormal);
+        vec3 view = normalize(-vOffset);
+        float key = max(0., dot(normal, normalize(vec3(.7, .9, .8))));
+        float back = max(0., dot(normal, normalize(vec3(-.5, .5, -.8))));
+        float rim = pow(1. - max(0., dot(normal, view)), 2.8);
+        vec3 surface = vColor;
+        if (uCoat > .5) {
+          float mottling = grain(vGrainPosition * vec3(5., 9., 8.)) - .5;
+          float strands = grain(vGrainPosition * vec3(15., 46., 48.)) - .5;
+          surface *= 1. + .18 * mottling + .13 * strands;
+        }
+        vec3 light = surface * (vec3(.38, .42, .51) + key * vec3(.76, .69, .60))
+                     + vec3(.23, .35, .51) * rim * (.25 + .65 * back + .35 * uFlash) * mix(1., .68, uCoat);
+        light += uFlash * (.085 + back * .16);
+        float ringLight = exp(-abs(vRadius - uStageRadius * (.40 + uPulse * .58)) * 29.);
+        light += vec3(.22, .53, .80) * ringLight * sin(uPulse * 3.14159) * max(normal.y, 0.);
+        gl_FragColor = vec4(litFog(light, uEye, -view, length(vOffset), uTime, uFlash), 1.);
+        return;
+      }
+      float fog = smoothstep(25., 165., length(vOffset));
+      vec3 color = vColor;
+      if (uWater > .5) {
+        vec2 p = vGrainPosition.xz;
+        float ripple = sin(p.x * .71 + p.y * 1.4 - uLakeTime * 1.5 + sin(p.x * .36 + uLakeTime * .48));
+        float flecks = pow(max(0., ripple * sin(p.x * 1.5 - p.y * .32 + uLakeTime * .74)), 5.);
+        float glancing = pow(1. - abs(normalize(vOffset).y), 4.);
+        color = mix(color, vec3(.53, .73, .76), .43 * glancing);
+        color += vec3(.16, .21, .20) * flecks * (.35 + glancing);
+      }
+      gl_FragColor = vec4(mix(color, vec3(.77, .81, .74), fog), 1.);
+    }
+  `);
+
+  function upload(data) {
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    return buffer;
+  }
+
+  const locations = new Map();
+  for (const shader of [sky, world]) {
+    const uniforms = {};
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime']) {
+      uniforms[name] = gl.getUniformLocation(shader, name);
+    }
+    locations.set(shader, {
+      position: gl.getAttribLocation(shader, 'aPosition'),
+      color: gl.getAttribLocation(shader, 'aColor'),
+      normal: gl.getAttribLocation(shader, 'aNormal'),
+      uniforms
+    });
+  }
+
+  const skyBuffer = upload([-1, -1, 3, -1, -1, 3]);
+  const vertices = [];
+  let modelMesh = false;
+  const obstacles = [];
+  const trees = [];
+  const mapEdge = 112;
+  const mapSpan = mapEdge * 2;
+  const mountainEdge = -mapEdge + mapSpan * 3 / 7;
+  const lake = { x: 0, z: 0, radiusX: 32, radiusZ: 30, level: .65 };
+  const island = { x: 0, z: 0, radiusX: 11, radiusZ: 13 };
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const mix = (a, b, amount) => a + (b - a) * amount;
+  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
+  const grid = 2;
+  let seed = 18247;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  function hill(x, z, cx, cz, height, width) {
+    return height * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / width ** 2);
+  }
+
+  function shoreline(x, z, shape) {
+    const dx = x - shape.x, dz = z - shape.z;
+    return (Math.hypot(dx / shape.radiusX, dz / shape.radiusZ) - 1) * shape.radiusZ
+      + Math.sin(dx * .24 + dz * .07) * Math.cos(dz * .19) * 1.22;
+  }
+
+  function elevation(x, z) {
+    const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
+    const floor = 1.3 + .55 * Math.sin(z * .085) + .24 * Math.sin(z * .18);
+    const bumps = .78 * Math.sin(x * .19 + z * .08) + .64 * Math.cos(z * .23 - x * .13);
+    const mountains = clamp((mountainEdge - z) / 25, 0, 1);
+    const range = 12 + hill(x, z, -57, -53, 26, 24) + hill(x, z, 48, -55, 36, 28)
+      + hill(x, z, -76, -94, 50, 29) + hill(x, z, -25, -90, 36, 21)
+      + hill(x, z, 24, -97, 51, 27) + hill(x, z, 82, -94, 47, 27);
+    const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
+    const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
+    const bank = shoreline(x, z, lake);
+    if (bank > 12) return terrain;
+    if (bank >= 0) return mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
+    const bed = lake.level + Math.max(-5.7, bank * .59);
+    const woodedRise = lake.level - shoreline(x, z, island) * .50;
+    return Math.max(bed, woodedRise);
+  }
+
+  // Use the same triangle underfoot that WebGL draws.
+  function ground(x, z) {
+    const left = Math.floor(x / grid) * grid;
+    const back = Math.floor(z / grid) * grid;
+    const dx = (x - left) / grid;
+    const dz = (z - back) / grid;
+    const a = elevation(left, back);
+    const b = elevation(left, back + grid);
+    const c = elevation(left + grid, back);
+    const d = elevation(left + grid, back + grid);
+    if (dx + dz <= 1) return a + dx * (c - a) + dz * (b - a);
+    return d + (1 - dx) * (b - d) + (1 - dz) * (c - d);
+  }
+
+  function triangle(a, b, c, color, smoothNormal) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const face = modelMesh ? unit([nx, ny, nz]) : null;
+    const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
+    const shade = .62 + .44 * light;
+    for (const point of [a, b, c]) {
+      if (modelMesh) {
+        const normal = smoothNormal ? unit(smoothNormal(point).map((value, i) => mix(face[i], value, .34))) : face;
+        vertices.push(...point, ...color, ...normal);
+      } else {
+        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+      }
+    }
+  }
+
+  function land(a, b, c) {
+    const x = (a[0] + b[0] + c[0]) / 3;
+    const z = (a[2] + b[2] + c[2]) / 3;
+    const distance = Math.abs(x - trail(z));
+    const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
+    const path = clamp((3 - distance) / 1.1, 0, 1);
+    const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
+    const dirt = [.66 + noise, .52 + noise, .34 + noise];
+    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
+    const sand = clamp((2.25 - shore) / 1.75, 0, 1);
+    triangle(a, b, c, color.map((value, i) => mix(mix(mix(value, dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
+  }
+
+  for (let z = -mapEdge; z < mapEdge; z += grid) {
+    for (let x = -mapEdge; x < mapEdge; x += grid) {
+      const a = [x, elevation(x, z), z];
+      const b = [x, elevation(x, z + grid), z + grid];
+      const c = [x + grid, elevation(x + grid, z), z];
+      const d = [x + grid, elevation(x + grid, z + grid), z + grid];
+      land(a, b, c);
+      land(c, b, d);
+    }
+  }
+
+  function ring(x, y, z, radius, sides, angle, roughness = 0, depth = 1) {
+    return Array.from({ length: sides }, (_, index) => {
+      const turn = angle + index * 2 * Math.PI / sides;
+      const r = radius * (1 - roughness * random());
+      return [x + Math.cos(turn) * r, y, z + Math.sin(turn) * r * depth];
+    });
+  }
+
+  function sides(bottom, top, color, smoothNormal) {
+    for (let i = 0; i < bottom.length; i++) {
+      const next = (i + 1) % bottom.length;
+      triangle(bottom[i], top[i], bottom[next], color, smoothNormal);
+      triangle(bottom[next], top[i], top[next], color, smoothNormal);
+    }
+  }
+
+  function cap(edge, center, color, underside = false, smoothNormal) {
+    for (let i = 0; i < edge.length; i++) {
+      const next = (i + 1) % edge.length;
+      triangle(center, edge[underside ? i : next], edge[underside ? next : i], color, smoothNormal);
+    }
+  }
+
+  function pine(x, z, height) {
+    const y = ground(x, z);
+    const angle = random() * Math.PI;
+    const trunk = [ .36, .26, .16 ];
+    const bark = height * .049;
+    sides(ring(x, y - .4, z, bark, 7, angle), ring(x, y + height * .78, z, bark * .65, 7, angle), trunk);
+    const tint = random() * .075;
+    for (let tier = 0; tier < 3; tier++) {
+      const baseY = y + height * (.22 + tier * .20);
+      const base = ring(x, baseY, z, height * (.23 - tier * .046), 7, angle + tier * .4, .13);
+      const tip = [x + height * .045, baseY + height * (.47 - tier * .03), z];
+      const needles = [.14 + tint + tier * .021, .32 + tint + tier * .037, .23 + tint];
+      cap(base, tip, needles);
+      cap(base, [x, baseY + height * .02, z], needles, true);
+    }
+    obstacles.push({ x, z, radius: bark + .13 });
+    trees.push({ x, z, height });
+  }
+
+  function rock(x, z, size) {
+    const y = ground(x, z);
+    const angle = random() * Math.PI;
+    const color = [.43 + random() * .09, .46, .43];
+    const bottom = ring(x, y - size * .55, z, size * .69, 7, angle, .21, .82);
+    const middle = ring(x, y + size * .37, z, size, 7, angle + .17, .24, .82);
+    const top = ring(x - size * .16, y + size * .78, z, size * .54, 7, angle + .38, .32, .82);
+    sides(bottom, middle, color);
+    sides(middle, top, color);
+    cap(top, [x - size * .14, y + size * .88, z], color);
+    obstacles.push({ x, z, radius: size * .83 });
+  }
+
+  for (const [x, z, height] of [[-17, 44, 7.3], [-5, 39, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
+  rock(trail(48) + 4.3, 48, 1.25);
+  rock(trail(38) - 4.5, 38, 1.04);
+  for (let i = 0; i < 760; i++) {
+    const x = (random() - .5) * (mapSpan - 4);
+    const z = (random() - .5) * (mapSpan - 4);
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - trail(52), z - 52) < 10) continue;
+    const bank = shoreline(x, z, lake);
+    if (bank < 4 || (z >= mountainEdge && random() < .80)) continue;
+    if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
+    if (random() < (ground(x, z) > 25 ? .38 : .68)) pine(x, z, 3.5 + random() * 6);
+    else rock(x, z, .55 + random() * 1.6);
+  }
+
+  for (let z = island.z - island.radiusZ; z <= island.z + island.radiusZ; z += 1.95) {
+    for (let x = island.x - island.radiusX; x <= island.x + island.radiusX; x += 1.95) {
+      const tx = x + (random() - .5) * 1.1;
+      const tz = z + (random() - .5) * 1.1;
+      if (shoreline(tx, tz, island) < -1.0) pine(tx, tz, 4.0 + random() * 5.2);
+    }
+  }
+
+  const worldBuffer = upload(vertices);
+  const vertexCount = vertices.length / 6;
+  vertices.length = 0;
+  for (let z = lake.z - lake.radiusZ - 5; z < lake.z + lake.radiusZ + 5; z += 2) {
+    for (let x = lake.x - lake.radiusX - 5; x < lake.x + lake.radiusX + 5; x += 2) {
+      if (shoreline(x + 1, z + 1, lake) > 2.6) continue;
+      const a = [x, lake.level, z], b = [x, lake.level, z + 2];
+      const c = [x + 2, lake.level, z], d = [x + 2, lake.level, z + 2];
+      const shallow = clamp(1 - (lake.level - elevation(x + 1, z + 1)) / 3.1, 0, 1);
+      const color = [.12 + shallow * .14, .36 + shallow * .17, .48 + shallow * .10];
+      triangle(a, b, c, color);
+      triangle(c, b, d, color);
+    }
+  }
+  const waterCount = vertices.length / 6;
+  const waterBuffer = upload(vertices);
+  vertices.length = 0;
+  modelMesh = true;
+
+  const mapSize = terrainMap.width;
+  const mapX = x => (x / mapSpan + .5) * mapSize;
+  const mapZ = z => (z / mapSpan + .5) * mapSize;
+  let mapArtwork;
+
+  function paintMap() {
+    const artwork = document.createElement('canvas');
+    artwork.width = artwork.height = mapSize;
+    const context = artwork.getContext('2d');
+    const pixels = context.createImageData(mapSize, mapSize);
+    for (let row = 0; row < mapSize; row += 2) {
+      const z = (row / mapSize - .5) * mapSpan;
+      for (let col = 0; col < mapSize; col += 2) {
+        const x = (col / mapSize - .5) * mapSpan;
+        const y = ground(x, z);
+        const shore = shoreline(x, z, lake);
+        const wet = shore < 2 && y < lake.level;
+        const ridge = clamp(y / 52, 0, 1);
+        const contour = y > 3 && Math.abs(y / 3.8 - Math.round(y / 3.8)) < .067;
+        const light = clamp(3 + (y - ground(x - 1.35, z - 1.35)) * 23, -16, 17);
+        const depth = clamp((lake.level - y) / 4.8, 0, 1);
+        let rgb = z < mountainEdge
+          ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
+          : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
+        if (shoreline(x, z, island) < -1) rgb = [76, 108, 66];
+        if (!wet && Math.min(Math.abs(shore), Math.abs(shoreline(x, z, island))) < 1.2) rgb = [156, 145, 102];
+        if (wet) rgb = [51 - depth * 24, 112 - depth * 29, 120 - depth * 13];
+        if (!wet) rgb = rgb.map(channel => channel + light - (contour ? 13 : 0));
+        for (let dy = 0; dy < 2; dy++) {
+          for (let dx = 0; dx < 2; dx++) {
+            const index = ((row + dy) * mapSize + col + dx) * 4;
+            pixels.data[index] = rgb[0];
+            pixels.data[index + 1] = rgb[1];
+            pixels.data[index + 2] = rgb[2];
+            pixels.data[index + 3] = 255;
+          }
+        }
+      }
+    }
+    context.putImageData(pixels, 0, 0);
+
+    context.beginPath();
+    let onDryTrail = false;
+    for (let z = -mapEdge; z <= mapEdge; z++) {
+      const x = trail(z);
+      const dry = shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level;
+      if (dry && onDryTrail) context.lineTo(mapX(x), mapZ(z));
+      if (dry && !onDryTrail) context.moveTo(mapX(x), mapZ(z));
+      onDryTrail = dry;
+    }
+    context.strokeStyle = '#423f32';
+    context.lineWidth = 5.7;
+    context.stroke();
+    context.strokeStyle = '#e1c893';
+    context.lineWidth = 3.0;
+    context.setLineDash([4, 4]);
+    context.stroke();
+    context.setLineDash([]);
+
+    for (const tree of trees) {
+      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height * .54;
+      context.fillStyle = '#253f30';
+      context.beginPath();
+      context.arc(x + 1, z + 1, size, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = '#416549';
+      context.beginPath();
+      context.arc(x - .8, z - 1, size * .76, 0, Math.PI * 2);
+      context.fill();
+    }
+
+    function label(text, x, z) {
+      context.textAlign = 'center';
+      context.font = 'bold 24px system-ui, sans-serif';
+      context.lineJoin = 'round';
+      context.lineWidth = 5.5;
+      context.strokeStyle = '#182822';
+      context.fillStyle = '#fff1cc';
+      context.strokeText(text, mapX(x), mapZ(z));
+      context.fillText(text, mapX(x), mapZ(z));
+    }
+    label('Wooded island', island.x, island.z);
+    label('Lake', 15, 21);
+    label('Lakeside plains', 42, 55);
+    label('Mountains', 33, -54);
+    label('N ↑', 96, -97);
+    return artwork;
+  }
+
+  function drawMap() {
+    mapArtwork ??= paintMap();
+    const context = terrainMap.getContext('2d');
+    context.drawImage(mapArtwork, 0, 0);
+    const x = mapX(player.x), z = mapZ(player.z);
+    context.save();
+    context.translate(x, z);
+    context.rotate(player.yaw);
+    context.beginPath();
+    context.moveTo(0, -15);
+    context.lineTo(6.8, -4);
+    context.lineTo(-6.8, -4);
+    context.closePath();
+    context.fillStyle = '#ffd35c';
+    context.strokeStyle = '#1a241c';
+    context.lineWidth = 3;
+    context.stroke();
+    context.fill();
+    context.beginPath();
+    context.arc(0, 0, 6.5, 0, Math.PI * 2);
+    context.stroke();
+    context.fill();
+    context.restore();
+  }
+
+  const fur = hex => [16, 8, 0].map(shift => ((hex >> shift) & 255) / 255);
+  const ivory = 0xe8d7b2;
+  const charcoal = 0x30282a;
+
+  function part(x, y, z, rx, ry, rz, hex, tilt = 0) {
+    const color = fur(hex);
+    const cosine = Math.cos(tilt), sine = Math.sin(tilt);
+    const point = (dx, dy, dz) => [x + dx * cosine - dy * sine, y + dx * sine + dy * cosine, z + dz];
+    function normal(p) {
+      const dx = p[0] - x, dy = p[1] - y;
+      const nx = (dx * cosine + dy * sine) / (rx * rx);
+      const ny = (-dx * sine + dy * cosine) / (ry * ry);
+      return unit([nx * cosine - ny * sine, nx * sine + ny * cosine, (p[2] - z) / (rz * rz)]);
+    }
+    let previous;
+    const bands = 7, segments = 12;
+    for (let band = 1; band < bands; band++) {
+      const latitude = band * Math.PI / bands - Math.PI / 2;
+      const ringRadius = Math.cos(latitude);
+      const edge = Array.from({ length: segments }, (_, index) => {
+        const angle = index * 2 * Math.PI / segments;
+        return point(rx * ringRadius * Math.cos(angle), ry * Math.sin(latitude), rz * ringRadius * Math.sin(angle));
+      });
+      if (previous) sides(previous, edge, color, normal);
+      else cap(edge, point(0, -ry, 0), color, true, normal);
+      previous = edge;
+    }
+    cap(previous, point(0, ry, 0), color, false, normal);
+  }
+
+  function cross(a, b) {
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  }
+
+  function unit(vector) {
+    const length = Math.hypot(...vector);
+    return vector.map(value => value / length);
+  }
+
+  function branch(start, end, base, tip, hex) {
+    const color = fur(hex);
+    const delta = end.map((value, index) => value - start[index]);
+    const axis = unit(delta);
+    const across = unit(cross(axis, Math.abs(axis[1]) > .8 ? [1, 0, 0] : [0, 1, 0]));
+    const around = cross(across, axis);
+    function edge(center, radius) {
+      const segments = 8;
+      return Array.from({ length: segments }, (_, index) => {
+        const angle = index * 2 * Math.PI / segments;
+        return center.map((value, i) => value + radius * (across[i] * Math.cos(angle) + around[i] * Math.sin(angle)));
+      });
+    }
+    function normal(point) {
+      const offset = point.map((value, i) => value - start[i]);
+      const along = offset.reduce((sum, value, i) => sum + value * axis[i], 0);
+      const radial = unit(offset.map((value, i) => value - along * axis[i]));
+      const slope = (base - tip) / Math.hypot(...delta);
+      return unit(radial.map((value, i) => value + axis[i] * slope));
+    }
+    const bottom = edge(start, base), top = edge(end, tip);
+    sides(bottom, top, color, normal);
+    cap(bottom, start, color, true);
+    cap(top, end, color);
+  }
+
+  function eyes(x, y, width, size, iris = 0x69503c) {
+    for (const side of [-1, 1]) {
+      part(x, y, width * side, size, size * .59, size * .57, 0x211c21, -.21);
+      part(x + size * .18, y, (width + size * .49) * side, size * .34, size * .34, size * .14, iris);
+      part(x + size * .24, y, (width + size * .62) * side, size * .15, size * .24, size * .045, 0x211c21);
+      part(x + size * .14, y + size * .15, (width + size * .64) * side, size * .085, size * .075, size * .038, 0xcfb898);
+    }
+  }
+
+  function plantedFoot(ankle, z, size, depth, hex) {
+    const color = fur(hex);
+    const sole = ring(ankle + size * .36, -.028, z, size, 10, .14, 0, depth);
+    const top = ring(ankle + size * .108, size * 1.06, z, size * .71, 10, .14, 0, depth + .16);
+    sides(sole, top, color);
+    cap(top, [ankle + size * .072, size * 1.26, z], color);
+  }
+
+  function deer() {
+    const coat = 0xac7146, legs = 0x905637;
+    part(-.17, 1.55, 0, 1.13, .53, .44, coat);
+    part(-.05, 1.35, 0, .83, .30, .34, ivory);
+    part(.76, 1.87, 0, .36, .76, .34, coat, -.38);
+    part(1.08, 2.02, 0, .19, .43, .24, ivory, -.4);
+    part(1.15, 2.42, 0, .43, .33, .30, coat, -.25);
+    part(1.47, 2.26, 0, .33, .19, .22, 0xc49b74, -.18);
+    part(1.73, 2.27, 0, .105, .095, .145, charcoal);
+    part(-1.23, 1.54, 0, .30, .14, .16, ivory, -.55);
+    part(-1.21, 1.65, 0, .30, .13, .17, coat, -.55);
+    eyes(1.31, 2.49, .25, .076);
+    for (const side of [-1, 1]) {
+      const z = side * .29;
+      part(.62, 1.44, z * .83, .18, .28, .17, coat);
+      part(-.84, 1.43, z * .83, .25, .33, .20, coat, -.18);
+      branch([.64, 1.49, z * .83], [.70, .64, z], .135, .078, legs);
+      branch([.70, .68, z], [.74, .09, z], .078, .051, legs);
+      branch([-.84, 1.47, z * .83], [-1.03, .63, z], .20, .077, legs);
+      branch([-1.03, .67, z], [-.86, .09, z], .077, .051, legs);
+      part(.70, .66, z, .085, .107, .082, legs);
+      part(-1.03, .65, z, .084, .103, .082, legs);
+      plantedFoot(.74, z, .119, .77, charcoal);
+      plantedFoot(-.86, z, .119, .77, charcoal);
+      part(.95, 2.65, side * .34, .17, .10, .27, coat, .22);
+      part(1.02, 2.72, side * .37, .11, .05, .19, 0xd5a181);
+      const root = [1.01, 2.64, side * .18];
+      const fork = [.92, 2.98, side * .28];
+      const upper = [.73, 3.26, side * .48];
+      branch(root, fork, .065, .051, ivory);
+      branch(fork, upper, .051, .041, ivory);
+      branch(upper, [.52, 3.55, side * .53], .041, .012, ivory);
+      branch(fork, [1.16, 3.22, side * .31], .037, .010, ivory);
+      branch(upper, [.78, 3.52, side * .37], .035, .009, ivory);
+    }
+  }
+
+  function bear() {
+    const coat = 0x76513e, paws = 0x53392e;
+    part(-.23, 1.26, 0, 1.27, .80, .68, coat);
+    part(.52, 1.47, 0, .77, .65, .64, 0x815942);
+    part(1.04, 1.48, 0, .64, .56, .52, coat);
+    part(1.51, 1.29, 0, .38, .27, .34, 0xae8058);
+    part(1.79, 1.36, 0, .13, .11, .19, charcoal);
+    part(-1.43, 1.21, 0, .22, .23, .23, coat);
+    eyes(1.41, 1.61, .38, .090);
+    for (const side of [-1, 1]) {
+      const z = .43 * side;
+      part(.85, 1.94, .34 * side, .19, .24, .20, coat);
+      part(.96, 1.99, .39 * side, .10, .15, .14, paws);
+      part(.61, .65, z, .27, .63, .24, coat, .12);
+      part(-1.00, .67, z, .41, .65, .30, coat, -.16);
+      part(.73, .16, z, .33, .16, .24, paws);
+      part(-.90, .16, z, .33, .16, .25, paws);
+    }
+  }
+
+  function fox() {
+    const coat = 0xc96834, socks = 0x564139;
+    part(-.26, 1.00, 0, .94, .37, .34, coat);
+    part(.43, 1.13, 0, .41, .40, .31, ivory, -.31);
+    part(.66, 1.36, 0, .42, .29, .34, coat, .12);
+    part(.94, 1.22, 0, .36, .17, .22, ivory, -.20);
+    part(1.02, 1.30, 0, .30, .12, .16, coat, -.22);
+    part(1.30, 1.20, 0, .083, .081, .10, charcoal);
+    part(-1.58, .67, .03, .78, .25, .28, coat, .24);
+    part(-2.11, .54, .03, .32, .22, .25, ivory, .19);
+    eyes(.83, 1.42, .288, .073);
+    for (const side of [-1, 1]) {
+      const z = .24 * side;
+      branch([.47, 1.39, z], [.36, 1.99, z * 1.26], .20, .008, coat);
+      branch([.55, 1.48, z], [.43, 1.87, z * 1.2], .116, .008, 0xe2a57d);
+      part(.31, 1.01, z * .81, .19, .27, .15, coat);
+      part(-.83, .94, z * .81, .24, .27, .17, coat, -.19);
+      branch([.32, 1.05, z * .81], [.45, .44, z], .14, .075, coat);
+      branch([-.86, 1.03, z * .81], [-.98, .44, z], .19, .083, coat);
+      branch([.45, .47, z], [.49, .09, z], .084, .055, socks);
+      branch([-.98, .47, z], [-.84, .09, z], .088, .055, socks);
+      part(.45, .46, z, .088, .089, .081, socks);
+      part(-.98, .46, z, .095, .098, .087, socks);
+      plantedFoot(.49, z, .116, .82, socks);
+      plantedFoot(-.84, z, .116, .82, socks);
+    }
+  }
+
+  function raccoon() {
+    const coat = 0x88847d, mask = 0x423b3a;
+    part(-.24, .72, 0, .93, .48, .43, coat);
+    part(.56, .86, 0, .47, .38, .40, coat);
+    part(.72, .83, 0, .38, .29, .40, 0xd0c6af);
+    part(.98, .70, 0, .25, .17, .19, ivory);
+    part(1.17, .73, 0, .09, .071, .10, charcoal);
+    const tail = [[-1.00, .72, 0], [-1.24, .64, .02], [-1.48, .57, .065], [-1.72, .52, .13], [-1.98, .49, .23], [-2.18, .48, .34]];
+    const widths = [.16, .21, .22, .20, .16, .065];
+    for (let i = 0; i < tail.length - 1; i++) branch(tail[i], tail[i + 1], widths[i], widths[i + 1], i % 2 ? coat : mask);
+    part(-2.17, .48, .34, .10, .08, .075, mask);
+    for (const side of [-1, 1]) {
+      const z = .30 * side;
+      part(.42, 1.13, z, .13, .20, .16, coat);
+      part(.50, 1.18, z * 1.12, .085, .122, .105, 0xcab2a0);
+      part(.75, .88, z, .27, .132, .11, mask, -.17);
+      part(-.76, .37, z, .23, .35, .18, coat);
+      part(.49, .37, z, .15, .35, .15, coat, .28);
+      part(-.69, .085, z, .20, .085, .13, mask);
+      part(.62, .085, z, .19, .085, .125, mask);
+    }
+    eyes(.87, .90, .385, .073);
+  }
+
+  function elk() {
+    const coat = 0xa97751, mane = 0x553628, lowerLeg = 0x5c4739, antler = 0xdac3a2;
+    part(-.20, 1.77, 0, 1.31, .64, .55, coat);
+    part(-1.23, 1.71, 0, .27, .37, .40, 0xdec499);
+    part(-1.47, 1.79, 0, .17, .10, .16, coat, -.42);
+    part(.72, 2.06, 0, .48, .88, .43, mane, -.37);
+    part(1.11, 2.47, 0, .30, .50, .32, mane, -.42);
+    part(1.25, 2.71, 0, .45, .34, .33, 0x805339, -.10);
+    part(1.58, 2.53, 0, .40, .225, .25, 0xab7e5b, -.25);
+    part(1.88, 2.48, 0, .115, .11, .19, charcoal);
+    eyes(1.42, 2.78, .29, .083);
+    for (const side of [-1, 1]) {
+      const z = .33 * side;
+      part(.68, 1.55, z * .83, .24, .34, .21, mane);
+      part(-.93, 1.50, z * .83, .30, .39, .24, coat, -.16);
+      branch([.71, 1.61, z * .83], [.70, .78, z], .18, .095, mane);
+      branch([.70, .81, z], [.75, .10, z], .095, .059, lowerLeg);
+      branch([-.96, 1.57, z * .83], [-1.22, .75, z], .22, .095, coat);
+      branch([-1.22, .78, z], [-1.03, .10, z], .095, .060, lowerLeg);
+      part(.70, .79, z, .103, .127, .103, lowerLeg);
+      part(-1.22, .76, z, .104, .135, .103, lowerLeg);
+      plantedFoot(.75, z, .139, .77, charcoal);
+      plantedFoot(-1.03, z, .139, .77, charcoal);
+      part(1.02, 2.87, .40 * side, .23, .117, .30, coat, .26);
+      part(1.08, 2.95, .44 * side, .152, .056, .205, 0xaf8774, .23);
+      const rack = [[1.14, 2.93, .19], [.95, 3.26, .37], [.52, 3.54, .69], [.02, 3.83, .93], [-.39, 4.12, 1.10]]
+        .map(([x, y, spread]) => [x, y, spread * side]);
+      const radii = [.10, .084, .062, .039, .009];
+      for (let i = 0; i < rack.length - 1; i++) branch(rack[i], rack[i + 1], radii[i], radii[i + 1], antler);
+      branch(rack[1], [1.35, 3.59, .45 * side], .055, .010, antler);
+      branch(rack[2], [.73, 3.98, .76 * side], .047, .009, antler);
+      branch(rack[3], [.13, 4.21, 1.01 * side], .030, .008, antler);
+    }
+  }
+
+  function mountainLion() {
+    const coat = 0xb18c63, shade = 0x94704f, muzzle = 0xe8d4b3;
+    part(-.31, 1.01, 0, 1.22, .48, .44, coat);
+    part(-.19, .83, 0, .91, .36, .35, 0xd0ad82);
+    part(.62, 1.16, 0, .60, .45, .42, coat, .18);
+    part(1.13, 1.37, 0, .50, .36, .39, coat);
+    part(1.44, 1.25, 0, .35, .21, .29, muzzle);
+    part(1.70, 1.32, 0, .10, .095, .145, 0x573836);
+    const tail = [[-1.30, 1.12, 0], [-1.66, .94, .06], [-2.02, .69, .17], [-2.36, .55, .34], [-2.62, .58, .55], [-2.78, .71, .73]];
+    const widths = [.18, .15, .125, .105, .088, .066];
+    for (let i = 0; i < tail.length - 1; i++) {
+      branch(tail[i], tail[i + 1], widths[i], widths[i + 1], i >= 3 ? shade : coat);
+      part(...tail[i + 1], widths[i + 1], widths[i + 1], widths[i + 1], i >= 3 ? shade : coat);
+    }
+    eyes(1.39, 1.46, .327, .078);
+    for (const side of [-1, 1]) {
+      const z = .30 * side;
+      part(.99, 1.66, z, .16, .205, .145, shade, .21);
+      part(1.07, 1.70, z * 1.13, .105, .126, .105, 0xbca08c, .21);
+      part(1.50, 1.225, z * .44, .21, .133, .155, muzzle);
+      part(.64, .64, z, .205, .50, .172, coat, -.16);
+      branch([.71, .52, z], [.73, .13, z], .125, .085, shade);
+      part(-1.04, .78, z, .34, .43, .235, coat, .29);
+      branch([-1.20, .65, z], [-.87, .14, z], .15, .086, shade);
+      part(.81, .095, z, .218, .095, .133, coat);
+      part(-.79, .095, z, .225, .095, .134, coat);
+    }
+  }
+
+  function wolf() {
+    const coat = 0x736e66, back = 0x484849, throat = 0xa29784, legs = 0x827768;
+    part(-.25, 1.30, 0, 1.21, .43, .38, coat, .07);
+    part(-.34, 1.48, 0, 1.06, .28, .358, back, .06);
+    part(-.04, 1.16, 0, .78, .28, .31, throat, .16);
+    part(.53, 1.44, 0, .65, .45, .40, coat, .45);
+    part(.70, 1.32, 0, .28, .40, .30, throat, -.56);
+    part(1.01, 1.66, 0, .43, .265, .31, coat, -.16);
+    part(.96, 1.80, 0, .38, .14, .278, back, -.16);
+    branch([1.12, 1.59, 0], [1.83, 1.43, 0], .247, .119, coat);
+    part(1.50, 1.401, 0, .365, .077, .147, 0x645a51, -.15);
+    part(1.86, 1.426, 0, .10, .087, .135, charcoal, -.12);
+    part(-1.58, .96, 0, .46, .19, .20, back, .48);
+    part(-1.89, .77, 0, .36, .18, .18, coat, .42);
+    part(-2.12, .69, 0, .20, .125, .13, back, .27);
+    eyes(1.22, 1.698, .262, .070, 0x9c7238);
+    for (const side of [-1, 1]) {
+      const z = .28 * side;
+      branch([.82, 1.81, z * .76], [.67, 2.27, z * 1.13], .159, .024, back);
+      branch([.89, 1.89, z * .80], [.73, 2.19, z * 1.05], .085, .014, legs);
+      branch([.74, 1.53, z * .91], [.38, 1.21, z * 1.17], .193, .012, coat);
+      part(1.17, 1.756, z * .91, .157, .053, .054, back, -.30);
+      part(.49, 1.03, z, .23, .37, .18, coat, -.12);
+      branch([.52, 1.01, z], [.65, .47, z], .15, .094, legs);
+      branch([.65, .47, z], [.64, .14, z], .094, .072, legs);
+      part(-.96, 1.01, z, .33, .37, .21, coat, .31);
+      branch([-1.03, .97, z], [-1.17, .47, z], .169, .085, coat);
+      branch([-1.17, .47, z], [-.96, .14, z], .085, .072, legs);
+      part(.65, .47, z, .097, .11, .091, legs);
+      part(-1.17, .47, z, .091, .12, .085, coat);
+      plantedFoot(.64, z, .133, .82, back);
+      plantedFoot(-.96, z, .133, .82, back);
+    }
+  }
+
+  function moose() {
+    const coat = 0x654737, ridge = 0x4a3430, legs = 0x826b54, antler = 0xd2b489;
+    part(-.31, 1.87, 0, 1.38, .69, .60, coat, .15);
+    part(.49, 2.22, 0, .67, .71, .56, ridge, -.27);
+    part(.86, 2.39, 0, .51, .65, .47, coat, -.51);
+    part(-1.62, 1.96, 0, .22, .107, .16, ridge, .29);
+    part(1.26, 2.62, 0, .51, .38, .36, ridge, -.23);
+    part(1.73, 2.40, 0, .56, .27, .31, coat, -.36);
+    part(1.99, 2.26, 0, .31, .24, .29, 0x3b3030, -.21);
+    part(.99, 2.04, 0, .13, .36, .14, ridge, .22);
+    eyes(1.39, 2.70, .335, .077);
+
+    const palmOutline = [
+      [3.52, 1.75], [3.83, 1.84], [3.90, 1.58], [4.22, 1.63],
+      [4.08, 1.34], [4.31, 1.22], [4.04, 1.05], [4.17, .87],
+      [3.90, .80], [3.94, .60], [3.67, .70], [3.46, .79], [3.38, 1.14], [3.42, 1.48]
+    ];
+    const bone = fur(antler);
+    for (const side of [-1, 1]) {
+      const z = .36 * side;
+      part(.63, 1.69, z * .80, .28, .52, .23, coat, .06);
+      part(-1.03, 1.61, z * .82, .34, .46, .25, coat, -.16);
+      branch([.65, 1.74, z * .82], [.64, .79, z], .21, .101, coat);
+      branch([.64, .85, z], [.70, .104, z], .101, .066, legs);
+      branch([-1.06, 1.72, z * .82], [-1.29, .80, z], .256, .102, coat);
+      branch([-1.29, .85, z], [-1.10, .104, z], .102, .068, legs);
+      part(.64, .81, z, .106, .142, .106, legs);
+      part(-1.29, .82, z, .108, .144, .103, legs);
+      plantedFoot(.70, z, .151, .82, charcoal);
+      plantedFoot(-1.10, z, .151, .82, charcoal);
+      part(.98, 2.85, .41 * side, .15, .12, .30, coat, .36);
+      part(1.02, 2.93, .45 * side, .095, .055, .22, legs, .36);
+      part(2.13, 2.32, .22 * side, .074, .047, .038, charcoal, -.30);
+
+      branch([1.15, 2.91, .19 * side], [.92, 3.22, .52 * side], .12, .11, antler);
+      branch([.92, 3.22, .52 * side], [.55, 3.56, .92 * side], .115, .071, antler);
+      const outline = side === 1 ? palmOutline : [...palmOutline].reverse();
+      const edge = offset => outline.map(([y, spread]) => [
+        .68 - spread * .20 + (y - 3.65) * .27 + offset, y, spread * side
+      ]);
+      const back = edge(-.056), front = edge(.055);
+      sides(back, front, bone);
+      cap(back, [.33, 3.70, 1.16 * side], bone, true);
+      cap(front, [.59, 3.70, 1.16 * side], bone);
+    }
+  }
+
+  const habitats = {
+    mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
+    lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
+  };
+  const animals = [
+    { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
+    { name: 'Moose', habitat: habitats.lakeIsland, points: 110, sizeCoins: 160, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, points: 100, sizeCoins: 130, antlerPoints: 8, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 150, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Wolf', points: 70, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
+    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
+  ];
+  const coinsPerAntlerPoint = 8;
+  const animalCoins = animal => animal.sizeCoins + (animal.antlerPoints ?? 0) * coinsPerAntlerPoint;
+  const gear = [
+    ['Winchester Model 70', '.243 Win / .308 Win'],
+    ['Remington 700', '.243 Win / .308 Win'],
+    ['Marlin 336', '.30-30 Win'],
+    ['Winchester Model 94', '.30-30 Win'],
+    ['AR-15', '.223 Rem / 6.5 Grendel'],
+    ['Browning X-Bolt', '.30-06 Springfield / .300 Win Mag'],
+    ['Tikka T3x', '.30-06 Springfield / .300 Win Mag'],
+    ['Marlin 1895', '.45-70 Government'],
+    ['Remington 870', '12-Gauge with Buckshot / Slugs'],
+    ['Mossberg 500', '12-Gauge with Buckshot / Slugs'],
+    ['CVA Accura', '.50 Cal Muzzleloader'],
+    ['Compound Bow'],
+    ['Crossbow']
+  ];
+  const animalValues = animals.map(animalCoins);
+  const minPrice = 2 * Math.min(...animalValues);
+  const maxPrice = 2 * Math.max(...animalValues);
+  const gunList = document.querySelector('#gun-list');
+  document.querySelector('#gun-pricing').textContent =
+    `Gear prices scale with animal values. Each antler point adds ${coinsPerAntlerPoint} coins.`;
+  for (const [index, [name, variant]] of gear.entries()) {
+    const price = Math.round(mix(minPrice, maxPrice, index / (gear.length - 1)) / 5) * 5;
+    const item = document.createElement('li');
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = name;
+    details.append(title);
+    if (variant) {
+      const subtitle = document.createElement('small');
+      subtitle.textContent = variant;
+      details.append(subtitle);
+    }
+    const cost = document.createElement('span');
+    cost.className = 'gun-price';
+    cost.textContent = `${price} coins`;
+    item.append(details, cost);
+    gunList.append(item);
+  }
+  for (const animal of animals) {
+    const top = ring(0, -.025, 0, animal.stage, 48, .1);
+    const bevel = ring(0, -.11, 0, animal.stage * 1.025, 48, .1);
+    const bottom = ring(0, -.34, 0, animal.stage * .95, 48, .1);
+    sides(bottom, bevel, fur(0x263343));
+    sides(bevel, top, fur(0x485c70));
+    cap(top, [0, -.025, 0], fur(0x3d4e5e));
+    const shadow = ring(-.15, -.022, 0, animal.stage * .57, 40, .1, 0, .40);
+    cap(shadow, [-.15, -.022, 0], fur(0x303c4b));
+    animal.stageVertices = vertices.length / 9;
+    animal.build();
+    animal.buffer = upload(vertices);
+    animal.vertexCount = vertices.length / 9;
+    vertices.length = 0;
+  }
+
+  const player = { x: trail(52), z: 52, yaw: -.48, pitch: -.015 };
+  const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
+  const animalList = document.querySelector('.animals');
+  const animalName = document.querySelector('#animal-name');
+  const animalPoints = document.querySelector('#animal-points');
+  const animalRarity = document.querySelector('#animal-rarity');
+  const animalHabitat = document.querySelector('#animal-habitat');
+  const coinValue = document.querySelector('#animal-coins');
+  const antlerStat = document.querySelector('#antler-stat');
+  const antlerPoints = document.querySelector('#animal-antlers');
+  const statList = document.querySelector('.stat-list');
+  const stats = [
+    { key: 'health', label: 'Health', max: 160, unit: ' HP' },
+    { key: 'speed', label: 'Speed', max: 80, unit: ' km/h' },
+    { key: 'alertness', label: 'Alertness', max: 100, unit: '%' }
+  ];
+  for (const stat of stats) {
+    const entry = document.createElement('div');
+    entry.className = 'stat';
+    entry.innerHTML = `<div class="stat-label"><span>${stat.label}</span><strong></strong></div>
+      <div class="stat-track" role="meter" aria-label="${stat.label}" aria-valuemin="0" aria-valuemax="${stat.max}"><span class="stat-fill"></span></div>`;
+    stat.value = entry.querySelector('strong');
+    stat.meter = entry.querySelector('.stat-track');
+    stat.fill = entry.querySelector('.stat-fill');
+    statList.append(entry);
+  }
+  const forestControls = document.querySelectorAll('.desktop, .touch, #pause');
+  let selectedAnimal = animals[0];
+  let showingAnimals = true;
+  let showingMap = false;
+  let lakeTime = 0;
+  const keys = new Set();
+  const touches = new Map();
+  let drag = null;
+  let lookX = 0;
+  let lookY = 0;
+  let paused = false;
+  const touchMode = matchMedia('(pointer: coarse)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const updateTouchMode = () => { document.body.dataset.touch = touchMode.matches; };
+  updateTouchMode();
+  touchMode.addEventListener('change', updateTouchMode);
+
+  function clearInput() {
+    keys.clear();
+    touches.clear();
+    drag = null;
+    lookX = 0;
+    lookY = 0;
+  }
+
+  function syncView() {
+    clearInput();
+    mapView.hidden = !showingMap;
+    mapButton.setAttribute('aria-pressed', showingMap);
+    canvas.hidden = showingMap;
+    gallery.hidden = showingMap || !showingAnimals;
+    for (const control of forestControls) control.hidden = showingMap || showingAnimals;
+    viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
+    canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
+    if (showingMap) drawMap();
+  }
+
+  viewButton.addEventListener('click', () => {
+    showingAnimals = !showingAnimals;
+    showingMap = false;
+    syncView();
+  });
+
+  function toggleMap() {
+    showingMap = !showingMap;
+    syncView();
+  }
+
+  mapButton.addEventListener('click', toggleMap);
+
+  gunsButton.addEventListener('click', () => {
+    clearInput();
+    gunsMenu.showModal();
+  });
+  document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+
+  function selectAnimal(animal) {
+    selectedAnimal = animal;
+    animalName.textContent = animal.name;
+    animalPoints.textContent = animal.points + ' points · Drag to turn';
+    const rarity = animal.habitat?.rarity ?? 'Undecided';
+    animalRarity.textContent = rarity;
+    animalRarity.dataset.tier = rarity.toLowerCase();
+    animalHabitat.textContent = animal.habitat?.label ?? 'Undecided';
+    coinValue.textContent = `${animalCoins(animal)} coins`;
+    antlerStat.hidden = !animal.antlerPoints;
+    antlerPoints.textContent = animal.antlerPoints ?? '';
+    for (const stat of stats) {
+      const value = animal[stat.key];
+      stat.value.textContent = value + stat.unit;
+      stat.meter.setAttribute('aria-valuenow', value);
+      stat.meter.setAttribute('aria-valuetext', stat.value.textContent);
+      stat.fill.style.width = (100 * value / stat.max) + '%';
+    }
+    for (const option of animals) option.button.setAttribute('aria-pressed', option === animal);
+    preview.yaw = -.60;
+    preview.pitch = -.18;
+    preview.reveal = 0;
+    preview.turn = 0;
+    preview.turnSpeed = 0;
+    preview.turnDelay = 0;
+  }
+
+  for (const animal of animals) {
+    const button = document.createElement('button');
+    const points = document.createElement('span');
+    button.type = 'button';
+    button.textContent = animal.name;
+    points.textContent = animal.points + ' pts';
+    button.append(points);
+    button.addEventListener('click', () => selectAnimal(animal));
+    animalList.append(button);
+    animal.button = button;
+  }
+  selectAnimal(selectedAnimal);
+
+  function setPaused(value) {
+    paused = value;
+    clearInput();
+    if (paused) menu.showModal();
+    else menu.close();
+  }
+
+  pauseButton.addEventListener('click', () => setPaused(true));
+  document.querySelector('#resume').addEventListener('click', () => setPaused(false));
+  menu.addEventListener('cancel', event => {
+    event.preventDefault();
+    setPaused(false);
+  });
+
+  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  window.addEventListener('keydown', event => {
+    if (gunsMenu.open) return;
+    if (!paused && (event.code === 'KeyM' || (event.code === 'Escape' && showingMap))) {
+      event.preventDefault();
+      if (!event.repeat) toggleMap();
+      return;
+    }
+    if (event.code === 'KeyP' || event.code === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) setPaused(!paused);
+    }
+    if (controls.has(event.code)) {
+      event.preventDefault();
+      if (!paused && !showingMap) keys.add(event.code);
+    }
+  });
+  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('blur', clearInput);
+
+  canvas.addEventListener('pointerdown', event => {
+    if (paused || drag || event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    lookX += event.clientX - drag.x;
+    lookY += event.clientY - drag.y;
+    drag.travel += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) {
+      preview.reveal = 0;
+      preview.turnSpeed = 0;
+    }
+  });
+  canvas.addEventListener('lostpointercapture', event => {
+    if (drag?.id === event.pointerId) drag = null;
+  });
+
+  for (const button of document.querySelectorAll('.movement button')) {
+    button.addEventListener('pointerdown', event => {
+      if (paused) return;
+      button.setPointerCapture(event.pointerId);
+      touches.set(event.pointerId, button.dataset.key);
+    });
+    button.addEventListener('lostpointercapture', event => touches.delete(event.pointerId));
+  }
+
+  function pressed(key) {
+    return Number(keys.has(key) || Array.from(touches.values()).includes(key));
+  }
+
+  function canWalk(x, z) {
+    if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
+    return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
+  }
+
+  function swimming() {
+    return shoreline(player.x, player.z, lake) < 2 && ground(player.x, player.z) < lake.level - .8;
+  }
+
+  function update(step) {
+    if (paused || showingMap || gunsMenu.open) return;
+    const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
+    const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
+    lookX = 0;
+    lookY = 0;
+    if (showingAnimals) {
+      preview.reveal = Math.min(1, preview.reveal + step / 1.22);
+      preview.stormTime = (preview.stormTime + step) % 60;
+      preview.yaw += horizontal;
+      preview.pitch = clamp(preview.pitch + vertical, -.72, -.055);
+      if (drag || horizontal || vertical) {
+        preview.turnDelay = 2.4;
+        preview.turnSpeed = 0;
+      } else {
+        preview.turnDelay = Math.max(0, preview.turnDelay - step);
+      }
+      if (!reducedMotion.matches && preview.reveal === 1 && preview.turnDelay === 0) {
+        preview.turnSpeed = Math.min(.36, preview.turnSpeed + step * .48);
+        preview.turn = (preview.turn + preview.turnSpeed * step) % (2 * Math.PI);
+      }
+      return;
+    }
+    lakeTime = (lakeTime + step) % 120;
+    player.yaw += horizontal;
+    player.pitch = clamp(player.pitch + vertical, -1.25, 1.25);
+    const forward = pressed('KeyW') - pressed('KeyS');
+    const strafe = pressed('KeyD') - pressed('KeyA');
+    if (!forward && !strafe) return;
+    const distance = step * (swimming() ? 2.9 : 5) / Math.hypot(forward, strafe);
+    const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
+    const x = player.x + (forward * sine + strafe * cosine) * distance;
+    const z = player.z + (-forward * cosine + strafe * sine) * distance;
+    if (canWalk(x, player.z)) player.x = x;
+    if (canWalk(player.x, z)) player.z = z;
+  }
+
+  function draw() {
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
+    const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    const cameraAngle = showingAnimals ? preview : player;
+    const sy = Math.sin(cameraAngle.yaw), cy = Math.cos(cameraAngle.yaw);
+    const sp = Math.sin(cameraAngle.pitch), cp = Math.cos(cameraAngle.pitch);
+    const right = [cy, 0, sy];
+    const up = [-sy * sp, cp, cy * sp];
+    const forward = [sy * cp, sp, -cy * cp];
+    const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+    const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
+    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
+    const eye = showingAnimals
+      ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
+      : [player.x, Math.max(ground(player.x, player.z) + 1.66, waterEye), player.z];
+    const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
+    const flashPhase = stormTime % 12 - 8.2;
+    const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
+
+    function camera(shader) {
+      gl.useProgram(shader);
+      const { uniforms, position, color, normal } = locations.get(shader);
+      gl.uniform3fv(uniforms.uRight, right);
+      gl.uniform3fv(uniforms.uUp, up);
+      gl.uniform3fv(uniforms.uForward, forward);
+      gl.uniform3fv(uniforms.uEye, eye);
+      gl.uniform2f(uniforms.uLens, verticalLens * height / width, verticalLens);
+      gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
+      gl.uniform1f(uniforms.uTime, stormTime);
+      gl.uniform1f(uniforms.uFlash, flash);
+      return { uniforms, position, color, normal };
+    }
+
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    const background = camera(sky);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
+    gl.enableVertexAttribArray(background.position);
+    gl.vertexAttribPointer(background.position, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(background.position);
+
+    gl.enable(gl.DEPTH_TEST);
+    const scene = camera(world);
+    const stride = showingAnimals ? 36 : 24;
+    gl.enableVertexAttribArray(scene.position);
+    gl.enableVertexAttribArray(scene.color);
+    if (showingAnimals) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, selectedAnimal.buffer);
+      gl.enableVertexAttribArray(scene.normal);
+      gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, stride, 24);
+    } else {
+      gl.bindBuffer(gl.ARRAY_BUFFER, worldBuffer);
+    }
+    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
+    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, stride, 12);
+    gl.uniform1f(scene.uniforms.uTurn, 0);
+    gl.uniform1f(scene.uniforms.uLift, 0);
+    gl.uniform1f(scene.uniforms.uBreath, 0);
+    gl.uniform1f(scene.uniforms.uWater, 0);
+    if (showingAnimals) {
+      const { stageVertices, vertexCount } = selectedAnimal;
+      const progress = reducedMotion.matches ? 1 : preview.reveal;
+      gl.uniform1f(scene.uniforms.uPulse, progress);
+      gl.uniform1f(scene.uniforms.uStageRadius, selectedAnimal.stage);
+      gl.uniform1f(scene.uniforms.uCoat, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, stageVertices);
+      const spin = progress * progress * (3 - 2 * progress);
+      const lift = Math.sin(Math.PI * progress) ** 2 * .48;
+      gl.uniform1f(scene.uniforms.uPulse, 0);
+      gl.uniform1f(scene.uniforms.uTurn, preview.turn + spin * 2 * Math.PI);
+      gl.uniform1f(scene.uniforms.uLift, lift);
+      gl.uniform1f(scene.uniforms.uBreath, reducedMotion.matches ? 0 : .013);
+      gl.uniform1f(scene.uniforms.uCoat, 1);
+      gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+      gl.disableVertexAttribArray(scene.normal);
+    } else {
+      gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+      gl.bindBuffer(gl.ARRAY_BUFFER, waterBuffer);
+      gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
+      gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, stride, 12);
+      gl.uniform1f(scene.uniforms.uWater, 1);
+      gl.uniform1f(scene.uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
+      gl.drawArrays(gl.TRIANGLES, 0, waterCount);
+    }
+    gl.disableVertexAttribArray(scene.position);
+    gl.disableVertexAttribArray(scene.color);
+  }
+
+  const step = 1 / 60;
+  let previous = performance.now();
+  let accumulated = 0;
+  function frame(now) {
+    accumulated += Math.min((now - previous) / 1000, .1);
+    previous = now;
+    while (accumulated >= step) {
+      update(step);
+      accumulated -= step;
+    }
+    if (!showingMap) draw();
+    requestAnimationFrame(frame);
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+try {
+  start();
+} catch (error) {
+  console.error(error);
+  pauseButton.hidden = true;
+  viewButton.hidden = true;
+  mapButton.hidden = true;
+  gunsButton.hidden = true;
+  gallery.hidden = true;
+  document.querySelector('.touch').hidden = true;
+  document.querySelector('.desktop').hidden = true;
+  const message = document.createElement('p');
+  message.className = 'hint';
+  message.textContent = 'This browser could not start the 3D forest.';
+  document.body.append(message);
+}
+</script>
+</body>
+</html>

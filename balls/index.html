@@ -1,0 +1,2771 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Neon Roll</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+  body { background: #08051c; color: #f2fcff; font: 700 16px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  button, a { color: inherit; font: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, a:focus-visible { outline: 2px solid #ffda84; outline-offset: 4px; }
+  .hud { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px clamp(10px, 3vw, 26px); }
+  .pill { padding: 8px 13px; border: 1px solid #50f5ef70; border-radius: 10px; background: #100d2bed; box-shadow: 0 0 12px #33fff426, inset 0 0 12px #33fff415; white-space: nowrap; }
+  a:hover, button:hover { border-color: #a7fff8; }
+  a { text-decoration: none; }
+  #gems { color: #ffe094; border-color: #ffbf6f88; box-shadow: 0 0 12px #ffac3033; text-shadow: 0 0 9px #ffac3077; font-variant-numeric: tabular-nums; }
+  #hint { position: absolute; inset: auto 12px 18px; margin: 0; color: #d1e8fc; text-align: center; text-shadow: 0 2px 4px #09132e; pointer-events: none; }
+  #pad { display: grid; position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); right: 14px; grid-template-columns: repeat(3, 48px); gap: 5px; touch-action: none; }
+  #pad button { width: 48px; height: 42px; padding: 0; font-size: 20px; user-select: none; }
+  #pad button:first-child { grid-column: 2; }
+  #pad button:nth-child(2) { grid-column: 1; }
+  #pad button.active { background: #145364; box-shadow: 0 0 14px #40fff288; }
+  @media (any-pointer: coarse), (max-width: 650px) {
+    #pad { right: auto; left: 50%; transform: translateX(-50%); }
+    #hint { inset: auto 12px 111px; font-size: 12px; }
+  }
+  #overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: #070d25a8; }
+  [hidden], #pad[hidden], #overlay[hidden], #front[hidden] { display: none !important; }
+  .card { width: min(340px, 100%); padding: 25px; border: 1px solid #f599ff; border-radius: 22px; background: #1e123e; text-align: center; box-shadow: 0 0 35px #f73dda55; }
+  h1 { margin: 0; font-size: clamp(28px, 8vw, 44px); letter-spacing: -.04em; }
+  .card p { color: #c2dbf3; }
+  .card button { border: 0; border-radius: 12px; padding: 10px 22px; background: #74fff0; color: #10253f; box-shadow: 0 0 16px #40fff266; }
+  #front { position: absolute; inset: 0; pointer-events: none; }
+  .front-nav { position: absolute; inset: 0 0 auto; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 12px clamp(10px, 3vw, 26px); }
+  .front-nav > * { pointer-events: auto; }
+  .front-nav button { margin-left: 0; }
+  .front-nav button:first-of-type { margin-left: auto; }
+  #total { color: #ffe094; }
+  #wallet { color: #ffd272; }
+  #bot-toggle[aria-pressed="true"] { background: #862d98; border-color: #ffa5fd; box-shadow: 0 0 18px #ff62e899; }
+  #stunt { position: absolute; inset: 18% 0 auto; margin: 0; text-align: center; pointer-events: none; color: #fff1ff; font: 950 clamp(21px, 5vw, 48px)/1.1 system-ui; letter-spacing: .1em; text-shadow: 0 0 12px #f33ccc, 0 0 28px #e44bf7; }
+  .hero { position: absolute; inset: 16% auto auto 7%; max-width: 87%; }
+  .hero h1 { font: 950 clamp(55px, 10vw, 145px)/.81 system-ui, sans-serif; letter-spacing: -.07em; color: white; text-shadow: 0 0 7px #00f5ff, 0 0 26px #00f5ff, 0 0 54px #ff2a85; }
+  .hero p { margin: 20px 0; color: #c3fcff; font: 700 clamp(11px, 2vw, 17px) monospace; letter-spacing: .12em; }
+  .hero-actions { display: grid; gap: 9px; width: min(245px, 100%); }
+  .hero-actions button { pointer-events: auto; }
+  #play { color: #170c33; background: linear-gradient(110deg,#72fff1,#ffa7ef); border: 0; padding-block: 13px; box-shadow: 0 0 25px #fa5adc82; animation: pulse 2.4s infinite alternate; }
+  @keyframes pulse { to { box-shadow: 0 0 35px #62fff8a6; } }
+  @media (prefers-reduced-motion: reduce) { #play { animation: none; } }
+  #drawer { position: absolute; inset: 9% 4% 5%; max-width: 900px; margin: auto; display: flex; flex-direction: column; padding: clamp(12px, 3vw, 25px); border: 1px solid #a880ff; border-radius: 18px; background: #110b28f4; box-shadow: 0 0 38px #ad62ff66; }
+  .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .drawer-head h2 { margin: 0; font-size: clamp(20px, 4vw, 30px); }
+  #drawer-content { overflow: auto; padding: 5px 3px 12px; }
+  #drawer.garage { inset: auto 4% 3%; max-height: 49%; }
+  .drawer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+  .drawer-tools input { width: 84px; }
+  .drawer-tools select { max-width: min(220px, 100%); }
+  .drawer-tools .pill { color: #f2fcff; font: inherit; }
+  #shop-action { background: #67f7eb; color: #151031; }
+  #shop-action:disabled { background: #312648; color: #c9bce2; cursor: default; }
+  .shop-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 10px 0; }
+  .shop-info output { color: #ffe094; }
+  .shop-info p { margin: 0; }
+  @media (max-height: 560px) { #drawer.garage { max-height: 56%; } }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+  .choice { text-align: left; white-space: normal; display: grid; gap: 4px; border-inline-start: 4px solid var(--accent, #68fff2); }
+  .choice small { color: #e5caff; }
+  .choice[aria-pressed="true"] { background: #204050; }
+  .choice:disabled { opacity: .58; cursor: default; }
+  #sector { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+  #effect { position: absolute; right: 14px; top: 62px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  #effect-ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#7effec var(--charge), #243847 0); }
+  #pad button:nth-child(5) { position: absolute; right: -50px; bottom: 0; }
+  #anchor { padding: 3px 8px; }
+  #course { touch-action: none; }
+  @media (min-width: 651px) and (pointer: fine) { #pad { right: 64px; } }
+  @media (max-height: 420px) { .hero { top: 24%; } .hero h1 { font-size: 48px; } .hero p { margin: 8px 0; } .hero-actions { grid-template-columns: repeat(3, max-content); width: auto; } }
+  @media (max-width: 510px) { #sector { position: absolute; top: 55px; left: 10px; max-width: 60vw; font-size: 12px; } .front-nav .pill, #race-hud .pill { padding: 6px 8px; font-size: 13px; } #skin-tag { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="course" aria-label="3D ball rolling course"></canvas>
+<div class="hud" id="race-hud" hidden>
+  <a class="pill" href="../">← Arcade</a>
+  <span id="sector" class="pill"></span>
+  <output id="gems" class="pill" aria-label="Stars collected">★ 0 / 3</output>
+  <button id="bot-toggle" class="pill" type="button" aria-pressed="false" title="Hold Ctrl and press 1 and 2">Bot</button>
+  <button id="pause" class="pill" type="button">Pause</button>
+</div>
+<p id="stunt" hidden aria-live="polite"></p>
+<div id="effect" class="pill" hidden><span id="effect-ring"></span><span id="effect-name"></span><button id="anchor" class="pill" hidden type="button">Place</button></div>
+<p id="hint" hidden>WASD / Arrows to roll · Space to jump · P / Esc to pause</p>
+<div id="pad" aria-label="Touch steering" role="group" hidden>
+  <button class="pill" type="button" data-key="ArrowUp" aria-label="Roll forward">↑</button>
+  <button class="pill" type="button" data-key="ArrowLeft" aria-label="Roll left">←</button>
+  <button class="pill" type="button" data-key="ArrowDown" aria-label="Roll backward">↓</button>
+  <button class="pill" type="button" data-key="ArrowRight" aria-label="Roll right">→</button>
+  <button class="pill" type="button" data-key="Space" aria-label="Jump">⤒</button>
+</div>
+<div id="front">
+  <nav class="front-nav" aria-label="Game settings">
+    <a class="pill" href="../">← Arcade</a>
+    <span class="pill" id="total"></span>
+    <span class="pill" id="wallet" aria-label="Coins"></span>
+    <span class="pill" id="skin-tag"></span>
+    <button class="pill" id="audio" type="button" aria-label="Synth audio">♫</button>
+    <button class="pill" id="camera-setting" type="button" aria-label="Camera sensitivity">◉</button>
+    <button class="pill" id="guide" type="button" aria-label="Controls guide">?</button>
+  </nav>
+  <main class="hero">
+    <h1>NEON<br>ROLL</h1>
+    <p>3D ARCADE ROLLER // 540 LEVELS</p>
+    <div class="hero-actions">
+      <button class="pill" id="play" type="button">Play</button>
+      <button class="pill" id="courses" type="button">Levels · 1–540</button>
+      <button class="pill" id="garage" type="button">Garage</button>
+    </div>
+  </main>
+</div>
+<section id="drawer" hidden aria-labelledby="drawer-title">
+  <div class="drawer-head"><h2 id="drawer-title"></h2><button id="close-drawer" class="pill" type="button">Close</button></div>
+  <div id="drawer-tools"></div>
+  <div id="drawer-content"></div>
+</section>
+<div id="overlay" hidden>
+  <section class="card" role="dialog" aria-modal="true" aria-labelledby="message">
+    <h1 id="message"></h1>
+    <p id="details"></p>
+    <button id="action" type="button"></button>
+    <button id="menu" type="button">Main menu</button>
+  </section>
+</div>
+<script>
+  'use strict';
+
+  const canvas = document.querySelector('#course');
+  const ctx = canvas.getContext('2d');
+  const gemCounter = document.querySelector('#gems');
+  const pauseButton = document.querySelector('#pause');
+  const overlay = document.querySelector('#overlay');
+  const message = document.querySelector('#message');
+  const details = document.querySelector('#details');
+  const action = document.querySelector('#action');
+  const padButtons = document.querySelectorAll('#pad button');
+  const keys = new Set();
+  const pointers = new Map();
+  const controls = {
+    ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'jump', KeyQ: 'anchor'
+  };
+
+
+  const byId = id => document.getElementById(id);
+  const tiers = [
+    'Momentum & Flow', 'Environmental Physics', 'Speed, Curves & Precision', 'Mastery & Combination Gauntlets',
+    'Precision Trials', 'Velocity Trials', 'Nightmare Grid', 'Final Rush'
+  ];
+  const courses = [
+    // Path rows are [center, half width, elevation] at 12-unit intervals.
+    { name: 'Skyline Promenade', color: '#9ff3f9', path: [[0,5],[0,5],[-4,5,1],[-7,4,2],[-7,4,2],[-3,4,1],[2,4,0],[2,5],[2,5]], zones: [['guard',4,34],['ramp',43,47],['gap',48,51],['grip',52,56]], stars: [15,44,76], tip: 'Steer through the opening corner. Hold forward and press Jump at the lit ramp.' },
+    { name: 'Neon Grid Boulevard', color: '#3bfff1', path: [[0,5],[0,5],[0,5],[0,4],[0,4,1],[0,4,1],[0,4],[0,5],[0,5]], zones: [['boost',15,19],['rail',22,41],['boost',47,51],['rail',54,77]], stars: [24,39,69], tip: 'Hit the chevrons, then hold a straight line along the star rail.' },
+    { name: 'Kinetic Foundry', color: '#ffa348', path: [[0,4],[0,4],[2,3],[4,3],[4,3],[1,3],[-2,3],[-2,4],[-2,4]], zones: [['belt',16,33],['belt',56,71,-1],['grip',73,77]], hazards: [['piston',37],['blocks',52],['piston',79]], tip: 'Amber means a crusher is about to slam. Pass while it retracts.' },
+    { name: 'Bumper Citadel', color: '#ff75d8', path: [[0,5],[0,6],[0,7],[0,5],[3,7],[3,7],[0,6],[0,5],[0,5]], zones: [['rubber',21,38],['rubber',51,68],['guard',60,75]], hazards: [['bumper',25,-2],['bumper',29,2],['bumper',33,0],['bumper',53,-3],['bumper',57,1],['bumper',61,-1],['bumper',65,3]], deck: [57,66,-4.8,1.6,1.35], stars: [17,[62,-4.8,1.35],81], tip: 'Bumpers bounce you away. Aim for the raised bonus deck to grab its star.' },
+    { name: 'Glass Atrium', color: '#86bbff', path: [[0,5],[0,3],[0,1.7],[1,2],[2,4],[2,4,2],[2,4,2],[0,2.2,2],[0,5,2]], zones: [['beam',13,38],['lift',46,59],['beam',72,84]], tip: 'Cross the glass beams and ride the elevator to the upper bridge.' },
+    { name: 'Windward Viaduct', color: '#d3fff0', path: [[0,5],[0,4],[2,3],[4,3],[4,4],[0,3],[-3,3],[-3,4],[-3,4]], zones: [['wind',16,39],['wind',49,80,-1]], powerAt: 44, tip: 'Look for the wind streaks and steer into them. Heavy Anchor holds you down.' },
+    { name: 'Clockwork Sanctum', color: '#ffe27a', path: [[0,5],[0,4],[2,5],[2,4],[-2,4],[-2,5],[2,4],[2,4],[0,5]], zones: [['gear',13,28],['gear',50,65,-1]], hazards: [['hammer',33],['wreck',43],['hammer',74]], tip: 'The floor stripes show the hammer and wrecking ball paths. Ride the gear spin.' },
+    { name: 'Mag-Lev Trench', color: '#3eeafe', path: [[0,4],[0,3],[4,3,1],[8,3,2],[9,3,3],[5,3,3],[-1,3,2],[-4,4,1],[-4,4,1]], zones: [['mag',14,49,1],['mag',49,78,-1],['beam',80,85]], hazards: [['repulsor',42,2.1]], tip: 'The magnetic rails pull you toward the banked centerline. Keep rolling through.' },
+    { name: 'Prism Gardens', color: '#a0ff87', path: [[0,5],[0,4],[1,4],[1,4],[4,4,2],[4,4,2],[0,4,3],[0,4,3],[0,5,3]], zones: [['phase',16,24],['spring',35,40],['phase',50,57],['spring',62,67],['phase',77,83]], stars: [14,47,73], tip: 'Cyan tiles are solid. Amber tiles are about to blink out. Use the green springs.' },
+    { name: 'Crumble Causeway', color: '#ff827f', path: [[0,4],[0,4],[0,4],[2,4],[2,4],[-2,4],[-2,4],[-2,4],[-2,4]], zones: [['crumble',13,42],['crumble',49,83]], hazards: [['drone',72]], tip: 'Each tile falls 1.2 seconds after you touch it. Fresh lanes stay open.' },
+    { name: 'Vertigo Spire', color: '#a59aff', path: [[0,4,0],[1,4,1],[7,4,2],[8,3.5,4],[0,4,6],[-8,3.5,7],[-8,4,8],[0,4,9],[4,4,10]], zones: [['guard',18,37],['ramp',42,46],['gap',46,49],['guard',52,68],['ramp',71,74]], shortcut: [38,56,-3.2], stars: [12,[47,0,1.45],85], tip: 'Climb around the light tower, or take the unguarded violet shortcut on the inside.' },
+    { name: 'Sub-Zero Circuit', color: '#a5e6ff', path: [[0,5],[0,5],[0,4],[0,4],[8,4],[8,4],[1,4],[1,5],[1,5]], zones: [['ice',10,35],['quarter',33,36],['grip',39,50],['ice',51,70],['grip',71,83]], tip: 'Brake early on ice. Dark grip pads give you traction for the sharp turns.' },
+    { name: 'Pulse Stadium', color: '#fb6cff', path: [[0,5],[0,6],[0,7],[0,7],[0,7],[2,7],[2,7],[0,5],[0,5]], zones: [['half',13,39],['boost',27,31],['boost',39,43],['half',47,76],['boost',56,60],['ramp',67,71],['chute',77,85]], hazards: [['ring',44],['ring',73]], deck: [52,63,5.3,1.35,2.4], tip: 'Carve up the half-pipe sides or chain the center boosts through ring gates.' },
+    { name: 'Gravity Well', color: '#b488ff', path: [[0,4],[0,4],[0,4],[1,4],[2,4],[2,4],[0,4],[0,4],[0,5]], zones: [['low',13,39],['gap',20,23],['gap',32,35],['low',45,84],['gap',51,55],['gap',76,80]], stars: [12,45,87], tip: 'Jump early in low gravity. Hold Jump with Air Brake to slow your descent.' },
+    { name: 'Laser Gauntlet', color: '#ff417d', path: [[0,4],[0,4],[0,3],[0,3],[2,3],[2,4],[0,3],[0,3],[0,4]], zones: [['beam',59,67],['high',70,80]], hazards: [['laser',22],['sweepLaser',36],['wall',50],['bar',72,0,1.1],['laser',82]], powerAt: 62, tip: 'Laser gates go dark for two seconds. Mini Mode slips under the raised sweeper.' },
+    { name: 'Seesaw Archipelago', color: '#68ffd1', path: [[0,5],[0,4],[0,3],[1,3],[1,5],[1,3],[-1,3],[-1,5],[-1,5]], zones: [['seesaw',12,29],['seesaw',33,45],['seesaw',55,68],['seesaw',72,84]], tip: 'Stay near the middle of each tilting bridge and ease off before the next dock.' },
+    { name: 'Solar Flare Ridge', color: '#ff984f', path: [[0,5],[0,5],[2,5],[2,4],[4,4,1],[4,5,1],[1,4,1],[1,4,1],[1,5,1]], zones: [['updraft',31,38],['gap',38,42],['updraft',63,70],['gap',70,74],['down',77,83]], hazards: [['boulder',18,-1],['boulder',52,1],['boulder',52,-2]], tip: 'Leave the marked boulder lanes. Vent columns lift you over the broken bridges.' },
+    { name: 'Echo Labyrinth', color: '#5effe8', path: [[0,5],[0,4],[-5,4],[-5,4],[-1,4,1],[5,4,1],[5,4,2],[0,4,2],[0,5,2]], zones: [['switch',23,26],['bridge',30,36],['switch',58,61],['bridge',65,71],['sand',73,78]], hazards: [['wall',81]], tip: 'Roll over a floor switch to raise the next bridge for eight seconds.' },
+    { name: 'Cyberpunk Overpass', color: '#f872ff', path: [[0,5],[0,6],[0,6],[0,6],[2,6],[2,6],[0,6],[0,6],[0,5]], zones: [['ice',12,34],['boost',37,41],['ice',47,70]], hazards: [['shuttle',23],['shuttle',33,0,1.2],['shuttle',52],['shuttle',64,0,1.2],['blocks',75]], tip: 'Weave through the traffic waves. The wet lanes carry speed into each crossing.' },
+    { name: 'Aether Singularity', color: '#e796ff', path: [[0,5],[0,4],[0,4],[2,4],[2,4],[0,4],[0,4],[0,4],[0,5]], zones: [['low',13,31],['zero',15,20],['gap',22,26],['zero',30,33],['crumble',45,60],['zero',62,64],['boost',69,74],['loop',75,88]], hazards: [['bar',53],['bar',65]], portals: [33,44], stars: [18,50,70], tip: 'Ride through the portals, hop the sweepers, and hit the final loop at boost speed.' }
+  ];
+
+  courses.push(
+    { name:'Razorline Rooftops', color:'#ff548f', path:[[0,4],[0,2],[3,1.3],[5,1.35],[1,1.65],[-3,1.5],[-3,1.25],[0,2],[0,4]], zones:[['beam',16,43],['gap',30,33],['wind',48,61],['grip',61,70],['gap',73,77]], hazards:[['bar',56]], tip:'Line up the narrow landings before you jump. Crosswind starts after the first gap.' },
+    { name:'Ion Furnace', color:'#ff9a50', path:[[0,4],[0,3],[-2,3],[-2,3],[1,3],[1,3],[4,2.8],[4,3],[1,4]], zones:[['belt',13,33],['boost',35,39],['gap',42,47],['belt',54,75,-1],['grip',76,79]], hazards:[['piston',18],['blocks',28],['piston',54],['hammer',66],['piston',81]], tip:'Ride the boost into the gap, then time the crushers between the conveyor belts.' },
+    { name:'Prism Fracture', color:'#98ffb2', path:[[0,4],[0,3],[0,3],[2,2.9],[2,3],[-2,3,1],[-2,2.7,1],[1,3,1],[1,4,1]], zones:[['phase',16,21],['crumble',25,34],['spring',39,41],['gap',43,47],['phase',54,59],['crumble',61,74],['phase',79,84]], hazards:[['drone',71]], tip:'Amber, red, or empty means move fast. Use the spring to clear the center break.' },
+    { name:'Whiteout Switchback', color:'#c0efff', path:[[0,4],[0,4],[0,3.5],[5,3.5],[5,3.5],[-3,3.7],[-3,3.6],[0,3],[0,4]], zones:[['ice',12,32],['grip',33,41],['ice',42,57],['grip',57,67],['wind',67,77,-1],['gap',78,82]], hazards:[['shuttle',49],['bar',70]], tip:'Use the grip patches to slow down for the ice turns, and plan your final jump early.' },
+    { name:'Violet Undertow', color:'#af7aff', path:[[0,4],[0,4],[1,3.4],[1,3.2],[-3,3.5],[-3,3.4],[1,3.2],[1,3],[1,4]], zones:[['low',13,39],['gap',20,24],['zero',29,33],['grip',39,44],['high',48,59],['spring',62,64],['gap',66,72],['low',72,81]], hazards:[['bar',53],['sweepLaser',84]], powerAt:40, tip:'Gravity changes twice. Let the spring do the work over the long break.' },
+    { name:'Afterburn Alley', color:'#ffcf64', path:[[0,4],[0,3],[1,3],[1,3],[1,3],[1,2.8],[-1,2.7],[-1,3],[0,4]], zones:[['boost',12,16],['ramp',22,24],['gap',25,30],['boost',37,41],['crumble',43,53],['boost',56,60],['ramp',64,67],['gap',68,75]], hazards:[['shuttle',35],['wall',83]], tip:'Carry boost speed through both jumps. Weave past the shuttle before the next boost.' },
+    { name:'Copper Maelstrom', color:'#ffc463', path:[[0,4],[0,3],[2,4],[2,4],[-2,3.6],[-2,4],[2,4],[2,3],[0,4]], zones:[['gear',12,24],['crumble',25,34],['gear',39,55,-1],['gap',59,62],['gear',62,72],['grip',75,79]], hazards:[['wreck',22],['hammer',36],['bar',50],['hammer',69],['wall',83]], tip:'Gear spin can line you up for a jump or send you to the edge. Read the hammer stripes.' },
+    { name:'Stormglass Run', color:'#93eaff', path:[[0,4],[0,3],[2,2.7],[2,2.7],[-1,2.5],[-1,3],[3,2.7],[3,3],[1,4]], zones:[['wind',12,32],['gap',25,29],['ice',32,45],['wind',47,66,-1],['gap',60,64],['guard',64,73],['beam',69,78]], hazards:[['laser',35],['drone',72],['bar',81]], tip:'Point into the wind before takeoff. The ice and final beam punish late turns.' },
+    { name:'Nightshift Express', color:'#ff78d7', path:[[0,5],[0,4],[0,4],[2,4],[2,4],[-1,4],[-1,4],[0,3.5],[0,4]], zones:[['ice',17,32],['boost',35,38],['ice',43,56],['boost',65,68],['gap',71,75]], hazards:[['shuttle',17],['shuttle',27,0,1],['shuttle',45],['shuttle',55,0,1.1],['shuttle',65],['wall',82]], tip:'Pick your traffic lane early. Take enough speed off the last boost to steer into the landing.' },
+    { name:'Vector Inversion', color:'#e99aff', path:[[0,4],[0,3],[1,2.8],[1,2.8],[-1,3],[-1,3],[-1,3],[-1,3],[-1,4]], zones:[['beam',13,21],['gap',24,28],['crumble',36,51],['boost',60,64],['loop',66,80],['grip',82,87]], hazards:[['sweepLaser',34],['bar',49],['wall',85]], tip:'Clear the laser and sweeper, hit the boost, then stay centered through the corkscrew.' },
+    { name:'Blacklight Crossfire', color:'#ff3d8b', path:[[0,4],[0,3],[0,3],[2,3],[2,3],[-1,3],[-1,3],[0,3],[0,4]], zones:[['beam',18,24],['high',35,48],['crumble',55,70],['gap',73,77]], hazards:[['laser',16],['sweepLaser',28],['bar',42,0,1.05],['laser',50],['wall',64],['sweepLaser',82]], powerAt:33, extraPowers:[[12,17],[57,18]], dark:true, tip:'Wait for the lasers, then use Mini Mode under the high beam. The last gap is in shadow.' },
+    { name:'Shatterstep', color:'#ffaac2', path:[[0,4],[0,3],[0,2.6],[2,2.5],[2,2.7],[-1,2.6],[-1,2.4],[0,3],[0,4]], zones:[['crumble',12,26],['gap',26,30],['crumble',31,45],['phase',47,53],['crumble',55,72],['gap',72,76],['phase',78,84]], hazards:[['bar',39],['drone',65]], tip:'Keep moving across crumbling tiles. Time the two phase platforms before the safe docks.' },
+    { name:'Wrecker Junction', color:'#ff925a', path:[[0,5],[0,3.7],[0,3.6],[2,3.6],[2,3.2],[0,3.2],[-2,3.4],[-2,3.6],[0,4]], zones:[['sand',20,24],['updraft',34,39],['gap',39,44],['belt',48,58],['updraft',67,71],['gap',71,76],['down',78,84]], hazards:[['boulder',19,-1],['wreck',29],['boulder',55,0.8],['hammer',64],['blocks',85]], tip:'Dodge boulders in the marked lanes. Take both updrafts straight to the next ledges.' },
+    { name:'Gates of Static', color:'#ff6de0', path:[[0,4],[0,3.4],[0,3],[1,3],[1,3],[-1,3],[-1,3],[0,3],[0,4]], zones:[['switch',14,17],['bridge',22,27],['boost',32,35],['switch',48,51],['bridge',57,62],['grip',69,74]], hazards:[['wall',19],['laser',30],['bar',41],['wall',54],['laser',66],['sweepLaser',81]], tip:'Hit both center switches and cross each timed bridge before its countdown runs out.' },
+    { name:'Gauss Descent', color:'#55ffe8', path:[[0,4],[0,3,1],[3,3,2],[6,2.9,3],[6,3,2],[2,3,1],[-3,3.2],[-3,3],[0,4]], zones:[['mag',14,36],['mag',37,53,-1],['boost',53,56],['ramp',60,63],['gap',63,69],['chute',72,82]], hazards:[['repulsor',26,1],['bar',48],['wall',84]], tip:'The magnetic rails bank in opposite directions. Save your speed for the long downhill jump.' },
+    { name:'Tiltdown Towers', color:'#74ffd9', path:[[0,4],[0,3],[1,2.4],[1,2.5],[-1,2.5],[-1,2.4],[2,2.5],[2,3],[0,4]], zones:[['seesaw',12,25],['gap',27,30],['lift',35,42],['seesaw',44,56],['wind',55,68],['gap',63,67],['seesaw',71,84]], hazards:[['bar',52],['hammer',78]], extraPowers:[[45,5]], tip:'Center the seesaws, then jump from firm ground. Heavy Anchor steadies the windy middle.' },
+    { name:'Supernova Pinball', color:'#ff71c6', path:[[0,5],[0,6],[0,6],[1,5],[1,5],[-1,5],[-1,5],[0,4],[0,4]], zones:[['rubber',14,36],['guard',15,36],['half',39,55],['boost',54,57],['gap',64,68],['rubber',68,80]], hazards:[['bumper',19,-2],['bumper',23,0],['bumper',28,2],['bumper',33,-1],['bar',46],['bumper',70,2],['bumper',74,-2],['bumper',78,0]], tip:'Glancing hits send you sideways. Straight hits launch you over the pack.' },
+    { name:'Zero Hour Relay', color:'#ccb0ff', path:[[0,4],[0,3],[0,3],[1,3],[1,3],[-1,3.3],[-1,3],[0,3],[0,4]], zones:[['low',13,33],['gap',20,25],['zero',29,33],['crumble',47,56],['high',57,62],['spring',63,66],['gap',68,74],['phase',81,86]], hazards:[['bar',51],['laser',78]], portals:[34,45], tip:'Keep your heading through the portal. Land beyond the spring gap before the phase bridge.' },
+    { name:'Neon Lockdown', color:'#ff427a', path:[[0,4],[0,3],[0,3.2],[2,3.2],[2,3.1],[-1,3.1],[-1,3],[0,3],[0,4]], zones:[['phase',14,19],['boost',24,28],['gap',31,36],['crumble',43,54],['high',57,67],['gap',78,82]], hazards:[['sweepLaser',21],['wall',39],['shuttle',48],['bar',63,0,1.1],['blocks',70],['laser',85]], powerAt:56, extraPowers:[[13,17],[40,18],[68,2]], dark:true, tip:'Use Ghost Mode for the opening lasers and Mini Mode for the raised sweeper.' },
+    { name:'Neon Crown', color:'#ffee83', path:[[0,4],[0,3],[1,3],[1,3],[-1,3],[-1,3],[1,3],[1,3],[1,4]], zones:[['wind',12,24],['gap',19,24],['boost',27,30],['crumble',31,41],['phase',45,50],['ramp',54,56],['gap',59,63],['boost',68,72],['loop',74,88]], hazards:[['hammer',27],['bar',38],['wall',49],['shuttle',65],['laser',90]], portals:[41,44], extraPowers:[[49,2]], tip:'Everything comes together here. Dodge the final shuttle and carry the last boost into the crown loop.' }
+  );
+
+  const worlds = [
+    { name:'Electric Skyline', color:'#64fcfa', sky:'#161650', glow:'#b13be8', road:'#263e63', scenery:'city', surface:'rail', hazards:['shuttle','bar','laser'], power:2 },
+    { name:'Ember Forge', color:'#ff9a50', sky:'#431439', glow:'#fd6545', road:'#4c2945', scenery:'forge', surface:'belt', hazards:['piston','wreck','bar'], power:3 },
+    { name:'Crystal Drift', color:'#9deaff', sky:'#202f70', glow:'#4caeee', road:'#294770', scenery:'ice', surface:'ice', hazards:['shuttle','laser','bar'], power:11 },
+    { name:'Borealis Divide', color:'#9affb3', sky:'#14384f', glow:'#54c9aa', road:'#1d4756', scenery:'aurora', surface:'wind', hazards:['drone','bar','sweepLaser'], power:7 },
+    { name:'Ultraviolet Vault', color:'#e2a6ff', sky:'#3d1a6b', glow:'#954bed', road:'#372951', scenery:'gravity', surface:'low', hazards:['laser','ring','bar'], power:13 },
+    { name:'Turbo Carnival', color:'#ff78be', sky:'#4f165b', glow:'#f037a8', road:'#522851', scenery:'arcade', surface:'rubber', hazards:['bumper','bar','shuttle'], power:12 },
+    { name:'Chrome Abyss', color:'#82aeff', sky:'#131f59', glow:'#6865f2', road:'#233354', scenery:'trench', surface:'mag', hazards:['laser','repulsor','bar'], power:7 },
+    { name:'Sundown Ruins', color:'#ffc075', sky:'#572044', glow:'#f04b72', road:'#503146', scenery:'ruins', surface:'crumble', hazards:['hammer','laser','bar'], power:19 },
+    { name:'Starglass Circuit', color:'#ffa1f6', sky:'#291858', glow:'#8b3fee', road:'#352653', scenery:'orbit', surface:'phase', hazards:['drone','sweepLaser','bar'], power:17 },
+    { name:'Event Horizon', color:'#ffdd90', sky:'#45163e', glow:'#ff556f', road:'#3c264a', scenery:'void', surface:'beam', hazards:['bar','laser','sweepLaser'], power:4 }
+  ];
+
+  const expansionSize = 500;
+  const levelsPerWorld = 50;
+  const originalCourseCount = courses.length;
+
+  function makeExpansionLevel(index) {
+    const world = worlds[Math.floor(index / levelsPerWorld)];
+    const rank = index % levelsPerWorld + 1;
+    const difficulty = index / (expansionSize - 1);
+    const wave = Math.sin(index * 1.67);
+    const width = 2.52 - difficulty * 1.43;
+    const bend = 1.4 + difficulty * 2.8;
+    const slope = 0.25 + difficulty * 0.84;
+    const gapA = 26 + (index % 4);
+    const gapB = 61 + (index * 7 % 4);
+    const lengthA = 3 + Math.floor(difficulty * 2.1);
+    const lengthB = 4 + Math.floor(difficulty * 2.1);
+    const turn = index % 2 === 0 ? 1 : -1;
+    const center = (distance, scale) => Math.sin(index * 0.61 + distance) * bend * scale;
+    const landingRoom = ['arcade','trench'].includes(world.scenery) ? 0.84 : 0.23;
+    const path = [
+      [0, width + 1.15, 0],
+      [center(0.3, 0.48), width + 0.37, slope * 0.45],
+      [center(1.1, 0.62), width + 0.11, slope],
+      [center(1.1, 0.62) + turn * 0.38, width, slope + 0.13],
+      [center(2.45, 0.82), width + 0.28, slope * 1.3],
+      [center(3.4, 0.57), width + 0.12, slope * 1.62],
+      [center(3.4, 0.57) + wave * 0.57, width, slope * 1.82],
+      [center(4.55, 0.58), width + landingRoom, slope * 2.02],
+      [center(5.15, 0.42), width + landingRoom + 0.82, slope * 2.2]
+    ];
+    const zones = [['gap', gapA, gapA + lengthA], ['gap', gapB, gapB + lengthB]];
+    const surfaceStart = 12 + index % 3;
+    if (world.surface === 'low') zones.push(['low', gapA - 1, gapA + lengthA + 3]);
+    else if (world.surface === 'phase') zones.push(['phase', 17, 20]);
+    else zones.push([world.surface, surfaceStart, 22, turn]);
+    if (world.surface === 'ice') zones.push(['grip', 22, 25]);
+    if (world.surface === 'phase') zones.push(['low', 42, 52]);
+    if (world.surface === 'crumble') zones.push(['crumble', 47, 55]);
+    if (world.surface === 'rubber') zones.push(['guard', 8, 25], ['guard', 73, 91]);
+    if (world.surface === 'mag') zones.push(['guard', 76, 88]);
+    if (index % 3 === 0) zones.push(['boost', 53, 56], ['ramp', gapB - 2, gapB]);
+    else if (index % 3 === 1) zones.push(['spring', gapB - 2, gapB - 1]);
+    if (world.scenery === 'void' && index % 4 === 0) zones.push(['boost', 71, 74], ['loop', 75, 88]);
+    else if (index % 5 === 0) {
+      const phaseStart = world.surface === 'ice' ? 86 : 84;
+      zones.push(['phase', phaseStart, phaseStart + 3]);
+    }
+    if (index % 4 === 1 && index % 5 !== 0) zones.push(['crumble', 82, 88]);
+
+    const mainHazard = world.hazards[index % world.hazards.length];
+    const earlyZ = world.surface === 'phase' ? 12 : world.surface === 'rubber' ? 12 :
+      world.surface === 'low' ? 14 + index % 3 : 17 + index % 3;
+    const hazards = [[mainHazard, earlyZ, turn * width * 0.21]];
+    if (index % 4 !== 0 || index > 120) hazards.push(['bar', 46 + index % 4]);
+    if (!zones.some(([kind]) => kind === 'loop')) hazards.push([world.hazards[(index + 1) % 3], index % 5 === 0 ? 76 : 79 + index % 3]);
+    return {
+      name: `${world.name} ${String(rank).padStart(2,'0')}`,
+      color: world.color, world, path, zones, hazards, power: world.power,
+      powerAt: 7, stars: [10, 38, 89], tempo: 1 + difficulty * 0.38,
+      windScale: 0.55, difficulty,
+      tip: `Clear jumps at ${gapA} and ${gapB}. ${index % 3 === 1 ? 'Use the spring on the second jump.' : 'Line up your landing before takeoff.'}`
+    };
+  }
+
+  for (let i = 0; i < expansionSize; i++) courses.push(makeExpansionLevel(i));
+
+  const skins = [
+    { name: 'Synth Core', cost: 0, shades: ['#d8fffb','#1b7f99','#142743','#0b0b23'] },
+    { name: 'Chromed Mercury', cost: 5, shades: ['#ffffff','#a6ffff','#6d6497','#36263c'] },
+    { name: 'Solar Flare', cost: 12, shades: ['#fff8a0','#ffaf38','#f44553','#681751'] },
+    { name: 'Galaxy Glass', cost: 20, shades: ['#f0d7ff','#955fff','#492080','#1b1139'] },
+    { name: 'Cyber Circuit', cost: 30, shades: ['#dffaff','#514575','#222436','#130c26'] },
+    { name: 'Candy Prism', cost: 45, shades: ['#ffffff','#ffacea','#764fff','#25e9cb'] }
+  ];
+  const coinSkins = [
+    ['Red Matte',100,'matte','#ff6259','#852d40'],
+    ['Blue Gloss',100,'gloss','#57c5ff','#142c8d'],
+    ['Neon Green',100,'neon','#8fff50','#1b7438'],
+    ['Bright Yellow',100,'bright','#ffe85b','#d07d1d'],
+    ['Wooden Marble',150,'wood','#ddaa64','#542c29'],
+    ['Tennis Ball',150,'tennis','#dcf54d','#577a1e'],
+    ['Basketball',150,'basket','#fa9945','#8b3c24'],
+    ['Soccer Ball',150,'soccer','#f7fbff','#8191a6'],
+    ['Baseball',200,'baseball','#fff3d4','#a69889'],
+    ['8-Ball',250,'eight','#555b76','#090817'],
+    ['Checkerboard',300,'checks','#f1e9ff','#535371'],
+    ['Polka Dots',300,'dots','#ff8dc7','#9b3480'],
+    ['Camo',350,'camo','#a5b277','#404a37'],
+    ['Zebra Stripes',350,'zebra','#fffdf2','#8a8fa6'],
+    ['Tiger Stripes',400,'tiger','#ff9e42','#ac361c'],
+    ['Watermelon',400,'melon','#93df63','#124b38'],
+    ['Donut',450,'donut','#ff8db8','#a84648'],
+    ['Cookie',450,'cookie','#efb96e','#824928'],
+    ['Beach Ball',500,'beach','#fff6ed','#a2a4d1'],
+    ['Bowling Ball',600,'bowling','#996bff','#352056'],
+    ['Cyber Grid',750,'grid','#4871bf','#111939'],
+    ['Laser Pulse',800,'laser','#ff448d','#3b113e'],
+    ['Circuit Board',850,'circuit','#57c99b','#134c48'],
+    ['Neon Pink Glow',900,'neon','#ff56d5','#801b75'],
+    ['Holo Sphere',1000,'holo','#94fbf3','#592a9d'],
+    ['Forcefield Bubble',1100,'shield','#5feaff','#254281'],
+    ['Chrome Mirror',1200,'chrome','#e7f9ff','#475377'],
+    ['Glitch Matrix',1300,'glitch','#4de0ec','#27174b'],
+    ['Reactor Core',1400,'reactor','#ddff83','#405536'],
+    ['Plasma Orb',1500,'plasma','#ff9af0','#5727a1'],
+    ['Earth Globe',1750,'earth','#50bbff','#1a3069'],
+    ['Moon Crater',1800,'moon','#d9d9e7','#565c78'],
+    ['Ice Crystal',2000,'ice','#b7f5ff','#3066aa'],
+    ['Magma Rock',2200,'magma','#f97849','#422135'],
+    ['Toxic Slime',2300,'slime','#b8fc59','#376831'],
+    ['Lightning Ball',2500,'lightning','#8ab9ff','#30258c'],
+    ['Gas Giant (Jupiter)',2600,'jupiter','#ffd0a2','#9c6458'],
+    ['Ringed Planet (Saturn)',2800,'saturn','#fadd9f','#937e73'],
+    ['Sunburst',2900,'sun','#ffe887','#e95a2d'],
+    ['Black Hole',3000,'hole','#563563','#080817'],
+    ['Disco Ball',3500,'disco','#e4f7ff','#48496e'],
+    ['Eyeball',4000,'eye','#fff8ea','#c4a7b8'],
+    ["Jack-o'-Lantern",4200,'pumpkin','#ffac44','#b23b20'],
+    ['Snow Globe',4500,'snow','#90d9ff','#354483'],
+    ['Clockwork Gears',5000,'gears','#efbd73','#624043'],
+    ['Fishbowl',5500,'fish','#93efff','#226788'],
+    ['Hamster Ball',6000,'hamster','#a4ddff','#4b5090'],
+    ['Solid Gold',7500,'gold','#ffe994','#9c5c24'],
+    ['Diamond',8500,'diamond','#dcfaff','#7889e8'],
+    ['Galaxy Void',10000,'galaxy','#b68bff','#170e3e']
+  ];
+  const shopStart = skins.length;
+  for (const [name,coins,pattern,light,dark] of coinSkins) {
+    skins.push({ name, coins, pattern, shades: [light, light, dark, '#100d24'] });
+  }
+  const trails = ['Laser Ribbon', 'Pixel Dust', 'Starlight Sparks', 'Plasma Arc'];
+  const trailCosts = [0, 10, 25, 40];
+  const powers = [
+    ['Elastic Bounce','✦'], ['Overdrive','»'], ['Shield Guard','⬡'], ['Pulse Shockwave','◉'],
+    ['Double Jump','⇈'], ['Heavy Anchor','⚓'], ['Slow-Motion Field','◷'], ['Auto-Align Assist','◎'],
+    ['Magnet Pull','⊂'], ['Respawn Anchor','⚑'], ['Featherweight Float','≈'], ['Ice-Skate Grip','❄'],
+    ['Turbo Drift','ϟ'], ['Air Brake','↟'], ['Mini Mode','◌'], ['Giant Mode','●'],
+    ['Star Multiplier','2×'], ['Ghost Mode','◇'], ['Neon Overcharge','☀'], ['Chrono Reset','↶']
+  ];
+  const powerColors = ['#63ffe3','#ff9ef4','#ffe581'];
+  const zoneColors = {
+    boost:'#fff078', ramp:'#ffb155', belt:'#ffaf5c', spring:'#92ffa1', ice:'#bcf3ff', grip:'#72739c',
+    rubber:'#7effa5', beam:'#7bdfff', wind:'#d7fff7', gear:'#ffc96c', mag:'#4df8ff',
+    phase:'#78fff4', crumble:'#d8a8b7', quarter:'#bcd9ff', half:'#f48fff', low:'#b18bff',
+    high:'#ffc36d', zero:'#e1c3ff', seesaw:'#68ffcd', updraft:'#ffd26d', down:'#ff7ea9',
+    switch:'#ffe37a', bridge:'#99ffec', sand:'#ceb283', lift:'#8adfff', loop:'#ff91fb', guard:'#bdffff', chute:'#ff9aff'
+  };
+  const radius = 0.58;
+  const step = 1 / 60;
+  const finish = 92;
+  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const fraction = n => n - Math.floor(n);
+  let up = Math.cos(0.65);
+  let down = Math.sin(0.65);
+  let courseIndex = 0;
+  let level, tiles, gems, hazards, pickups, collapse, loopZone;
+  let checkpoint, elapsed, hazardTime, time = 0, bridgeUntil, collapseClock;
+  let collected, points, power, boostUntil, jumpQueued, canDouble, hoverTime, loopStarted;
+  let lastPad, history, lastPulse, drift, pickupTone, lastStarTime, impact, bumpUntil;
+  let attract = true;
+  let transition = 0;
+  let drawerType = '';
+  let botEnabled = false;
+  let botRun = false;
+  let botStuntUntil = 0;
+  let botAirReady = 0;
+  let botTurn = 1;
+  let botLastStunt = -10;
+  let earnedCoins = 0;
+  const botChord = new Set();
+  let garageAngle = 0;
+  let surfaceSpin = 0;
+  let previewSkin, previewTrail;
+  let width, height, focal;
+  let mode = 'front';
+  const initialSave = { results: {}, coins: 0, ownedSkins: [], skin: 0, trail: 0, audio: true, camera: 1, next: 0 };
+  let save = { ...initialSave };
+  try {
+    const previousSave = JSON.parse(localStorage.getItem('aether-sphere-v1'));
+    if (previousSave && typeof previousSave.results === 'object' && previousSave.results) {
+      save = { ...initialSave, ...previousSave };
+      save.skin = skins[save.skin] ? save.skin : 0;
+      save.trail = trails[save.trail] ? save.trail : 0;
+      save.next = courses[save.next] ? save.next : 0;
+      save.camera = [0, 1, 2].includes(save.camera) ? save.camera : 1;
+      save.coins = Number.isSafeInteger(save.coins) && save.coins >= 0 ? save.coins : 0;
+      save.ownedSkins = Array.isArray(save.ownedSkins) ?
+        [...new Set(save.ownedSkins.filter(id => Number.isInteger(id) && id >= shopStart && skins[id]))] : [];
+      if (save.skin >= shopStart && !save.ownedSkins.includes(save.skin)) save.skin = 0;
+    }
+  } catch {}
+
+  function storeSave() {
+    try { localStorage.setItem('aether-sphere-v1', JSON.stringify(save)); } catch {}
+  }
+
+  function totalStars() {
+    return courses.reduce((total, _, index) => total + (save.results[index]?.stars?.length || 0), 0);
+  }
+
+  function trackAt(z) {
+    if (attract) return { x: 0, width: 5.4, y: 0 };
+    if (z < -6 || z > 96) return null;
+    const row = clamp(Math.floor(z / 12), 0, 7);
+    const t = clamp(z / 12 - row, 0, 1);
+    const [x1, w1, y1 = 0] = level.path[row];
+    const [x2, w2, y2 = 0] = level.path[row + 1];
+    return { x: lerp(x1,x2,t), width: lerp(w1,w2,t), y: lerp(y1,y2,t) };
+  }
+
+  function zonesAt(z) {
+    return attract ? [] : level.zones.filter(([, start, end]) => z >= start && z < end);
+  }
+
+  function hasZone(z, type) {
+    return zonesAt(z).some(([kind]) => kind === type);
+  }
+
+  function phaseAt(z) {
+    const zone = zonesAt(z).find(([type]) => type === 'phase');
+    return fraction(hazardTime / 3 + (zone?.[1] || 0) * 0.136) * 3;
+  }
+
+  function floorAt(x, z) {
+    const track = trackAt(z);
+    if (!track) return null;
+    const section = zonesAt(z);
+    const has = type => section.some(([id]) => id === type);
+    const shortcut = shortcutAt(z);
+    if (shortcut && Math.abs(x - shortcut.x) <= shortcut.width && ball.y - ballRadius() >= shortcut.y - 0.32) {
+      return shortcut.y;
+    }
+    if (!attract) {
+      for (const hazard of hazards) {
+        if (hazard.kind !== 'shuttle' || Math.abs(z - hazard.z) > 0.8) continue;
+        const pose = hazardPose(hazard);
+        if (Math.abs(x - pose.x) <= pose.sx && ball.y - ballRadius() >= pose.y + 0.48) return pose.y + 0.78;
+      }
+    }
+    const deck = !attract && level.deck;
+    if (deck && z >= deck[0] && z < deck[1] && Math.abs(x - track.x - deck[2]) <= deck[3]) {
+      if (ball.y >= track.y + deck[4] + ballRadius() - 0.17) return track.y + deck[4];
+    }
+    const offset = x - track.x;
+    if (Math.abs(offset) > track.width) return null;
+    if (has('gap') || (has('bridge') && bridgeUntil <= hazardTime) || (has('phase') && phaseAt(z) >= 2.3)) return null;
+    if (has('crumble') && crumbleAge(x, z, track) >= 1.2) return null;
+    return profileHeight(track, z, offset / track.width);
+  }
+
+  function shortcutAt(z) {
+    if (attract || !level.shortcut) return null;
+    const [start,end,side] = level.shortcut;
+    if (z < start || z > end) return null;
+    const track = trackAt(z);
+    const lift = Math.sin(Math.PI * (z - start) / (end - start));
+    return { x: track.x + side - lift * 1.55, y: track.y + lift * 1.23, width: 0.76 };
+  }
+
+  function profileHeight(track, z, side) {
+    const has = type => hasZone(z, type);
+    if (has('lift')) {
+      const [, start, end] = zonesAt(z).find(([type]) => type === 'lift');
+      const edge = clamp(Math.min(z - start, end - z) / 3, 0, 1);
+      return track.y + edge * 2.9 * (0.5 - 0.5 * Math.cos(hazardTime * Math.PI / 2.8));
+    }
+    if (has('seesaw')) {
+      const [, start, end] = zonesAt(z).find(([type]) => type === 'seesaw');
+      const position = clamp((ball.z - (start + end) / 2) / ((end - start) / 2), -1, 1);
+      const influence = Math.abs(ball.z - (start + end) / 2) < end - start ? position : 0;
+      const hinge = clamp(Math.min(z - start, end - z) / 2.6, 0, 1);
+      return track.y - (z - (start + end) / 2) * influence * hinge * 0.11 + side * side * 0.12 * hinge;
+    }
+    if (has('mag')) {
+      const [, start, end, bank = 1] = zonesAt(z).find(([type]) => type === 'mag');
+      const turn = Math.sin((z - start) / (end - start) * Math.PI);
+      return track.y + 1.85 * side ** 2 + bank * side * turn * 1.7;
+    }
+    if (has('half') || has('quarter')) return track.y + 2.6 * side ** 2;
+    if (has('chute')) return track.y + 0.62 * side ** 2;
+    if (has('rail')) return track.y + Math.max(0, 0.26 - Math.abs(side) * 1.9);
+    return track.y;
+  }
+
+  function laneAt(x, track) {
+    return clamp(Math.floor(((x - track.x) / track.width + 1) * 1.5), 0, 2);
+  }
+
+  function crumbleAge(x, z, track) {
+    const started = collapse.get(Math.floor(z) * 3 + laneAt(x, track));
+    return started === undefined ? 0 : collapseClock - started;
+  }
+
+  const stars = Array.from({ length: 88 }, (_, i) => ({
+    x: ((i * 137 + i * i * 13) % 997) / 997,
+    y: ((i * 89 + i * i * 17) % 991) / 991,
+    size: i % 7 === 0 ? 1.7 : 0.8
+  }));
+  const ball = { x: 0, y: radius, z: 0, vx: 0, vz: 0, vy: 0, falling: false };
+  const trail = [];
+  const camera = { x: 0, y: 8, z: -10.5 };
+  const originalSpots = [
+    [0, 0, -1], [0, 0, 1], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0]
+  ];
+  let spots = originalSpots.map(spot => [...spot]);
+
+  function resize() {
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    focal = Math.min(height * 1.05, width * 1.12);
+  }
+
+  function updateCounter() {
+    gemCounter.textContent = `★ ${collected} / 3`;
+  }
+
+  function clearInput() {
+    keys.clear();
+    pointers.clear();
+    jumpQueued = false;
+    padButtons.forEach(button => button.classList.remove('active'));
+  }
+
+  function formatTime(seconds) {
+    return seconds < 60 ? `${seconds.toFixed(2)}s` : `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
+  }
+
+  function refreshMenu() {
+    const total = totalStars();
+    byId('total').textContent = `★ ${total} / ${courses.length * 3}`;
+    byId('wallet').textContent = `◉ ${save.coins.toLocaleString('en-US')} coins`;
+    byId('skin-tag').textContent = skins[save.skin].name;
+    byId('play').textContent = botEnabled ? 'Play with bot' : (Object.keys(save.results).length ? 'Continue' : 'Play');
+    byId('audio').textContent = save.audio ? '♫' : '♪ ×';
+    byId('audio').setAttribute('aria-pressed', String(save.audio));
+    byId('camera-setting').textContent = ['◉ Soft', '◉ Normal', '◉ Quick'][save.camera];
+    byId('camera-setting').setAttribute('aria-label', `Camera sensitivity: ${['Soft', 'Normal', 'Quick'][save.camera]}`);
+  }
+
+  function show(next) {
+    mode = next;
+    clearInput();
+    const front = next === 'front';
+    byId('front').hidden = !front;
+    byId('race-hud').hidden = front;
+    byId('pad').hidden = next !== 'playing';
+    byId('hint').hidden = next !== 'playing';
+    overlay.hidden = front || next === 'playing';
+    byId('effect').hidden = front || !power;
+    byId('stunt').hidden = next !== 'playing' || !botEnabled || elapsed >= botStuntUntil;
+    pauseButton.disabled = next !== 'playing' && next !== 'paused';
+    pauseButton.textContent = next === 'paused' ? 'Resume' : 'Pause';
+    if (front) {
+      refreshMenu();
+      return;
+    }
+    if (next === 'playing') return;
+    const copy = {
+      paused: ['Paused', level.name, 'Resume'],
+      lost: ['Off the edge!', checkpoint.z > 0 ? 'Your checkpoint is ready.' : level.tip, 'Try again'],
+      won: ['Level cleared!', `+${earnedCoins} coins · ${save.coins} total  ·  ★ ${collected} / 3${botRun ? '  ·  Bot run' : `  ·  ${formatTime(elapsed)}`}${points > collected ? `  ·  ${points} points` : ''}`,
+        courseIndex + 1 < courses.length ? 'Next course' : 'Roll again']
+    };
+    [message.textContent, details.textContent, action.textContent] = copy[next];
+    action.focus();
+  }
+
+  function rememberFinish() {
+    if (mode !== 'playing') return;
+    const old = save.results[courseIndex];
+    const earned = gems.flatMap((gem, index) => gem.taken ? [index] : []);
+    earnedCoins = rewardFor(courseIndex) + earned.length * 3;
+    save.coins += earnedCoins;
+    save.results[courseIndex] = {
+      stars: [...new Set([...(old?.stars || []), ...earned])].slice(0, 3),
+      best: botRun ? old?.best ?? null : Math.min(elapsed, old?.best ?? Infinity)
+    };
+    save.next = Math.max(save.next, Math.min(courseIndex + 1, courses.length - 1));
+    storeSave();
+    sound([523, 659, 784, 1047]);
+    show('won');
+  }
+
+  function rewardFor(index) {
+    return index < originalCourseCount ? 10 + Math.floor(index / 5) * 5 : 50 + (index - originalCourseCount) * 2;
+  }
+
+  function openFront() {
+    attract = true;
+    transition = 0;
+    impact = 0;
+    power = null;
+    boostUntil = 0;
+    closeDrawer();
+    Object.assign(ball, { x: 0, y: radius, z: 0, vx: 0, vy: 0, vz: 10, grounded: true });
+    Object.assign(camera, { x: -1.6, y: 6, z: -9 });
+    trail.length = 0;
+    show('front');
+  }
+
+  function startCourse(index) {
+    courseIndex = index;
+    level = courses[index];
+    loopZone = level.zones.find(([kind]) => kind === 'loop');
+    botRun = botEnabled;
+    earnedCoins = 0;
+    attract = false;
+    transition = 1;
+    const resumeCamera = mode === 'front';
+    if (!resumeCamera) transition = 0;
+    elapsed = hazardTime = collapseClock = bridgeUntil = collected = points = 0;
+    boostUntil = 0;
+    power = null;
+    pickupTone = 0;
+    lastStarTime = -10;
+    impact = 0;
+    bumpUntil = 0;
+    lastPad = '';
+    collapse = new Map();
+    checkpoint = { x: level.path[0][0], y: level.path[0][2] || 0, z: 0 };
+    const placements = level.stars || [12, 45, 80];
+    gems = placements.map((placement, index) => {
+      const [z, offset = 0, rise = 0] = Array.isArray(placement) ? placement : [placement];
+      const track = trackAt(z);
+      return { z, x: track.x + offset, y: track.y + rise, taken: false, index };
+    });
+    const newPowers = [7,2,8,11,13,1,6,4,12,4,14,9,3,17,7,15,12,10,14,19];
+    const powerId = level.power ?? (index < powers.length ? index : newPowers[index - powers.length]);
+    const powerLocations = level.powerAt ? [[level.powerAt,powerId]] : [[9,powerId],[62,powerId]];
+    if (courseIndex === 14) powerLocations.unshift([15,17],[43,18]);
+    if (courseIndex === 15) powerLocations.push([47,5]);
+    powerLocations.push(...(level.extraPowers || []));
+    pickups = powerLocations.map(([z,kind]) => ({ z, x: trackAt(z).x, y: trackAt(z).y, taken: false, kind }));
+    hazards = (level.hazards || []).map(([kind, z, offset = 0, extra = 0], index) => ({ kind, z, offset, extra, index, cooldown: 0 }));
+    tiles = Array.from({ length: 102 }, (_, i) => makeTile(i - 6));
+    closeDrawer();
+    respawn();
+    byId('sector').textContent = `${index + 1} · ${level.name}`;
+    byId('hint').textContent = level.tip;
+    updateCounter();
+    show('playing');
+  }
+
+  function respawn() {
+    Object.assign(ball, { x: checkpoint.x, y: checkpoint.y + radius, z: checkpoint.z,
+      vx: 0, vy: 0, vz: 0, grounded: true });
+    Object.assign(camera, { x: ball.x, y: ball.y + 7, z: ball.z - 10.5 });
+    spots = (checkpoint.spots || originalSpots).map(spot => [...spot]);
+    trail.length = 0;
+    history = [];
+    power = null;
+    boostUntil = 0;
+    canDouble = false;
+    hoverTime = 0;
+    lastPulse = 0;
+    drift = 0;
+    lastPad = '';
+    loopStarted = false;
+    bumpUntil = elapsed + 0.9;
+    botAirReady = elapsed;
+    botLastStunt = elapsed - 2;
+    botStuntUntil = elapsed;
+    collapse.clear();
+    hazards.forEach(hazard => { hazard.cooldown = 0; });
+    show('playing');
+  }
+
+  function togglePause() {
+    if (mode === 'playing') show('paused');
+    else if (mode === 'paused') show('playing');
+  }
+
+  function toggleBot() {
+    botEnabled = !botEnabled;
+    if (botEnabled && (mode === 'playing' || mode === 'paused')) botRun = true;
+    byId('bot-toggle').setAttribute('aria-pressed', String(botEnabled));
+    if (mode === 'playing' && botEnabled) {
+      botAirReady = elapsed;
+      botStunt('STUNT BOT ONLINE');
+    } else byId('stunt').hidden = true;
+    if (mode === 'front') byId('play').textContent = botEnabled ? 'Play with bot' :
+      (Object.keys(save.results).length ? 'Continue' : 'Play');
+  }
+
+  function botStunt(name) {
+    if (!botEnabled) return;
+    botStuntUntil = elapsed + 1.05;
+    botLastStunt = elapsed;
+    botTurn *= -1;
+    byId('stunt').textContent = name;
+    byId('stunt').hidden = false;
+  }
+
+  function botVault(name, height, speed) {
+    botStunt(name);
+    ball.grounded = false;
+    ball.vy = Math.max(ball.vy, height);
+    ball.vz = Math.max(ball.vz, speed);
+    botAirReady = elapsed + 0.48;
+  }
+
+  function botSteering(track) {
+    const speed = Math.max(0, ball.vz);
+    const aimZ = Math.min(95, ball.z + 0.75 + speed * 0.12);
+    const ahead = trackAt(aimZ);
+    if (!track || !ahead) return 0;
+    const edge = Math.min(track.width, ahead.width);
+    let target = ahead.x;
+    let jump = null;
+    const switchAhead = level.zones.find(([kind, start, end]) =>
+      kind === 'switch' && start < ball.z + 5 && end > ball.z);
+    const hardPads = level.zones.filter(([kind]) => ['gap','phase','bridge'].includes(kind));
+    const takeoff = 0.57 + speed * 0.074;
+    for (const [kind, start, end] of hardPads) {
+      if (switchAhead && kind === 'bridge') continue;
+      if (end <= ball.z || start > ball.z + takeoff) continue;
+      if (kind === 'phase' && phaseAt(Math.max(start + 0.001, ball.z)) < 1.55) continue;
+      if (kind === 'bridge' && bridgeUntil > hazardTime + 0.6) continue;
+      jump = kind === 'gap' ? 'GAP FLIP' : (kind === 'phase' ? 'PHASE VAULT' : 'BRIDGE JUMP');
+    }
+
+    for (const hazard of hazards) {
+      if (Math.abs(hazard.z - ball.z) > 9) continue;
+      const pose = hazardPose(hazard, hazardTime + 0.27);
+      const distance = pose.z - ball.z;
+      if (distance < 0.45 || distance > 4.2 || switchAhead) continue;
+      if (hazard.kind === 'ring' && distance < 2.4) jump ||= 'RING TRICK';
+      if (!pose.active) continue;
+      if (pose.line || pose.doors || ['shuttle','blocks'].includes(hazard.kind)) {
+        if (distance < takeoff + 0.85 && !(hazard.kind === 'bar' && power?.id === 14 && pose.y - track.y > 0.9)) {
+          jump ||= pose.line ? 'LASER HOP' : 'TRAFFIC VAULT';
+        }
+        continue;
+      }
+      if (Math.abs(pose.x - target) < (pose.sx || pose.r) + 0.62 && edge > 1.85) {
+        const lane = pose.x <= ahead.x ? 1 : -1;
+        const dodge = Math.min(edge * 0.59, pose.sx + 0.74);
+        target = ahead.x + lane * dodge;
+      }
+      if (distance < 2 && hazard.kind === 'bumper' && Math.abs(ball.x - pose.x) < 0.65 && elapsed - botLastStunt > 0.5) {
+        botStunt('PINBALL POP');
+      }
+    }
+
+    if (ball.grounded && jump && speed > 2) {
+      botVault(jump, jump === 'LASER HOP' ? 7.6 : 8.8, 11);
+    } else if (!ball.grounded && elapsed > botAirReady && !loopStarted &&
+      ball.vy < -2.4 && ball.y - track.y - ballRadius() < 1.35) {
+      const landingZ = Math.min(95, ball.z + Math.max(1.25,speed * 0.18));
+      const landing = trackAt(landingZ);
+      const landingFloor = floorAt(landing.x,landingZ);
+      const travelFloor = floorAt(ahead.x,aimZ);
+      if (landingFloor === null || travelFloor === null ||
+        ball.y - ballRadius() < Math.min(track.y,landing.y) - 0.26) {
+        botVault('MID-AIR KICK', 6.6, 13.1);
+      }
+    }
+
+    if (ball.grounded && speed > 7 && elapsed > botLastStunt + 3.2 &&
+      hasZone(ball.z,'rubber') && !jump) botVault('RUBBER BACKFLIP', 9.7, 10);
+
+    // Pick a line inside the next bend and counter lateral momentum.
+    const safe = Math.max(0.3, edge - 0.42);
+    target = clamp(target, ahead.x - safe, ahead.x + safe);
+    return clamp((target - ball.x) * 1.35 - ball.vx * 0.22, -1, 1);
+  }
+
+  function directionHeld(direction) {
+    for (const key of keys) if (controls[key] === direction) return true;
+    for (const button of pointers.values()) {
+      if (controls[button.dataset.key] === direction) return true;
+    }
+    return false;
+  }
+
+  function ballRadius() {
+    return radius * (power?.id === 14 ? 0.5 : power?.id === 15 ? 1.75 : 1);
+  }
+
+  let audioContext;
+  function sound(notes, volume = 0.055) {
+    if (!save.audio) return;
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      audioContext ||= new Audio();
+      if (audioContext.state !== 'running') audioContext.resume().catch(() => {});
+      notes.forEach((hz, index) => {
+        const oscillator = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+        const start = audioContext.currentTime + index * 0.075;
+        oscillator.type = 'triangle';
+        oscillator.frequency.value = hz;
+        gain.gain.setValueAtTime(volume, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.19);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(start);
+        oscillator.stop(start + 0.2);
+      });
+    } catch {}
+  }
+
+  function collectStar(gem) {
+    gem.taken = true;
+    collected++;
+    points += power?.id === 16 ? 2 : 1;
+    if (elapsed - lastStarTime > 2) pickupTone = 0;
+    const tone = [523, 587, 659, 784, 880][pickupTone++ % 5];
+    sound(power?.id === 16 ? [tone, tone * 1.5] : [tone]);
+    lastStarTime = elapsed;
+    updateCounter();
+  }
+
+  function setPower(id) {
+    const duration = id === 19 ? 10 : 8;
+    const size = ballRadius();
+    power = { id, until: elapsed + duration, duration };
+    ball.y += ballRadius() - size;
+    canDouble = id === 4;
+    hoverTime = 1.5;
+    lastPulse = elapsed - 2;
+    sound([440, 660], 0.04);
+  }
+
+  function updatePower() {
+    if (power && elapsed >= power.until) {
+      const size = ballRadius();
+      power = null;
+      ball.y += ballRadius() - size;
+    }
+    const effect = byId('effect');
+    effect.hidden = !power;
+    if (!power) return;
+    byId('anchor').hidden = power.id !== 9;
+    byId('effect-name').textContent = powers[power.id][0];
+    byId('effect-ring').style.setProperty('--charge', `${(power.until - elapsed) / power.duration * 360}deg`);
+  }
+
+  function saveCheckpoint(z, x, y) {
+    checkpoint = { z, x, y, spots: spots.map(spot => [...spot]) };
+    sound([392, 523, 784], 0.045);
+  }
+
+  function placeAnchor() {
+    if (mode === 'playing' && power?.id === 9 && ball.grounded && !hasZone(ball.z, 'crumble')) {
+      saveCheckpoint(ball.z, ball.x, ball.y - ballRadius());
+      power = null;
+    }
+  }
+
+  function rescue() {
+    if (power?.id === 2) {
+      respawn();
+      return;
+    }
+    if (power?.id === 19 && history.length > 15) {
+      Object.assign(ball, history[0]);
+      power = null;
+      history.length = 0;
+      trail.length = 0;
+      return;
+    }
+    show('lost');
+  }
+
+  function engageAttract() {
+    time += step;
+    const garage = drawerType === 'garage';
+    if (garage) {
+      garageAngle += step * 0.7;
+      rollSpots(step * 0.7, step);
+    }
+    ball.z += step * 10;
+    ball.x = Math.sin(time * 0.55) * 0.8;
+    if (!garage) rollSpots(0, step * 10);
+    camera.x = ball.x - 1.9 + Math.sin(time * 0.47) * 1.1;
+    camera.y = 6 + Math.sin(time * 0.6) * 0.8;
+    camera.z = ball.z - 9;
+    addTrail();
+  }
+
+  function addTrail() {
+    if (Math.hypot(ball.vx, ball.vz) > 0.6) trail.push({ x: ball.x, y: ball.y, z: ball.z, time });
+    while (trail.length && time - trail[0].time >= 0.32) trail.shift();
+  }
+
+  function loopPoint(x, y, z) {
+    if (!attract && loopZone && z > loopZone[1] && z < loopZone[2]) {
+      const progress = (z - loopZone[1]) / (loopZone[2] - loopZone[1]);
+      const angle = progress * Math.PI * 2;
+      const track = trackAt(z);
+      const side = x - track.x;
+      const altitude = y - track.y;
+      const twist = angle + Math.sin(angle) * 0.26;
+      return { x: track.x + side * Math.cos(twist) + Math.sin(angle) * 0.8,
+        y: track.y + side * Math.sin(twist) + altitude * Math.cos(angle) + (1 - Math.cos(angle)) * 2.8,
+        z: z + Math.sin(angle) * (3.6 - altitude) };
+    }
+    return { x, y, z };
+  }
+
+  function update() {
+    if (mode === 'front') {
+      engageAttract();
+      return;
+    }
+    if (mode !== 'playing') return;
+    time += step;
+    elapsed += step;
+    if (botEnabled && elapsed >= botStuntUntil) byId('stunt').hidden = true;
+    hazardTime += step * (level.tempo || 1) * (power?.id === 6 ? 0.5 : 1);
+    collapseClock += step * (power?.id === 6 ? 0.5 : 1);
+    updatePower();
+    const r = ballRadius();
+    const previousZ = ball.z;
+    const previousBottom = ball.y - r;
+    const section = zonesAt(ball.z);
+    const zone = type => section.find(([kind]) => kind === type);
+    const ground = zone('ice') && power?.id !== 11 ? 0.989 :
+      (zone('grip') || power?.id === 11 ? 0.88 : (zone('sand') ? 0.82 : 0.958));
+    const track = trackAt(ball.z);
+    const dx = botEnabled ? botSteering(track) : Number(directionHeld('right')) - Number(directionHeld('left'));
+    const dz = botEnabled ? 1 : Number(directionHeld('up')) - Number(directionHeld('down'));
+    const force = (botEnabled ? (ball.grounded ? 33 : 28) : (ball.grounded ? 27 : 17)) *
+      (power?.id === 1 ? 1.4 : 1) / (Math.hypot(dx, dz) || 1);
+    ball.vx = (ball.vx + dx * force * step) * (ball.grounded ? ground : 0.984);
+    ball.vz = (ball.vz + dz * force * step) * (ball.grounded ? ground : 0.993);
+    const boosted = elapsed < boostUntil;
+    let speedLimit = boosted ? 22 : 13.5;
+    if (power?.id === 1) speedLimit *= 1.4;
+    if (zone('ice')) speedLimit += 3;
+    if (dz < 0 && ball.vz > 0 && power?.id !== 11 && zone('ice')) ball.vz += force * step * 0.46;
+    if (zone('belt') && ball.grounded) ball.vx += (zone('belt')[3] || 1) * 9 * step;
+    if (zone('wind') && power?.id !== 5 && power?.id !== 15) ball.vx += (zone('wind')[3] || 1) * 13 * (level.windScale || 1) * step;
+    if (track && (zone('mag') || zone('rail') || power?.id === 7)) ball.vx -= (ball.x - track.x) * (zone('mag') ? 14 : 5) * step;
+    if (track && zone('gear') && ball.grounded) {
+      const [, begin, end, sign = 1] = zone('gear');
+      ball.vx += (ball.z - (begin + end) / 2) * 2 * step * sign;
+      ball.vz -= (ball.x - track.x) * 3 * step * sign;
+    }
+    if (track && zone('seesaw') && ball.grounded && power?.id !== 5) {
+      const [, start, end] = zone('seesaw');
+      const tilt = clamp((ball.z - (start + end) / 2) / ((end - start) / 2),-1,1);
+      ball.vz += tilt * 4 * step;
+      ball.vx += (ball.x - track.x) * 1.4 * step;
+    }
+    if (track && (zone('half') || zone('quarter')) && ball.grounded) {
+      const side = (ball.x - track.x) / track.width;
+      ball.vx -= side * 10 * step;
+      if (Math.abs(side) > 0.77 && Math.sign(ball.vx) === Math.sign(side)) {
+        ball.grounded = false;
+        ball.vy = 4.8 + Math.abs(ball.vx) * 0.5;
+      }
+    }
+    if (zone('chute') && ball.grounded) ball.vz += 10 * step;
+    if (ball.grounded && !attract) {
+      for (const hazard of hazards) {
+        if (hazard.kind !== 'shuttle' || Math.abs(ball.z - hazard.z) > 0.76) continue;
+        const pose = hazardPose(hazard);
+        if (Math.abs(ball.x - pose.x) < pose.sx && ball.y - r > pose.y + 0.65) {
+          ball.x += pose.x - hazardPose(hazard,hazardTime - step).x;
+        }
+      }
+    }
+    if (power?.id === 12) {
+      if (dx && ball.vz > 7) drift = Math.min(1, drift + step * 1.5);
+      else if (drift > 0.36) {
+        boostUntil = elapsed + 0.75;
+        ball.vz += 3.5;
+        drift = 0;
+      }
+    }
+
+    const pad = zone('boost') || zone('spring') || zone('ramp') || zone('quarter') ||
+      (track && Math.abs(ball.x - track.x) < 1.45 && zone('switch'));
+    if (!pad || !ball.grounded) lastPad = '';
+    else if (`${pad[0]}:${pad[1]}` !== lastPad) {
+      lastPad = `${pad[0]}:${pad[1]}`;
+      if (pad[0] === 'boost') {
+        boostUntil = elapsed + 1.5;
+        ball.vz = Math.max(13, ball.vz + 9);
+        sound([160, 240], 0.035);
+        if (botEnabled) botStunt('TURBO DRIFT');
+      } else if (pad[0] === 'switch') {
+        bridgeUntil = hazardTime + 8;
+        sound([349, 523]);
+      } else if (pad[0] === 'spring' || ball.vz > 4.8) {
+        ball.grounded = false;
+        ball.vy = pad[0] === 'spring' ? 12.8 : 8.7;
+        if (pad[0] !== 'spring') ball.vz = Math.max(ball.vz + 2, 10.5);
+        sound([330, 520], 0.035);
+        if (botEnabled) botStunt(pad[0] === 'spring' ? 'SPRING SOMERSAULT' : 'RAMP TWIST');
+      }
+    }
+
+    if (jumpQueued) {
+      if (ball.grounded || canDouble) {
+        if (!ball.grounded) canDouble = false;
+        ball.grounded = false;
+        ball.vy = (zone('rubber') || power?.id === 0) ? 10.3 : 8.4;
+        if (power?.id === 5) ball.vy = 6;
+        sound([240, 360], 0.027);
+      }
+      jumpQueued = false;
+    }
+
+    if (zone('updraft') && (ball.grounded || ball.vy < 5.8)) {
+      ball.grounded = false;
+      ball.vy = Math.max(7.1, ball.vy + 25 * step);
+      ball.vz = Math.max(10, ball.vz);
+    }
+    if (!ball.grounded) {
+      let gravity = zone('zero') ? 0 : (zone('low') ? 10 : (zone('high') ? 43 : 23));
+      if (power?.id === 5 || power?.id === 15) gravity *= 1.55;
+      if (power?.id === 10 && ball.vy < 0) gravity *= 0.48;
+      if (zone('down')) gravity += 35;
+      if (power?.id === 13 && directionHeld('jump') && ball.vy < 0 && hoverTime > 0) {
+        hoverTime -= step;
+        ball.vy = Math.max(ball.vy, -1.7);
+        gravity = 3;
+      }
+      ball.vy -= gravity * step;
+      ball.y += ball.vy * step;
+    }
+    ball.vx = clamp(ball.vx, -12, 12);
+    ball.vz = clamp(ball.vz, -8, speedLimit);
+    ball.x += ball.vx * step;
+    ball.z += ball.vz * step;
+
+    let nextTrack = trackAt(ball.z);
+    if (nextTrack && ball.y <= nextTrack.y + r + 0.6 && hasZone(ball.z, 'guard') &&
+      Math.abs(ball.x - nextTrack.x) > nextTrack.width - 0.13) {
+      ball.x = nextTrack.x + clamp(ball.x - nextTrack.x, -nextTrack.width + 0.13, nextTrack.width - 0.13);
+      ball.vx *= -0.42;
+    }
+
+    if (nextTrack && hasZone(ball.z, 'loop')) {
+      if (!loopStarted && ball.vz >= 9) {
+        loopStarted = true;
+        if (botEnabled) botStunt('CORKSCREW');
+      }
+      if (loopStarted) {
+        ball.vz = Math.max(13, ball.vz);
+        ball.x = lerp(ball.x, nextTrack.x, 0.14);
+        ball.y = nextTrack.y + r;
+        ball.grounded = true;
+      } else if (ball.z > loopZone[1] + 2) {
+        ball.z = loopZone[1] + 2;
+        ball.vz = Math.min(0, ball.vz);
+      }
+    } else if (loopZone && previousZ >= loopZone[2] - 0.3) loopStarted = false;
+
+    if (level.portals && Math.abs(ball.z - level.portals[0]) < 0.37 && nextTrack &&
+      Math.abs(ball.x - nextTrack.x) < 2.6 && ball.y < nextTrack.y + 2.7) {
+      const offset = ball.x - nextTrack.x;
+      ball.z = level.portals[1] + 0.5;
+      nextTrack = trackAt(ball.z);
+      ball.x = nextTrack.x + offset;
+      sound([880, 523], 0.045);
+      if (botEnabled) botStunt('PORTAL SPIN');
+    }
+
+    const floor = floorAt(ball.x, ball.z);
+    if (floor === null) ball.grounded = false;
+    else if ((ball.grounded && Math.abs(floor - previousBottom) < 0.36) ||
+      (ball.vy <= 0 && ball.y - r <= floor + 0.025 && previousBottom >= floor - 0.36)) {
+      if (ball.vy < -7.5) {
+        impact = 0.24;
+        sound([105], 0.03);
+      }
+      ball.y = floor + r;
+      if (power?.id === 0 && ball.vy < -6) {
+        ball.vy *= -0.62;
+        ball.grounded = false;
+      } else {
+        ball.vy = 0;
+        ball.grounded = true;
+      }
+      if (hasZone(ball.z, 'crumble')) {
+        const tile = Math.floor(ball.z) * 3 + laneAt(ball.x, nextTrack);
+        if (!collapse.has(tile)) collapse.set(tile, collapseClock);
+      }
+    } else if (ball.grounded) {
+      if (floor > previousBottom) {
+        ball.z = previousZ;
+        ball.vz = 0;
+      } else ball.grounded = false;
+    }
+
+    if (botEnabled && nextTrack && ball.y < nextTrack.y - 0.75) {
+      const ledge = trackAt(Math.min(95,ball.z + 1.6));
+      ball.x = lerp(ball.x,ledge.x,0.23);
+      ball.y = nextTrack.y + ballRadius() - 0.28;
+      botVault('EDGE REBOUND', 7, 12.6);
+    } else if ((nextTrack && ball.y < nextTrack.y - 5.8) || ball.y < -7) {
+      rescue();
+      return;
+    }
+    if (power?.id === 19 && ball.grounded) {
+      if (history.length >= 150) history.shift();
+      history.push({ ...ball });
+    }
+    if (directionHeld('anchor')) placeAnchor();
+    if (ball.grounded && checkpoint.z < 43 && ball.z >= 43 && ball.z < 55 && !['crumble','phase','bridge','lift','seesaw'].some(kind => hasZone(ball.z,kind))) {
+      saveCheckpoint(ball.z, ball.x, ball.y - r);
+    }
+
+    for (const pickup of pickups) {
+      if (!pickup.taken && Math.hypot(ball.x - pickup.x, ball.z - pickup.z, ball.y - pickup.y - 0.75) < 1.25) {
+        pickup.taken = true;
+        setPower(pickup.kind);
+      }
+    }
+    for (const gem of gems) {
+      if (gem.taken) continue;
+      const distance = Math.hypot(ball.x - gem.x, ball.z - gem.z, ball.y - gem.y - 0.75);
+      if (distance < 1.15 + (power?.id === 15 ? 0.4 : 0)) collectStar(gem);
+      else if (power?.id === 8 && distance < 6) {
+        const pull = Math.min(0.4, step * 14 / distance);
+        gem.x = lerp(gem.x, ball.x, pull);
+        gem.z = lerp(gem.z, ball.z, pull);
+        gem.y = lerp(gem.y, ball.y - 0.75, pull);
+      }
+    }
+    checkHazards();
+    if (mode !== 'playing') return;
+    if (ball.z >= finish && nextTrack && Math.abs(ball.x - nextTrack.x) <= nextTrack.width &&
+      ball.y >= nextTrack.y && ball.y <= nextTrack.y + 3.2) {
+      rememberFinish();
+      return;
+    }
+    const flourish = botEnabled && !ball.grounded && elapsed < botStuntUntil ? Math.sin(elapsed * 16) * 0.12 * botTurn : 0;
+    rollSpots(ball.vx * step + flourish, ball.vz * step);
+    addTrail();
+    transition = Math.max(0, transition - step * 1.45);
+    impact = Math.max(0, impact - step);
+    const view = loopPoint(ball.x, ball.y, ball.z);
+    const follow = [0.044, 0.10, 0.19][save.camera];
+    camera.x += (view.x - camera.x) * follow;
+    camera.z += (view.z - 10.5 - camera.z) * 0.16;
+    camera.y += (view.y + (power?.id === 14 ? 6.7 : 7.4) - camera.y) * follow;
+  }
+
+  function rollSpots(dx, dz) {
+    const distance = Math.hypot(dx, dz);
+    if (!distance) return;
+    surfaceSpin = (surfaceSpin + (dz + dx * 0.65) / radius) % (Math.PI * 2);
+    const ax = dz / distance;
+    const az = -dx / distance;
+    const cos = Math.cos(distance / radius);
+    const sin = Math.sin(distance / radius);
+    for (const spot of spots) {
+      const [x, y, z] = spot;
+      const dot = (ax * x + az * z) * (1 - cos);
+      spot[0] = x * cos - az * y * sin + ax * dot;
+      spot[1] = y * cos + (az * x - ax * z) * sin;
+      spot[2] = z * cos + ax * y * sin + az * dot;
+    }
+  }
+
+
+  const hazardColors = {
+    piston:'#ffb04f', blocks:'#ff4688', bumper:'#ff53e4', hammer:'#ffcb64', wreck:'#ff8c50',
+    repulsor:'#ff537a', drone:'#ffa462', ring:'#8dfff7', laser:'#ff326e', sweepLaser:'#ff326e',
+    wall:'#ff8c78', bar:'#f788ff', boulder:'#ff9f6b', shuttle:'#7cfcff'
+  };
+
+  function hazardPose(hazard, clock = hazardTime) {
+    const { kind, z, offset, extra, index } = hazard;
+    const track = trackAt(z);
+    const phase = clock + index * 0.77;
+    const pose = { x: track.x + offset, z, y: track.y, r: 0.7, sx: 0.7, sz: 0.6, active: true };
+    switch (kind) {
+      case 'bumper': pose.r = 0.9; break;
+      case 'piston': {
+        const cycle = phase % 4.2;
+        pose.warning = cycle >= 1.6 && cycle < 2.2;
+        pose.active = cycle >= 2.2 && cycle < 2.82;
+        pose.y += cycle < 2.2 ? 2.6 : (pose.active ? 0.28 : lerp(0.28, 2.6, (cycle - 2.82) / 1.38));
+        if (pose.warning) pose.x += Math.sin(phase * 65) * 0.09;
+        pose.sx = track.width * 0.54;
+        break;
+      }
+      case 'hammer':
+      case 'wreck': {
+        const angle = Math.sin(phase * 1.68);
+        pose.x += angle * (track.width - 0.5);
+        pose.y += 0.65 + 2.3 * angle ** 2;
+        pose.r = kind === 'wreck' ? 0.86 : 0.82;
+        break;
+      }
+      case 'boulder': {
+        const progress = (phase % 4.7) / 4.7;
+        pose.z += 5 - progress * 12;
+        const lane = trackAt(pose.z);
+        pose.x = lane.x + offset;
+        pose.y = lane.y + 0.88;
+        pose.r = 0.86;
+        break;
+      }
+      case 'drone':
+        pose.x += Math.sin(phase * 2.6) * 1.7;
+        pose.z += Math.cos(phase * 2.6) * 1.7;
+        pose.y += 1.06;
+        pose.r = 0.46;
+        break;
+      case 'laser':
+        pose.y += 0.66;
+        pose.active = phase % 4 < 2;
+        pose.warning = phase % 4 < 0.22 || phase % 4 > 3.7;
+        pose.line = [track.width, 0];
+        break;
+      case 'sweepLaser':
+      case 'bar': {
+        const angle = phase * (kind === 'bar' ? 1.85 : 0.92);
+        const span = track.width - 0.38;
+        pose.y += kind === 'bar' ? (extra || 0.24) : 0.62;
+        pose.line = [Math.cos(angle) * span, Math.sin(angle) * span];
+        break;
+      }
+      case 'shuttle': {
+        const motion = 1 - Math.abs(fraction(phase / (3.9 + extra)) * 2 - 1);
+        pose.x += lerp(-track.width + 1, track.width - 1, clamp((motion - 0.09) / 0.82, 0, 1));
+        pose.sx = 1.24;
+        pose.sz = 0.75;
+        break;
+      }
+      case 'wall':
+        pose.sx = track.width * (0.13 + 0.3 * (0.5 + 0.5 * Math.cos(phase * 2.4)));
+        pose.doors = [-track.width + pose.sx, track.width - pose.sx];
+        break;
+      case 'blocks':
+        pose.x += (index % 2 ? 1 : -1) * track.width * (0.76 + Math.cos(phase * 2.2) * 0.25);
+        pose.sx = track.width * 0.38;
+        break;
+      case 'repulsor': pose.r = 1.3; break;
+      case 'ring': pose.y += 2.1; pose.active = false; break;
+    }
+    return pose;
+  }
+
+  function checkHazards() {
+    const r = ballRadius();
+    if (bumpUntil > elapsed) return;
+    for (const hazard of hazards) {
+      const { kind } = hazard;
+      if (Math.abs(hazard.z - ball.z) > 10) continue;
+      if (hazard.cooldown > hazardTime) continue;
+      const pose = hazardPose(hazard);
+      const x = ball.x - pose.x;
+      const z = ball.z - pose.z;
+      const distance = Math.hypot(x, z);
+      if (power?.id === 17 && (kind === 'laser' || kind === 'sweepLaser')) continue;
+      if (power?.id === 3 && elapsed - lastPulse >= 2 && (kind === 'boulder' || kind === 'drone') && distance < 5) {
+        lastPulse = elapsed;
+        hazard.cooldown = hazardTime + 1.8;
+        sound([210, 155], 0.035);
+        continue;
+      }
+      if (!pose.active) continue;
+      if (pose.line) {
+        const [vx, vz] = pose.line;
+        const t = clamp((x * vx + z * vz) / (vx * vx + vz * vz), -1, 1);
+        if (Math.abs(ball.y - pose.y) > r + 0.1 || Math.hypot(x - vx * t, z - vz * t) > r + 0.12) continue;
+        if (power?.id === 2) {
+          power = null;
+          bumpUntil = elapsed + 0.65;
+          sound([480, 260], 0.04);
+        } else hitHazard(hazard, x, z, 4.6);
+        continue;
+      }
+      if (pose.doors && !pose.doors.some(door => Math.abs(x - door) < pose.sx + r)) continue;
+      if (!pose.doors && (kind === 'piston' || kind === 'blocks' || kind === 'shuttle')) {
+        if (Math.abs(x) > pose.sx + r || Math.abs(z) > pose.sz + r) continue;
+      } else if (pose.doors ? Math.abs(z) > pose.sz + r : distance > pose.r + r) continue;
+      const top = pose.y + (['hammer', 'wreck', 'boulder', 'drone'].includes(kind) ? pose.r : 0.8);
+      if (ball.y - r > top || ball.y + r < pose.y - pose.r ||
+        (kind === 'shuttle' && ball.y - r > pose.y + 0.68)) continue;
+      if (power?.id === 15 && (kind === 'blocks' || kind === 'wall')) {
+        hazard.cooldown = hazardTime + 3;
+        sound([125, 96], 0.04);
+        continue;
+      }
+      const approachSpeed = ball.vz;
+      hitHazard(hazard, x, z, kind === 'bumper' ? 10 : (kind === 'repulsor' ? 7 : 4.8));
+      if (kind === 'bumper' && power?.id !== 5) {
+        const square = Math.abs(x) < 0.48 && approachSpeed > 2;
+        ball.grounded = false;
+        ball.vy = square ? 11.2 : 5.3;
+        if (square) {
+          ball.vz = Math.max(8, approachSpeed);
+          if (hazard.z === 57) ball.vx = -10.5;
+        }
+      }
+    }
+  }
+
+  function hitHazard(hazard, x, z, force) {
+    if (botEnabled && hazard.kind !== 'bumper' && hazard.kind !== 'repulsor') {
+      hazard.cooldown = hazardTime + 0.45;
+      const track = trackAt(ball.z);
+      const lane = Math.sign((track?.x ?? ball.x) - ball.x) || (x > 0 ? 1 : -1);
+      ball.vx += lane * 1.9;
+      botVault(hazard.kind === 'laser' ? 'LASER DODGE' : 'REFLEX VAULT', 7.2, 10.5);
+      return;
+    }
+    const distance = Math.hypot(x, z) || 1;
+    hazard.cooldown = hazardTime + 0.48;
+    bumpUntil = elapsed + 0.33;
+    ball.vx = clamp(ball.vx * 0.35 + x / distance * force, -12, 12);
+    ball.vz = Math.max(-4, ball.vz * 0.32 + z / distance * force);
+    impact = 0.18;
+    sound([145, 104], 0.035);
+  }
+
+  function closeDrawer() {
+    drawerType = '';
+    byId('drawer').hidden = true;
+    byId('front').querySelector('main').hidden = false;
+    previewSkin = undefined;
+    previewTrail = undefined;
+  }
+
+  function choice(parent, label, sub, color, onClick, disabled = false, active) {
+    const button = document.createElement('button');
+    button.className = 'pill choice';
+    button.type = 'button';
+    button.style.setProperty('--accent', color);
+    button.disabled = disabled;
+    if (active !== undefined) button.setAttribute('aria-pressed', String(active));
+    const title = document.createElement('strong');
+    title.textContent = label;
+    const note = document.createElement('small');
+    note.textContent = sub;
+    button.append(title, note);
+    button.addEventListener('click', onClick);
+    parent.append(button);
+    return button;
+  }
+
+  function makeChoices(parent, heading) {
+    const title = document.createElement('h3');
+    title.textContent = heading;
+    const grid = document.createElement('div');
+    grid.className = 'choices';
+    parent.append(title, grid);
+    return grid;
+  }
+
+  function drawerButton(label, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'pill';
+    button.textContent = label;
+    button.addEventListener('click', onClick);
+    return button;
+  }
+
+  function buildLevelPicker(tools, content) {
+    const groups = tiers.map((name, i) => ({ name, first: i * 5, length: 5 }));
+    worlds.forEach((world, i) => groups.push({
+      name: world.name, first: originalCourseCount + i * levelsPerWorld, length: levelsPerWorld
+    }));
+    const row = document.createElement('div');
+    row.className = 'drawer-tools';
+    const worldSelect = document.createElement('select');
+    worldSelect.className = 'pill';
+    worldSelect.setAttribute('aria-label', 'World');
+    groups.forEach(({ name, first, length }, i) => {
+      const option = document.createElement('option');
+      option.value = i;
+      option.textContent = `${first + 1}–${first + length} · ${name}`;
+      worldSelect.append(option);
+    });
+    const form = document.createElement('form');
+    const levelInput = document.createElement('input');
+    levelInput.type = 'number';
+    levelInput.min = 1;
+    levelInput.max = courses.length;
+    levelInput.required = true;
+    levelInput.placeholder = 'Level #';
+    levelInput.className = 'pill';
+    levelInput.setAttribute('aria-label', 'Find level by number');
+    const go = document.createElement('button');
+    go.type = 'submit';
+    go.textContent = 'Find';
+    go.className = 'pill';
+    form.append(levelInput, go);
+
+    let groupIndex = groups.findLastIndex(group => group.first <= save.next);
+    let page = Math.floor((save.next - groups[groupIndex].first) / 10);
+    const previous = drawerButton('←', () => { page--; render(); });
+    previous.setAttribute('aria-label', 'Previous levels');
+    const next = drawerButton('→', () => { page++; render(); });
+    next.setAttribute('aria-label', 'Next levels');
+    const range = document.createElement('span');
+    row.append(worldSelect, previous, range, next, form);
+    tools.append(row);
+    worldSelect.addEventListener('change', () => {
+      groupIndex = Number(worldSelect.value);
+      page = 0;
+      render();
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const index = Number(levelInput.value) - 1;
+      if (!Number.isInteger(index) || !courses[index]) return;
+      groupIndex = groups.findLastIndex(group => group.first <= index);
+      page = Math.floor((index - groups[groupIndex].first) / 10);
+      render(index);
+    });
+
+    function render(selected) {
+      const group = groups[groupIndex];
+      const start = group.first + page * 10;
+      const end = Math.min(group.first + group.length, start + 10);
+      worldSelect.value = groupIndex;
+      range.textContent = `${start + 1}–${end}`;
+      previous.disabled = page === 0;
+      next.disabled = end === group.first + group.length;
+      content.replaceChildren();
+      const grid = makeChoices(content, group.name);
+      for (let index = start; index < end; index++) {
+        const course = courses[index];
+        const result = save.results[index];
+        const count = result?.stars?.length || 0;
+        const button = choice(grid, `${index + 1} · ${course.name}`, `${'★'.repeat(count)}${'☆'.repeat(3 - count)} · ${result?.best != null ? formatTime(result.best) : 'No player time'} · ◉ ${rewardFor(index)}`,
+          course.color, () => startCourse(index));
+        if (selected === index) button.focus();
+      }
+    }
+    render();
+  }
+
+  function skinOwned(id) {
+    return id < shopStart ? totalStars() >= skins[id].cost : save.ownedSkins.includes(id);
+  }
+
+  function equipPreview() {
+    if (drawerType !== 'garage' || !skins[previewSkin]) return;
+    const skin = skins[previewSkin];
+    if (!skinOwned(previewSkin)) {
+      if (skin.coins === undefined || save.coins < skin.coins) return;
+      save.coins -= skin.coins;
+      save.ownedSkins.push(previewSkin);
+      sound([392,523,659],0.045);
+    }
+    save.skin = previewSkin;
+    storeSave();
+    refreshMenu();
+  }
+
+  function buildGarage(tools, content) {
+    previewSkin = save.skin;
+    previewTrail = save.trail;
+    const controls = document.createElement('div');
+    controls.className = 'shop-info';
+    const selected = document.createElement('p');
+    const wallet = document.createElement('output');
+    wallet.setAttribute('aria-live', 'polite');
+    const buy = drawerButton('Equip', () => {
+      equipPreview();
+      refresh();
+    });
+    buy.id = 'shop-action';
+    controls.append(selected, wallet, buy);
+    tools.append(controls);
+    const tabs = document.createElement('div');
+    tabs.className = 'drawer-tools';
+    tools.append(tabs);
+    const buttons = new Map();
+
+    function price(skin) {
+      return skin.coins.toLocaleString('en-US');
+    }
+    function refresh() {
+      const skin = skins[previewSkin];
+      const owned = skinOwned(previewSkin);
+      wallet.textContent = `◉ ${save.coins.toLocaleString('en-US')} coins`;
+      selected.textContent = skin.name;
+      buy.textContent = previewSkin === save.skin ? 'Equipped' : owned ? 'Equip' :
+        skin.coins !== undefined ? `Buy · ◉ ${price(skin)}` : `Unlock at ★ ${skin.cost}`;
+      buy.disabled = previewSkin === save.skin || (!owned && (skin.coins === undefined || save.coins < skin.coins));
+      for (const [id, button] of buttons) {
+        const item = skins[id];
+        const note = button.querySelector('small');
+        note.textContent = id === save.skin ? 'Equipped' : skinOwned(id) ? 'Owned' :
+          item.coins === undefined ? `★ ${item.cost}` : `◉ ${price(item)}`;
+        button.setAttribute('aria-pressed', String(previewSkin === id));
+      }
+    }
+    function showTab(tab) {
+      content.replaceChildren();
+      buttons.clear();
+      if (tab === 'trails') {
+        const grid = makeChoices(content, 'Trails');
+        trails.forEach((name, i) => {
+          const cost = trailCosts[i];
+          const unlocked = totalStars() >= cost;
+          choice(grid, name, save.trail === i ? 'Equipped' : unlocked ? 'Equip' : `★ ${cost}`,
+            powerColors[i % 3], () => {
+              previewTrail = save.trail = i;
+              storeSave();
+              showTab('trails');
+            }, !unlocked, save.trail === i);
+        });
+      } else {
+        const shop = tab === 'shop';
+        const grid = makeChoices(content, shop ? 'Coin skins' : 'Star skins');
+        const start = shop ? shopStart : 0;
+        const end = shop ? skins.length : shopStart;
+        for (let id = start; id < end; id++) {
+          const skin = skins[id];
+          buttons.set(id, choice(grid, skin.name, '', skin.shades[1], () => {
+            previewSkin = id;
+            refresh();
+          }));
+        }
+      }
+      refresh();
+    }
+    for (const [tab,label] of [['shop','Coin shop'],['stars','Star skins'],['trails','Trails']]) {
+      tabs.append(drawerButton(label, () => showTab(tab)));
+    }
+    showTab('shop');
+  }
+
+  function openDrawer(kind) {
+    drawerType = kind;
+    const drawer = byId('drawer');
+    drawer.className = kind;
+    drawer.hidden = false;
+    byId('front').querySelector('main').hidden = true;
+    const content = byId('drawer-content');
+    const tools = byId('drawer-tools');
+    content.replaceChildren();
+    tools.replaceChildren();
+    byId('drawer-title').textContent = { courses: 'Levels', garage: 'Garage', guide: 'Controls' }[kind];
+    if (kind === 'courses') {
+      buildLevelPicker(tools, content);
+    } else if (kind === 'garage') {
+      buildGarage(tools, content);
+    } else {
+      const guide = document.createElement('p');
+      guide.textContent = 'WASD / Arrows to roll and brake. Space to jump or hold to Air Brake. Q places a checkpoint with Respawn Anchor. P or Esc pauses. Hold Ctrl and press 1 and 2 to toggle the stunt bot, or tap Bot during a run.';
+      content.append(guide);
+    }
+    byId('close-drawer').focus();
+  }
+
+  function project(x, y, z) {
+    const dy = y - camera.y;
+    let dx = x - camera.x;
+    let dz = z - camera.z;
+    if (!attract && courseIndex === 10) {
+      const viewZ = camera.z + 10.5;
+      const viewAngle = viewZ / 11;
+      const angle = z / 11;
+      const trackX = trackAt(clamp(z,-6,96)).x;
+      const focusX = trackAt(clamp(viewZ,-6,96)).x;
+      const radial = 13 + x - trackX;
+      dx = Math.cos(angle - viewAngle) * radial - (13 + camera.x - focusX);
+      dz = Math.sin(angle - viewAngle) * radial + 10.5;
+    }
+    const depth = dz * up - dy * down;
+    if (depth < 0.8) return null;
+    const widened = !attract && elapsed < boostUntil ? 0.8 : 1;
+    const scale = focal * widened * (1 - transition * 0.14) / depth;
+    return {
+      x: width / 2 + dx * scale,
+      y: height * 0.46 + Math.sin(time * 62) * (impact || 0) * 8 - (dy * up + dz * down) * scale,
+      scale
+    };
+  }
+
+  function polygon(points, color) {
+    if (points.some(point => !point)) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function drawSky() {
+    const world = !attract && level.world;
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#08051c');
+    sky.addColorStop(0.47, world ? world.sky : '#381453');
+    sky.addColorStop(0.59, world ? world.sky : '#761958');
+    sky.addColorStop(0.6, '#160e2b');
+    sky.addColorStop(1, '#08051b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+
+    const sunX = width * 0.73 - camera.x * 1.5;
+    const sunY = height * 0.36;
+    const sunRadius = Math.min(height * 0.19, width * 0.22);
+    const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sunRadius * 2.75);
+    glow.addColorStop(0, world ? world.glow + 'a8' : '#ff38b486');
+    glow.addColorStop(1, world ? world.glow + '00' : '#ff38b400');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+
+    for (const star of stars) {
+      const x = ((star.x * width - camera.x * star.size + width) % width + width) % width;
+      ctx.fillStyle = star.size > 1 ? '#a0fff4' : '#e6aaffaa';
+      ctx.fillRect(x, star.y * height * 0.53, star.size, star.size);
+    }
+
+    const sun = ctx.createLinearGradient(0, sunY - sunRadius, 0, sunY + sunRadius);
+    sun.addColorStop(0, world ? '#fff8d6' : '#fff492');
+    sun.addColorStop(0.45, world ? world.color : '#ff8b8f');
+    sun.addColorStop(1, world ? world.glow : '#ff35cb');
+    if (world && ['gravity','orbit','void'].includes(world.scenery)) {
+      ctx.strokeStyle = world.color + '91';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(sunX,sunY,sunRadius * (1.34 + i * 0.17),sunRadius * (0.32 + i * 0.06),-0.35,0,Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = sun;
+    ctx.fillRect(sunX - sunRadius, sunY - sunRadius, sunRadius * 2, sunRadius * 1.14);
+    for (let i = 0; i < 6; i++) {
+      const band = sunRadius * (0.19 + i * 0.14);
+      ctx.fillRect(sunX - sunRadius, sunY + band, sunRadius * 2, sunRadius * (0.105 - i * 0.009));
+    }
+    ctx.restore();
+
+    if (world && ['aurora','ice','orbit'].includes(world.scenery)) {
+      for (let band = 0; band < 5; band++) {
+        const sweep = Array.from({ length:21 }, (_, i) => ({
+          x: i * width / 20,
+          y: height * (0.1 + Math.sin(i * 0.35 + band * 0.24 + time * 0.23) * 0.075 +
+            band * 0.025 + i * 0.006)
+        }));
+        line(sweep,world.color + '29',Math.max(2, height * 0.014));
+      }
+    }
+
+    for (let layer = 0; layer < 2; layer++) {
+      ctx.fillStyle = layer === 0 ? '#271446' : '#1a1035';
+      ctx.strokeStyle = world ? world.glow + (layer === 0 ? 'a0' : '61') : (layer === 0 ? '#ed55eb77' : '#9359df77');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, height);
+      for (let i = 0; i <= 18; i++) {
+        const wave = Math.sin(i * 2.8 + layer + camera.x * 0.035);
+        ctx.lineTo(i * width / 18, height * (0.57 + layer * 0.055 + wave * 0.065));
+      }
+      ctx.lineTo(width, height * 0.7);
+      ctx.lineTo(0, height * 0.7);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const horizon = height * 0.7;
+    const grid = ctx.createLinearGradient(0, horizon, 0, height);
+    grid.addColorStop(0, world ? world.glow + '15' : '#ac55ff15');
+    grid.addColorStop(1, world ? world.glow + '71' : '#ac55ff61');
+    ctx.strokeStyle = grid;
+    ctx.beginPath();
+    const vanishingX = width * 0.5 - camera.x * 3;
+    for (let i = -12; i <= 12; i++) {
+      ctx.moveTo(vanishingX + i * width * 0.018, horizon);
+      ctx.lineTo(vanishingX + i * width * 0.11, height);
+    }
+    for (let i = 1; i <= 12; i++) {
+      const depth = (i - ((camera.z % 4 + 4) % 4) / 4) / 12;
+      const y = horizon + depth ** 2.6 * (height - horizon);
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
+  }
+
+
+  function makeTile(z) {
+    return { z, front: trackAt(z), back: trackAt(z + 1), zones: zonesAt(z + 0.5) };
+  }
+
+  function trackPoint(section, z, side, offset = 0, sample = z) {
+    const point = loopPoint(section.x + section.width * side, profileHeight(section, sample, side) + offset, z);
+    return project(point.x, point.y, point.z);
+  }
+
+  function line(points, color, size = 1) {
+    if (points.some(point => !point)) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = size;
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (const point of points.slice(1)) ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+  }
+
+  function trackPatch(tile, left, right, color, y = 0) {
+    const { z, front, back } = tile;
+    polygon([
+      trackPoint(front,z,left,y,z + 0.1), trackPoint(front,z,right,y,z + 0.1),
+      trackPoint(back,z + 1,right,y,z + 0.9), trackPoint(back,z + 1,left,y,z + 0.9)
+    ], color);
+  }
+
+  function drawTrack() {
+    const start = Math.floor(camera.z - 4);
+    let road = attract ? Array.from({ length: 78 }, (_, i) => makeTile(start + i)) : tiles;
+    if (!attract && courseIndex === 10) {
+      const relativeDepth = tile => Math.sin((tile.z - camera.z - 10.5) / 11) * 13 * up - tile.front.y * down;
+      road = tiles.filter(tile => Math.abs(tile.z - ball.z) < 28)
+        .sort((a,b) => relativeDepth(a) - relativeDepth(b));
+    }
+    for (let i = road.length - 1; i >= 0; i--) {
+      const tile = road[i];
+      const { z, front, back, zones } = tile;
+      if ((z < start && (attract || courseIndex !== 10)) || z > camera.z + 76) continue;
+      const has = type => zones.some(([kind]) => kind === type);
+      const world = !attract && level.world;
+      const patch = (left, right, color, y) => trackPatch(tile,left,right,color,y);
+      const color = zoneColors[zones.at(-1)?.[0]] || (attract ? '#895eff' : level.color);
+      const fl = trackPoint(front,z,-1,0,z + 0.1);
+      const fr = trackPoint(front,z,1,0,z + 0.1);
+      const bl = trackPoint(back,z + 1,-1,0,z + 0.9);
+      const br = trackPoint(back,z + 1,1,0,z + 0.9);
+      const phase = has('phase') ? phaseAt(z + 0.5) : 0;
+      const shortcut = shortcutAt(z);
+      const shortcutEnd = shortcutAt(z + 1);
+      if (shortcut && shortcutEnd) {
+        const contact = (p,d,s) => project(p.x + p.width * s,p.y + 0.035,d);
+        const corners = [contact(shortcut,z,-1),contact(shortcut,z,1),
+          contact(shortcutEnd,z + 1,1),contact(shortcutEnd,z + 1,-1)];
+        polygon(corners,'#784eb6');
+        line([corners[0],corners[3]],'#e8bbff',1.75);
+        line([corners[1],corners[2]],'#e8bbff',1.75);
+      }
+      const visible = !has('gap') && (!has('bridge') || hazardTime < bridgeUntil) && phase < 2.3;
+      if (!visible) {
+        if (has('bridge') || has('phase')) {
+          line([fl,fr,br,bl,fl], color + '56', 1.5);
+          if (z % 2 === 0) line([fl,br], color + '35');
+        }
+        continue;
+      }
+      if (has('crumble')) {
+        for (let lane = 0; lane < 3; lane++) {
+          const age = collapseClock - (collapse.get(z * 3 + lane) ?? collapseClock);
+          if (age >= 1.75) continue;
+          const drop = age >= 1.2 ? -((age - 1.2) ** 2) * 8 : (age > 0 ? Math.sin(hazardTime * 85) * 0.04 : 0);
+          const left = -1 + lane * 2 / 3;
+          const right = left + 2 / 3;
+          patch(left,right - 0.015,age > 0 ? '#6d2849' : '#332746',drop);
+          patch(left + 0.02,right - 0.035,age > 0 ? '#ff467744' : '#c595bb3b',drop + 0.01);
+          line([trackPoint(front,z,left,drop),trackPoint(front,z,right,drop)],age > 0 ? '#ff6588' : '#72526f');
+        }
+        continue;
+      }
+      polygon([fl, bl, trackPoint(back,z + 1,-1,-0.5),trackPoint(front,z,-1,-0.5)], '#193155');
+      polygon([fr, br, trackPoint(back,z + 1,1,-0.5),trackPoint(front,z,1,-0.5)], '#50234e');
+      const base = (phase > 1.75 && Math.floor(hazardTime * 11) % 2 ? '#66502a' :
+        has('ice') || has('lift') || courseIndex === 4 && !attract ? '#253d68aa' :
+        has('sand') ? '#5c403b' : world ? world.road + (i % 2 ? 'e6' : 'ff') : i % 2 ? '#232546' : '#29294e');
+      const banked = has('half') || has('quarter') || has('mag') || has('rail') || has('chute');
+      if (banked) {
+        for (let lane = 0; lane < 8; lane++) {
+          const left = -1 + lane / 4;
+          patch(left,left + 0.25,lane % 2 ? base : '#33315a');
+        }
+      } else patch(-1,1,base);
+      if (zones.length) patch(-0.94,0.94,color + (phase > 1.75 ? '63' : '33'),0.012);
+      for (const side of [-1,1]) {
+        const edge = world ? (side < 0 ? world.color : world.glow) : (side < 0 ? '#68fff3' : '#ff85dd');
+        patch(Math.min(side,side * 0.86), Math.max(side,side * 0.86), edge + '59', 0.024);
+        patch(Math.min(side,side * 0.964), Math.max(side,side * 0.964), edge, 0.031);
+        if (has('guard')) {
+          line([trackPoint(front,z,side,0.51),trackPoint(back,z + 1,side,0.51)],'#c6ffff',2);
+          if (z % 2 === 0) line([trackPoint(front,z,side),trackPoint(front,z,side,0.51)],'#97dbee',2);
+        }
+      }
+      if (has('boost') || has('ramp') || has('belt')) {
+        const shift = has('belt') ? ((z + Math.floor(hazardTime * 4)) % 2) * 0.16 : 0;
+        const q = (s,d) => trackPoint(d ? back : front,z + d,s,0.055,z + 0.5);
+        if (!has('belt') || shift) polygon([q(-0.6,0),q(0,1),q(0.6,0),q(0.27,0),q(0,0),q(-0.27,0)], color);
+      } else if (has('rail') || has('mag')) {
+        patch(-0.12,0.12,color + '88',0.025);
+        patch(-0.023,0.023,'#d1fffa',0.035);
+      } else if (i % 3 === 0) patch(-0.025,0.025,color + 'af',0.025);
+      if (world && (z % 6 === 0 || hasZone(z + 1,'gap'))) {
+        const caution = hasZone(z + 1,'gap');
+        const lights = caution ? '#ffe39f' : world.color + '69';
+        for (const side of [-1,1]) {
+          line([trackPoint(front,z,side * 0.35,0.06),trackPoint(front,z,side * 0.79,0.06)],lights,caution ? 3 : 1.4);
+        }
+      }
+
+      if (has('bridge')) {
+        const charge = clamp((bridgeUntil - hazardTime) / 8,0,1);
+        patch(0.88,0.94,charge > (z % 6) / 6 ? '#bffff2' : '#415175',0.06);
+      }
+      if (z % 3 === 0 && (has('wind') || has('updraft') || has('down') || has('low') || has('zero'))) {
+        for (let j = 0; j < 5; j++) {
+          const f = fraction(hazardTime * 1.15 + j * 0.23 + z * 0.31);
+          const s = (j - 2) * 0.35;
+          const wind = zones.find(([kind]) => kind === 'wind');
+          const x = wind ? ((f - 0.5) * 1.7 * (wind[3] || 1)) : s;
+          const y = wind ? 0.45 + j * 0.41 : f * 3.2;
+          line([trackPoint(front,z,x,y),trackPoint(front,z,wind ? x - 0.12 * (wind[3] || 1) : x,y - (wind ? 0 : 0.48))],color + 'b0',1.4);
+        }
+      }
+    }
+    if (attract) return;
+    const surface = trackAt(finish);
+    const span = surface.width * 2 / 10;
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 10; col++) {
+        const x = surface.x - surface.width + span * col;
+        const y = surface.y + 0.035;
+        const z = finish - 0.5 + row * 0.5;
+        polygon([project(x,y,z),project(x + span,y,z),project(x + span,y,z + 0.5),project(x,y,z + 0.5)],(row + col) % 2 ? '#192744' : '#f0fcff');
+      }
+    }
+  }
+
+  function drawGate(z = finish, label = 'FINISH', color = '#8df5e7') {
+    const track = trackAt(z);
+    const edge = track.width;
+    const p = (x,y) => project(track.x + x,track.y + y,z);
+    ctx.save();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12;
+    for (const x of [-edge,edge]) {
+      polygon([p(x - 0.09,0),p(x + 0.09,0),p(x + 0.09,3.2),p(x - 0.09,3.2)],color);
+    }
+    polygon([p(-edge,2.63),p(edge,2.63),p(edge,3.19),p(-edge,3.19)],color);
+    ctx.restore();
+    const text = p(0,2.91);
+    if (!text || text.scale < 4) return;
+    ctx.fillStyle = '#132946';
+    ctx.font = `900 ${text.scale * 0.36}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label,text.x,text.y);
+  }
+
+  function box(x,y,z,sx,sz,sy,color) {
+    const a = project(x - sx,y,z - sz), b = project(x + sx,y,z - sz);
+    const c = project(x + sx,y,z + sz), d = project(x - sx,y,z + sz);
+    const e = project(x - sx,y + sy,z - sz), f = project(x + sx,y + sy,z - sz);
+    const g = project(x + sx,y + sy,z + sz), h = project(x - sx,y + sy,z + sz);
+    polygon([a,d,h,e],color + '85');
+    polygon([b,c,g,f],color + '70');
+    polygon([a,b,f,e],color + 'a0');
+    polygon([e,f,g,h],color);
+    line([a,b,f,g,h,e,a],color,1);
+  }
+
+  function orb(x,y,z,r,color) {
+    const p = project(x,y,z);
+    if (!p) return;
+    const screenRadius = p.scale * r;
+    const fill = ctx.createRadialGradient(p.x - screenRadius * 0.27,p.y - screenRadius * 0.34,0,p.x,p.y,screenRadius);
+    fill.addColorStop(0,'#fff4ed');
+    fill.addColorStop(0.29,color);
+    fill.addColorStop(1,'#241333');
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,screenRadius,0,Math.PI * 2);
+    ctx.fill();
+  }
+
+  function trackRing(x,y,z,r,color) {
+    const p = project(x,y,z);
+    if (!p) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = Math.max(1.3,p.scale * 0.07);
+    ctx.beginPath();
+    ctx.ellipse(p.x,p.y,p.scale * r,p.scale * r * 1.04,0,0,Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function floorMark(x,y,z,sx,sz,color) {
+    polygon([project(x - sx,y,z - sz),project(x + sx,y,z - sz),project(x + sx,y,z + sz),project(x - sx,y,z + sz)],color);
+  }
+
+  function drawHazard(hazard) {
+    const pose = hazardPose(hazard);
+    const { kind, z } = hazard;
+    const track = trackAt(z);
+    const color = hazardColors[kind];
+    const { x,y,r,sx,sz } = pose;
+    if (kind === 'ring') {
+      trackRing(x,y,z,1.8,color);
+    } else if (pose.line) {
+      const [dx,dz] = pose.line;
+      if (kind === 'laser') {
+        for (const side of [-1,1]) box(x + dx * side,track.y,z,0.16,0.19,1.55,color);
+      } else box(x,track.y,z,0.16,0.16,y - track.y + 0.2,color);
+      const width = Math.max(1,project(x,y,z)?.scale * 0.12 || 1);
+      const start = project(x - dx,y,z - dz);
+      const end = project(x + dx,y,z + dz);
+      line([start,end],color + (pose.active ? '69' : '17'),width * 3);
+      if (pose.active) line([start,end],pose.warning ? '#fff3c3' : color,width);
+    } else if (kind === 'hammer' || kind === 'wreck') {
+      floorMark(track.x,track.y + 0.025,z,track.width - 0.1,0.52,color + '51');
+      line([project(track.x,track.y + 5.2,z),project(x,y,pose.z)],color,2);
+      orb(x,y,pose.z,r,color);
+    } else if (kind === 'boulder' || kind === 'drone') {
+      if (kind === 'boulder') floorMark(x,track.y + 0.026,z,0.9,5.6,color + '38');
+      if (hazard.cooldown <= hazardTime) orb(x,y,pose.z,r,color);
+    } else if (kind === 'bumper' || kind === 'repulsor') {
+      const foot = project(x,y + 0.09,z);
+      if (foot) {
+        ctx.fillStyle = color + '60';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(foot.x,foot.y,foot.scale * r,foot.scale * r * 0.47,0,0,Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      if (kind === 'bumper') orb(x,y + 0.4,z,r * 0.67,color);
+    } else if (pose.doors) {
+      for (const offset of pose.doors) box(x + offset,y,z,sx,sz,1.55,color);
+    } else {
+      if (kind === 'piston') floorMark(track.x,track.y + 0.025,z,sx,sz,pose.warning ? '#ffd059a6' : color + '32');
+      box(x,y,z,sx,sz,kind === 'piston' ? 0.7 : 0.78,pose.warning ? '#fff16e' : color);
+    }
+  }
+
+  function drawScenery(z) {
+    const track = trackAt(z);
+    if (!track) return;
+    const scenery = !attract && level.world?.scenery;
+    const city = attract || scenery === 'city' || [0,1,4,14,18].includes(courseIndex);
+    const color = attract ? '#ed6aff' : level.color;
+    for (const side of [-1,1]) {
+      const x = track.x + side * (track.width + 0.85);
+      const pulse = Math.sin(time * 5 + z * 0.4 + side) * 0.6;
+      if (city) {
+        const tall = 1.4 + fraction(z * 0.73 + side) * 1.85 + pulse;
+        for (let bar = 0; bar < 4; bar++) {
+          box(x + side * bar * 0.23,track.y - 0.35,z,0.08,0.16,tall * (1 - bar * 0.16),side < 0 ? '#4efae9' : color);
+        }
+      } else if (courseIndex === 2 || scenery === 'forge') {
+        box(x + side * 0.7,track.y - 2.8,z,1.15,1.8,0.65,'#ff8b53');
+        if (scenery === 'forge') {
+          orb(x + side,track.y - 1.3 + pulse,z,0.15,'#fff193');
+          line([project(x,track.y - 1.9,z),project(x + side,track.y + 0.3,z)],'#ff986d99',2.1);
+        }
+      } else if (scenery === 'ice' || scenery === 'ruins') {
+        const tall = 2.3 + fraction(z * 0.47) * 2.2;
+        const left = project(x - 0.45,track.y - 2,z);
+        const right = project(x + 0.48,track.y - 2,z + 0.6);
+        const top = project(x,track.y + tall - 2,z + 0.23);
+        const ridge = project(x + 0.15,track.y - 1.7,z - 0.33);
+        polygon([left,top,ridge],color + '80');
+        polygon([top,right,ridge],color + '55');
+        line([left,top,ridge],color,1.2);
+      } else if (scenery === 'gravity' || scenery === 'orbit' || scenery === 'void') {
+        const orbit = project(x + side * 1.35,track.y + pulse - 0.62,z);
+        orb(x + side * 1.35,track.y + pulse - 0.62,z,scenery === 'void' ? 0.55 : 0.38,color);
+        if (orbit) {
+          ctx.strokeStyle = color + '9a';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.ellipse(orbit.x,orbit.y,orbit.scale * 0.89,orbit.scale * 0.24,side * 0.48,0,Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (scenery === 'trench' || scenery === 'aurora' || scenery === 'arcade') {
+        const pylon = scenery === 'trench' ? 2.8 : 1.4 + pulse;
+        box(x,track.y - 1.75,z,0.18,0.32,pylon,color);
+        if (scenery === 'arcade') orb(x,track.y - 0.7 + pulse,z,0.27,'#ffdd8b');
+        line([project(x,track.y - 1.8,z),project(x + side * 0.38,track.y + pylon * 0.51,z + 1.1)],color + 'aa',1.25);
+      } else if (courseIndex !== 10) {
+        orb(x + side * 1.7,track.y - 1.6,z,0.28,color);
+      }
+    }
+  }
+
+  function drawFeature(z, kind) {
+    const track = trackAt(z);
+    if (kind === 'switch' || kind === 'spring' || kind === 'lift' || kind === 'updraft' || kind === 'gear') {
+      const y = profileHeight(track,z,0);
+      const color = zoneColors[kind];
+      const label = { switch:'SWITCH', spring:'SPRING', lift:'LIFT', updraft:'VENT', gear:'↻' }[kind];
+      const p = project(track.x,y + 0.25,z);
+      floorMark(track.x,y + 0.05,z,kind === 'gear' ? track.width * 0.65 : 1.22,0.68,color + '84');
+      if (kind === 'gear') {
+        const teeth = Array.from({ length: 48 }, (_, i) => {
+          const angle = i * Math.PI / 24 + hazardTime * (z > 40 ? -0.9 : 0.9);
+          const size = track.width * (i % 4 < 2 ? 0.73 : 0.62);
+          return project(track.x + Math.cos(angle) * size,y + 0.075,z + Math.sin(angle) * size);
+        });
+        polygon(teeth,color + '6c');
+        line([...teeth,teeth[0]],color,1.25);
+      }
+      if (p) {
+        ctx.fillStyle = '#f3ffff';
+        ctx.font = `800 ${Math.max(8,p.scale * 0.28)}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText(label,p.x,p.y);
+      }
+    }
+  }
+
+  function drawPower(pickup) {
+    const color = powerColors[pickup.kind % 3];
+    const y = pickup.y + 0.96 + Math.sin(time * 5) * 0.16;
+    const p = project(pickup.x,y,pickup.z);
+    if (!p) return;
+    trackRing(pickup.x,y,pickup.z,0.42,color);
+    ctx.fillStyle = color;
+    ctx.font = `800 ${Math.max(8,p.scale * 0.43)}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(powers[pickup.kind][1],p.x,p.y);
+  }
+
+  function drawGem(gem) {
+    const y = gem.y + 0.79 + Math.sin(time * 4 + gem.z) * 0.12;
+    const spin = time * 2.3 + gem.z;
+    const center = project(gem.x, y, gem.z);
+    if (!center) return;
+    const glowRadius = center.scale * 0.95;
+    const glow = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, glowRadius);
+    glow.addColorStop(0, '#ffe26aa0');
+    glow.addColorStop(1, '#ffbc4200');
+    ctx.fillStyle = glow;
+    ctx.fillRect(center.x - glowRadius, center.y - glowRadius, glowRadius * 2, glowRadius * 2);
+    const outline = Array.from({ length: 10 }, (_, i) => {
+      const angle = i * Math.PI / 5 - Math.PI / 2;
+      const radius = i % 2 ? 0.21 : 0.46;
+      return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+    });
+    const face = thickness => outline.map(([x, dy]) =>
+      project(gem.x + x * Math.cos(spin) - thickness * Math.sin(spin), y - dy,
+        gem.z + x * Math.sin(spin) + thickness * Math.cos(spin)));
+    const sign = Math.sign(Math.cos(spin)) || 1;
+    const back = face(0.075 * sign);
+    const front = face(-0.075 * sign);
+    polygon(back, '#c27346');
+    for (let i = 0; i < outline.length; i++) {
+      const j = (i + 1) % outline.length;
+      polygon([front[i], front[j], back[j], back[i]], i % 2 ? '#d3864d' : '#f5ac51');
+    }
+    polygon(front, '#ffd67f');
+    for (let i = 0; i < outline.length; i += 2) {
+      polygon([center, front[i], front[i + 1]], '#fff0ab');
+    }
+  }
+
+
+  function drawSkinDetail(center, r, material, spin) {
+    const { pattern, shades } = material;
+    ctx.save();
+    ctx.translate(center.x,center.y);
+    ctx.scale(r,r);
+    const still = ['fish','snow','hamster','eye','pumpkin','earth','saturn','jupiter','hole','chrome','holo'];
+    if (!still.includes(pattern)) ctx.rotate(spin);
+
+    function oval(x,y,rx,ry,color,angle = 0) {
+      ctx.beginPath();
+      ctx.ellipse(x,y,rx,ry,angle,0,Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    function dot(x,y,radius,color) {
+      oval(x,y,radius,radius,color);
+    }
+    function stroke(points,color,size = 0.035) {
+      line(points.map(([x,y]) => ({ x,y })),color,size);
+    }
+    function shape(points,color) {
+      polygon(points.map(([x,y]) => ({ x,y })),color);
+    }
+    function regular(x,y,radius,sides,color,rotation = 0) {
+      shape(Array.from({ length:sides }, (_, i) => {
+        const a = rotation + i * Math.PI * 2 / sides;
+        return [x + Math.cos(a) * radius,y + Math.sin(a) * radius];
+      }),color);
+    }
+    function ring(x,y,rx,ry,color,angle = 0,weight = 0.035) {
+      ctx.beginPath();
+      ctx.ellipse(x,y,rx,ry,angle,0,Math.PI * 2);
+      ctx.lineWidth = weight;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+    function specks(count,color,size = 0.026) {
+      for (let i = 0; i < count; i++) {
+        const angle = i * 2.39996;
+        const distance = Math.sqrt((i + 0.5) / count) * 0.95;
+        dot(Math.cos(angle) * distance,Math.sin(angle) * distance,size * (0.65 + i % 4 * 0.2),color);
+      }
+    }
+    function bands(palette, count, wave) {
+      for (let i = 0; i < count; i++) {
+        const y = (i + 0.5) * 2 / count - 1;
+        const points = Array.from({ length:13 }, (_, j) => {
+          const x = j / 6 - 1;
+          return [x,y + Math.sin(x * 3 + i * 1.3 + wave) * 0.07];
+        });
+        stroke(points,palette[i % palette.length],1.75 / count);
+      }
+    }
+    function sparkle(x,y,size,color) {
+      shape([[x - size,y],[x - size * 0.2,y - size * 0.2],[x,y - size],
+        [x + size * 0.2,y - size * 0.2],[x + size,y],[x + size * 0.2,y + size * 0.2],
+        [x,y + size],[x - size * 0.2,y + size * 0.2]],color);
+    }
+
+    switch (pattern) {
+      case 'matte':
+        specks(64,'#ffd5c92a',0.018);
+        break;
+      case 'gloss':
+        oval(-0.28,-0.45,0.39,0.13,'#ccf5ffaa',-0.5);
+        oval(0.29,0.55,0.26,0.06,'#84cfff66',-0.7);
+        break;
+      case 'bright':
+        dot(-0.24,-0.22,0.3,'#fff8af77');
+        for (let i = 0; i < 10; i++) {
+          const a = i * Math.PI / 5;
+          stroke([[Math.cos(a) * 0.63,Math.sin(a) * 0.63],[Math.cos(a) * 0.81,Math.sin(a) * 0.81]],'#fff5a6',0.046);
+        }
+        break;
+      case 'neon':
+        ring(0,0,0.88,0.88,shades[0],0,0.074);
+        ring(0,0,0.91,0.28,'#efffffab',-0.48,0.034);
+        dot(-0.14,-0.09,0.14,'#ffffffa8');
+        break;
+      case 'wood':
+        for (let i = 0; i < 8; i++) ring(-0.76,0.3,i * 0.18 + 0.2,i * 0.12 + 0.11,i % 2 ? '#552e2370' : '#ffe09970',0.16,0.073);
+        ring(-0.62,0.2,0.2,0.13,'#58312790',0.35,0.066);
+        break;
+      case 'tennis':
+        specks(66,'#f8ffba8b',0.032);
+        ring(-0.58,0.32,0.63,0.8,'#ffffeb',0.74,0.066);
+        ring(0.63,-0.35,0.65,0.81,'#ffffeb',0.74,0.066);
+        break;
+      case 'basket':
+        specks(72,'#642a287a',0.02);
+        stroke([[-1,0],[1,0]],'#4b2733',0.055);
+        stroke([[0,-1],[0,1]],'#4b2733',0.055);
+        ring(-0.98,0,0.63,1.05,'#542a34',0,0.052);
+        ring(0.98,0,0.63,1.05,'#542a34',0,0.052);
+        break;
+      case 'soccer': {
+        const panel = '#232638';
+        regular(0,0,0.29,5,panel,-Math.PI / 2);
+        for (let i = 0; i < 5; i++) {
+          const a = i * Math.PI * 2 / 5 - Math.PI / 2;
+          const x = Math.cos(a), y = Math.sin(a);
+          stroke([[x * 0.27,y * 0.27],[x * 0.75,y * 0.75]],'#354052',0.027);
+          regular(x * 0.91,y * 0.91,0.22,5,panel,a);
+        }
+        break;
+      }
+      case 'baseball':
+        for (const x of [-0.63,0.63]) {
+          ring(x,0,0.27,1.02,'#b73f48',0,0.026);
+          for (let i = -4; i <= 4; i++) {
+            const y = i * 0.17;
+            const seam = x - Math.sign(x) * Math.sqrt(1 - y * y) * 0.27;
+            stroke([[seam - 0.063,y + 0.045],[seam + 0.063,y - 0.045]],'#d44652',0.036);
+          }
+        }
+        break;
+      case 'eight':
+        dot(0.09,-0.04,0.48,'#fff7ef');
+        ctx.fillStyle = '#181727';
+        ctx.font = '900 .67px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('8',0.09,-0.05);
+        break;
+      case 'checks':
+      case 'disco':
+        for (let y = -5; y < 5; y++) for (let x = -5; x < 5; x++) {
+          const cell = pattern === 'checks' ? 0.31 : 0.22;
+          ctx.fillStyle = pattern === 'checks' ? ((x + y) % 2 ? '#161c3c' : '#faf1ffe9') :
+            ['#fbffff','#aa9be2','#eb97ea','#5ddde7','#607097'][(x * 13 + y * 9 + 115) % 5];
+          ctx.fillRect(x * cell,y * cell,cell - 0.012,cell - 0.012);
+        }
+        if (pattern === 'disco') sparkle(0.32,-0.42,0.24,'white');
+        break;
+      case 'dots':
+        for (let i = 0; i < 17; i++) {
+          const angle = i * 2.39996;
+          const distance = Math.sqrt(i / 17);
+          dot(Math.cos(angle) * distance,Math.sin(angle) * distance,0.072 + i % 3 * 0.024,'#fff6ff');
+        }
+        break;
+      case 'camo':
+        for (let i = 0; i < 13; i++) {
+          const a = i * 2.39996, l = Math.sqrt(i / 13);
+          const x = Math.cos(a) * l, y = Math.sin(a) * l;
+          regular(x,y,0.25,7,['#244e44','#574b30','#d0c47b','#657944'][i % 4],a);
+          oval(x + 0.16,y - 0.07,0.19,0.11,['#244e44','#574b30','#d0c47b','#657944'][i % 4],a);
+        }
+        break;
+      case 'zebra':
+      case 'tiger':
+      case 'melon':
+        bands(pattern === 'melon' ? ['#1a6239','#4a973c','#7bc54f'] :
+          pattern === 'tiger' ? ['#3c1d24','#fa9a33','#6a2724','#ffba58'] :
+            ['#252035','#f6f5fd'],pattern === 'zebra' ? 11 : 9,0.3);
+        break;
+      case 'donut':
+        ring(0,0,0.66,0.65,'#fba3c8',0,0.36);
+        dot(0,0,0.25,'#602e40');
+        ring(0,0,0.3,0.3,'#c87b53',0,0.11);
+        for (let i = 0; i < 18; i++) {
+          const a = i * 2.39996, distance = 0.49 + i % 4 * 0.081;
+          const x = Math.cos(a) * distance, y = Math.sin(a) * distance;
+          stroke([[x,y],[x + Math.cos(i) * 0.13,y + Math.sin(i) * 0.13]],['#fff6a2','#77ffeb','#bd87ff','#fff8ea'][i % 4],0.055);
+        }
+        break;
+      case 'cookie':
+        specks(37,'#ad623956',0.044);
+        for (let i = 0; i < 13; i++) {
+          const a = i * 2.39996, distance = Math.sqrt(i / 13) * 0.95;
+          regular(Math.cos(a) * distance,Math.sin(a) * distance,0.066 + i % 3 * 0.019,5,'#583337',a);
+        }
+        break;
+      case 'beach':
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          shape([[-0.16,-0.08],[Math.cos(a - 0.51) * 1.4,Math.sin(a - 0.51) * 1.4],
+            [Math.cos(a + 0.51) * 1.4,Math.sin(a + 0.51) * 1.4]],
+          ['#f56568','#fff4cc','#66bfff','#fff4cc','#f9c04d','#fff4cc'][i]);
+        }
+        dot(-0.16,-0.08,0.14,'#ffffeb');
+        break;
+      case 'bowling':
+        bands(['#6b48a4','#9d6dde','#54438c','#703caf'],7,0.9);
+        for (const [x,y] of [[-0.22,-0.32],[0.19,-0.36],[-0.03,0.12]]) {
+          dot(x,y,0.118,'#e2b7ff65');
+          dot(x - 0.025,y + 0.024,0.093,'#231635');
+        }
+        break;
+      case 'grid':
+      case 'holo':
+      case 'shield':
+        for (let i = 1; i < 5; i++) {
+          ring(0,0,0.2 * i,0.88,pattern === 'holo' ? ['#b7fefa','#ad78f9','#faaafa'][i % 3] : '#7deeffb7',0.2,0.025);
+        }
+        for (const y of [-0.49,0,0.49]) ring(0,y,0.92 - Math.abs(y) * 0.4,0.12,'#9afbffbd',0.03,0.027);
+        if (pattern === 'shield') regular(0,0,0.5,6,'#69edff72',Math.PI / 6);
+        if (pattern === 'holo') sparkle(0.37,-0.34,0.22,'#ffe6ff');
+        break;
+      case 'laser':
+        ring(0,0,0.92,0.37,'#ff429e',0.26,0.16);
+        ring(0,0,0.92,0.37,'#ffdef8',0.26,0.04);
+        sparkle(Math.cos(time * 5) * 0.8,Math.sin(time * 5) * 0.32,0.16,'#fff0ff');
+        break;
+      case 'circuit':
+        for (let i = 0; i < 8; i++) {
+          const y = (i - 4) * 0.22;
+          stroke([[-0.95,y],[-0.33,y],[0.07,y + 0.2],[0.82,y + 0.2 + (i % 2) * 0.1]],'#90ffe2cb',0.032);
+          dot(0.49,y + 0.2,0.066,'#e2ffc2');
+        }
+        regular(0,0,0.21,4,'#123740',Math.PI / 4);
+        break;
+      case 'chrome':
+      case 'gold':
+        bands(pattern === 'chrome' ? ['#dbe7ff','#f8ffff','#59bdd2','#403959','#899eff','#202b4e'] :
+          ['#fff6af','#ffdf72','#c57e26','#8a4b2a','#ffd365','#f8aa48'],9,0.1);
+        oval(-0.25,-0.42,0.38,0.11,'#fffadacb',-0.42);
+        sparkle(0.37,0.17,0.23,'#ffffffcc');
+        break;
+      case 'glitch':
+        for (let i = 0; i < 27; i++) {
+          ctx.fillStyle = ['#ff78f1','#77fff6','#170d37','#b293ff'][i % 4];
+          ctx.fillRect(Math.sin(i * 9.8) * 0.95,Math.cos(i * 7.4 + time * 2) * 0.86,0.11 + i % 4 * 0.1,0.049);
+        }
+        break;
+      case 'reactor':
+        ring(0,0,0.69,0.69,'#ebff84',0,0.066);
+        regular(0,0,0.53,6,'#213e35',Math.PI / 6);
+        for (let i = 0; i < 6; i++) regular(Math.cos(i * Math.PI / 3) * 0.43,Math.sin(i * Math.PI / 3) * 0.43,0.19,3,'#afff5b',i * Math.PI / 3);
+        dot(0,0,0.23,'#ffffcb');
+        break;
+      case 'plasma':
+      case 'lightning':
+      case 'magma':
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3 + time * 0.45;
+          const vertices = Array.from({ length:8 }, (_, j) => {
+            const angle = a + Math.sin(j * 3 + time * 3 + i) * 0.13;
+            return [Math.cos(angle) * j * 0.16,Math.sin(angle) * j * 0.16];
+          });
+          stroke(vertices,pattern === 'magma' ? '#ff5a2b' : shades[0],0.087);
+          stroke(vertices,pattern === 'magma' ? '#ffce61' : '#fff9ff',0.023);
+        }
+        dot(0,0,0.13,pattern === 'magma' ? '#ffea91' : '#f7e5ff');
+        break;
+      case 'earth': {
+        const shift = Math.sin(spin * 0.62) * 0.31;
+        shape([[-1,-0.48],[-0.57,-0.62],[-0.28,-0.56],[-0.05,-0.31],[-0.25,-0.21],[-0.28,-0.03],[-0.52,-0.18],[-0.55,-0.37],[-0.83,-0.31]].map(([x,y]) => [x + shift,y]),'#75bf72');
+        shape([[-0.35,-0.05],[-0.08,0.14],[-0.11,0.36],[-0.32,0.73],[-0.41,0.46],[-0.55,0.14]].map(([x,y]) => [x + shift,y]),'#a6d778');
+        shape([[0.08,-0.29],[0.46,-0.64],[0.76,-0.54],[0.97,-0.2],[0.49,-0.07],[0.28,0.32],[0.1,0.16]].map(([x,y]) => [x + shift,y]),'#83c070');
+        oval(-0.04,-0.93,0.63,0.12,'#efffffaa');
+        oval(-0.18,0.89,0.54,0.1,'#e7f8f4c6');
+        break;
+      }
+      case 'moon':
+        for (let i = 0; i < 11; i++) {
+          const a = i * 2.39996, d = Math.sqrt(i / 11) * 0.9, w = 0.08 + i % 3 * 0.043;
+          oval(Math.cos(a) * d,Math.sin(a) * d,w,w * 0.73,'#696989',0.45);
+          ring(Math.cos(a) * d,Math.sin(a) * d,w,w * 0.73,'#e1dfe96f',0.45,0.028);
+        }
+        break;
+      case 'ice':
+      case 'diamond':
+        for (let i = 0; i < 8; i++) {
+          const a = i * Math.PI / 4;
+          shape([[0,0],[Math.cos(a),Math.sin(a)],[Math.cos(a + Math.PI / 4),Math.sin(a + Math.PI / 4)]],
+            ['#efffff','#6ba9e4','#aaa7fa','#dafff7','#54a4cf','#b3d5fb','#f7eaff','#89c6ee'][i]);
+        }
+        regular(0,0,pattern === 'ice' ? 0.29 : 0.51,pattern === 'ice' ? 6 : 8,'#eafaff77',0);
+        sparkle(-0.28,-0.31,0.27,'#ffffffd9');
+        break;
+      case 'slime':
+        for (let i = 0; i < 14; i++) {
+          const a = i * 2.39996, d = Math.sqrt(i / 14) * 0.92, size = 0.04 + i % 4 * 0.036;
+          ring(Math.cos(a) * d,Math.sin(a) * d,size,size,'#dcff84b8',0,0.031);
+        }
+        oval(-0.21,-0.36,0.26,0.09,'#f8ffc1bb',-0.42);
+        break;
+      case 'jupiter':
+      case 'saturn':
+        bands(pattern === 'jupiter' ? ['#fbd5a3','#b57661','#f4bb98','#a2665a','#e5a37b'] :
+          ['#f2d596','#b99a75','#ffe4a9','#a58478'],11,0.2);
+        if (pattern === 'jupiter') oval(0.32,0.27,0.27,0.12,'#c66558',-0.14);
+        break;
+      case 'sun':
+        for (let i = 0; i < 16; i++) {
+          const a = i * Math.PI / 8;
+          shape([[Math.cos(a) * 0.46,Math.sin(a) * 0.46],[Math.cos(a + 0.13),Math.sin(a + 0.13)],
+            [Math.cos(a + 0.28) * 0.52,Math.sin(a + 0.28) * 0.52]],'#ffd163');
+        }
+        dot(0,0,0.49,'#fff5a2');
+        break;
+      case 'hole':
+      case 'galaxy':
+        specks(pattern === 'hole' ? 29 : 56,'#f3ddff98',0.02);
+        for (let i = 0; i < 4; i++) ring(0,0,0.47 + i * 0.13,0.13 + i * 0.06,
+          ['#ffaf79a0','#f07bffbc','#a792ff9a','#77fff38a'][i],-0.44 + Math.sin(time) * 0.12,0.053);
+        if (pattern === 'hole') dot(0,0,0.31,'#080414');
+        else {
+          dot(0,0,0.15,'#fff2f7');
+          sparkle(0.42,-0.4,0.21,'#fbebff');
+        }
+        break;
+      case 'eye': {
+        const x = Math.sin(spin * 0.5) * 0.24;
+        dot(x,0,0.57,'#7a5459');
+        dot(x,0,0.52,'#58bacc');
+        for (let i = 0; i < 20; i++) {
+          const a = i * Math.PI / 10;
+          stroke([[x + Math.cos(a) * 0.25,Math.sin(a) * 0.25],[x + Math.cos(a) * 0.51,Math.sin(a) * 0.51]],'#1a6181',0.035);
+        }
+        dot(x,0,0.28,'#15142a');
+        dot(x - 0.14,-0.15,0.102,'#fffdfa');
+        break;
+      }
+      case 'pumpkin':
+        for (const x of [-0.58,-0.29,0.29,0.58]) ring(x,0,0.22,0.91,'#913731a8',0,0.055);
+        shape([[-0.63,-0.06],[-0.36,-0.47],[-0.14,-0.02]],'#fff78c');
+        shape([[0.14,-0.02],[0.36,-0.47],[0.63,-0.06]],'#fff78c');
+        shape([[-0.65,0.18],[-0.28,0.33],[-0.2,0.18],[0.05,0.36],[0.2,0.21],[0.32,0.34],[0.65,0.18],
+          [0.47,0.59],[-0.36,0.61]],'#fff78c');
+        break;
+      case 'snow':
+        oval(0,0.55,0.92,0.35,'#e6faff');
+        shape([[-0.69,0.56],[-0.25,-0.41],[0.13,0.56]],'#769cea');
+        shape([[-0.25,-0.41],[-0.08,0.02],[-0.37,-0.01]],'#ecffff');
+        for (let i = 0; i < 22; i++) dot(Math.sin(i * 6.2) * 0.86,fraction(i * 0.37 + time * 0.34) * 1.45 - 0.87,0.027,'#f6ffff');
+        break;
+      case 'gears':
+        for (const [x,y,size] of [[-0.24,-0.14,0.44],[0.42,0.42,0.32]]) {
+          shape(Array.from({ length:40 }, (_, i) => {
+            const a = i * Math.PI / 20 + time * (size > 0.4 ? 0.5 : -0.74);
+            const rr = i % 4 < 2 ? size : size * 0.76;
+            return [x + Math.cos(a) * rr,y + Math.sin(a) * rr];
+          }),'#f0c177');
+          dot(x,y,size * 0.36,'#463147');
+          dot(x,y,size * 0.16,'#ffd989');
+        }
+        break;
+      case 'fish': {
+        const x = Math.sin(time * 1.9) * 0.32;
+        oval(0,0.77,0.88,0.14,'#e3cb83');
+        stroke([[-0.51,0.84],[-0.55,0.5],[-0.43,0.31]],'#83d599',0.075);
+        oval(x,0.08,0.32,0.19,'#ffb45c');
+        shape([[x - 0.24,0.08],[x - 0.54,-0.14],[x - 0.54,0.33]],'#f28262');
+        dot(x + 0.15,0.01,0.046,'#402744');
+        for (let i = 0; i < 5; i++) ring(0.46 + i % 2 * 0.11,fraction(i * 0.23 - time * 0.34) - 0.73,0.048,0.048,'#d9ffff',0,0.024);
+        break;
+      }
+      case 'hamster':
+        dot(-0.35,-0.33,0.19,'#d79871');
+        dot(0.35,-0.33,0.19,'#d79871');
+        oval(0,0.31,0.62,0.55,'#e9aa78');
+        oval(0,0.46,0.35,0.33,'#ffe3b4');
+        dot(-0.23,0.11,0.066,'#2e233b');
+        dot(0.23,0.11,0.066,'#2e233b');
+        dot(0,0.33,0.065,'#a76a66');
+        ring(0,0,0.89,0.89,'#e0faffad',0,0.033);
+        break;
+    }
+    if (!['matte','wood','hole'].includes(pattern)) oval(-0.28,-0.49,0.28,0.1,'#ffffff59',-0.42);
+    ctx.restore();
+  }
+
+  function drawBall(garage = false) {
+    const view = loopPoint(ball.x,ball.y,ball.z);
+    const center = garage
+      ? { x: width * 0.5, y: height * 0.31, scale: Math.min(width,height) * 0.25 / radius }
+      : project(view.x,view.y,view.z);
+    if (!center) return;
+    const skin = previewSkin ?? save.skin;
+    const material = skins[skin];
+    const r = (garage ? radius : ballRadius()) * center.scale;
+    const shadow = project(ball.x,(trackAt(ball.z)?.y || 0) + 0.035,ball.z);
+    if (!garage && shadow && ball.grounded) {
+      ctx.fillStyle = '#0b052ca1';
+      ctx.beginPath();
+      ctx.ellipse(shadow.x,shadow.y,r * 1.05,r * 0.46,0,0,Math.PI * 2);
+      ctx.fill();
+    }
+    const colors = [...material.shades];
+    if (skin === 5) {
+      colors[1] = `hsl(${time * 63 % 360} 94% 76%)`;
+      colors[2] = `hsl(${(time * 63 + 95) % 360} 82% 52%)`;
+    }
+    const shades = ctx.createRadialGradient(center.x - r * 0.28,center.y - r * 0.38,r * 0.055,center.x,center.y,r);
+    shades.addColorStop(0,colors[0]);
+    shades.addColorStop(0.27,colors[1]);
+    shades.addColorStop(0.72,colors[2]);
+    shades.addColorStop(1,colors[3]);
+    ctx.save();
+    if (!garage && power?.id === 17) ctx.globalAlpha = 0.53;
+    const squash = garage ? 0 : impact * 0.46;
+    ctx.beginPath();
+    ctx.ellipse(center.x,center.y + r * squash,r * (1 + squash),r * (1 - squash),0,0,Math.PI * 2);
+    ctx.shadowColor = material.pattern ? material.shades[1] : (skin === 2 ? '#ff9400' : '#26f9ff');
+    ctx.shadowBlur = Math.min(power?.id === 18 ? 42 : 22,r);
+    ctx.fillStyle = shades;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.clip();
+    if (material.pattern) drawSkinDetail(center,r,material,surfaceSpin + (garage ? garageAngle : 0));
+    if (skin === 0 || skin === 4) {
+      ctx.strokeStyle = skin === 0 ? '#38fff7c9' : '#fa57ffb8';
+      ctx.lineWidth = Math.max(1,r * 0.032);
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.ellipse(center.x,center.y,r * (0.08 + 0.26 * i),r * 0.985,time * 1.3 + garageAngle,0,Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.ellipse(center.x,center.y,r,r * 0.34,time + garageAngle,0,Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const [x,y,z] of material.pattern ? [] : spots) {
+      const facing = y * down - z * up;
+      if (facing <= 0) continue;
+      const sy = -(y * up + z * down);
+      const sx = center.x + x * r * 0.93;
+      const py = center.y + sy * r * 0.93;
+      if (skin === 5) polygon([{ x:sx-r*.22,y:py },{ x:sx,y:py-r*.22 },{ x:sx+r*.22,y:py },{ x:sx,y:py+r*.22 }],'#fff6ff88');
+      else {
+        ctx.fillStyle = ['#60ffeb9a','#e9ffffa9','#ffe581a9','#f5e6ffca','#66edffa9'][skin];
+        ctx.beginPath();
+        ctx.ellipse(sx,py,r * (skin === 3 ? 0.065 : 0.16) * facing,r * (skin === 3 ? 0.06 : 0.16),Math.atan2(sy,x),0,Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    if (material.pattern === 'saturn') {
+      ctx.strokeStyle = '#f9dda8';
+      ctx.lineWidth = Math.max(1.1,r * 0.085);
+      ctx.beginPath();
+      ctx.ellipse(center.x,center.y,r * 1.38,r * 0.29,-0.25,0,Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(center.x,center.y,r * 1.57,r * 0.34,-0.25,0,Math.PI * 2);
+      ctx.stroke();
+    }
+    if (!garage && !attract && botEnabled && elapsed < botStuntUntil) {
+      const spin = time * 8 * botTurn;
+      ctx.save();
+      ctx.shadowColor = '#ff56da';
+      ctx.shadowBlur = 15;
+      ctx.strokeStyle = '#ffa4ef';
+      ctx.lineWidth = Math.max(1.5,r * 0.07);
+      for (const tilt of [-0.65,0.65]) {
+        ctx.beginPath();
+        ctx.ellipse(center.x,center.y,r * 1.58,r * 0.53,tilt + spin,0,Math.PI * 1.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (!garage && power?.id === 2) {
+      ctx.strokeStyle = '#b2faff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = i * Math.PI / 3 + time;
+        ctx.lineTo(center.x + Math.cos(angle) * r * 1.32, center.y + Math.sin(angle) * r * 1.32);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    if (!garage && (impact > 0.01 || power?.id === 4 && canDouble) && shadow) {
+      ctx.strokeStyle = impact > 0.01 ? '#88fff69a' : '#fcd2ffad';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      const ring = impact > 0.01 ? 2.55 - impact * 5 : 1.6;
+      ctx.ellipse(shadow.x,shadow.y,r * ring,r * ring * 0.46,0,0,Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  function drawTrail(garage = false) {
+    const type = previewTrail ?? save.trail;
+    const bright = elapsed < boostUntil || power?.id === 1;
+    const stunt = !attract && botEnabled && elapsed < botStuntUntil;
+    ctx.save();
+    ctx.fillStyle = stunt ? '#ff71e7' : (bright ? '#ffbe7b' : (type === 3 ? '#e6a6ff' : '#68fff3'));
+    ctx.strokeStyle = ctx.fillStyle;
+    for (let i = 0; i < trail.length; i++) {
+      const dot = trail[i];
+      const view = loopPoint(dot.x,dot.y,dot.z);
+      const point = garage ? { x: width * 0.5 + (i - trail.length) * 4.6, y: height * 0.32 + Math.sin(time * 5 + i * 0.3) * 8, scale: 20 } : project(view.x,view.y,view.z);
+      if (!point) continue;
+      const life = clamp(1 - (time - dot.time) / 0.32,0,1);
+      const r = point.scale * radius * life * (bright ? 0.85 : 0.62);
+      ctx.globalAlpha = life * (stunt || type === 2 ? 0.82 : 0.28);
+      if (type === 1) ctx.fillRect(point.x - r * 0.3,point.y - r * 0.3,r * 0.6,r * 0.6);
+      else if (type === 3) line([point,{ x: point.x + r * 0.7,y: point.y + (i % 2 ? -r : r) },{ x:point.x - r,y:point.y + r * 0.35 }],'#e6a6ff',1.5);
+      else {
+        ctx.beginPath();
+        ctx.ellipse(point.x,point.y,r * (type === 2 ? 0.21 : 1),r * (type === 2 ? 0.21 : 0.47),0,0,Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function draw() {
+    drawSky();
+    const first = Math.ceil((camera.z - 2) / 4) * 4;
+    const count = attract ? 19 : Math.min(19,Math.ceil((96 - first) / 4));
+    for (let i = count - 1; i >= 0; i--) drawScenery(first + i * 4);
+    if (!attract && courseIndex === 10) {
+      const z = clamp(ball.z,0,96);
+      const x = trackAt(z).x - 13;
+      line([project(x,-7,z),project(x,15,z)],'#927dff83',18);
+      line([project(x,-7,z),project(x,15,z)],'#d8d9ff',4);
+    }
+    const garage = drawerType === 'garage';
+    const underground = !attract && ball.y < (trackAt(ball.z)?.y || 0) - 0.2;
+    if (underground) { drawTrail(); drawBall(); }
+    drawTrack();
+    if (attract) {
+      drawTrail(garage);
+      drawBall(garage);
+      return;
+    }
+    const visible = z => z > camera.z - 3 && z < camera.z + 65;
+    const objects = [];
+    for (const gem of gems) if (!gem.taken && visible(gem.z)) objects.push({ z:gem.z, draw:() => drawGem(gem) });
+    for (const pickup of pickups) if (!pickup.taken && visible(pickup.z)) objects.push({ z:pickup.z, draw:() => drawPower(pickup) });
+    for (const entity of hazards) if (visible(entity.z)) objects.push({ z:entity.z, draw:() => drawHazard(entity) });
+    for (const [kind,start,end] of level.zones) {
+      const z = (start + end) / 2;
+      if (visible(z)) objects.push({ z, draw:() => drawFeature(z,kind) });
+    }
+    if (level.deck) {
+      const [begin,end,x,w,y] = level.deck;
+      const deck = trackAt((begin + end) / 2);
+      objects.push({ z:end, draw:() => box(deck.x + x,deck.y + y - 0.19,(begin + end) / 2,w,(end - begin) / 2,0.19,'#ff8cdd') });
+    }
+    for (const z of level.portals || []) {
+      const track = trackAt(z);
+      objects.push({ z, draw:() => trackRing(track.x,track.y + 1.25,z,1.27,'#d68fff') });
+    }
+    if (visible(finish)) objects.push({ z:finish, draw:drawGate });
+    if (visible(43)) objects.push({ z:43, draw:() => drawGate(43,'CHECKPOINT',checkpoint.z > 0 ? '#7dfff0' : '#ff91e2') });
+    if (!underground) objects.push({ z:ball.z, draw:() => { drawTrail(); drawBall(); } });
+    objects.sort((a,b) => b.z - a.z);
+    objects.forEach(object => object.draw());
+    if (courseIndex === 18) {
+      ctx.strokeStyle = '#abecff38';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const star of stars) {
+        const x = fraction(star.x - time * 0.16) * width;
+        const y = fraction(star.y + time * (0.7 + star.size * 0.15)) * height;
+        ctx.moveTo(x,y);
+        ctx.lineTo(x - 6,y + 21);
+      }
+      ctx.stroke();
+    }
+    if (courseIndex === 14 || level.dark) {
+      const point = project(ball.x,ball.y,ball.z);
+      if (!point) return;
+      const limit = Math.min(width,height) * (power?.id === 18 ? 0.72 : 0.36);
+      const dark = ctx.createRadialGradient(point.x,point.y,limit * 0.14,point.x,point.y,limit);
+      dark.addColorStop(0,'#05041100');
+      dark.addColorStop(1,'#050411c6');
+      ctx.fillStyle = dark;
+      ctx.fillRect(0,0,width,height);
+    }
+  }
+
+  let previous;
+  let accumulated = 0;
+  function frame(now) {
+    if (previous !== undefined) accumulated += Math.min((now - previous) / 1000,0.1);
+    previous = now;
+    while (accumulated >= step) {
+      update();
+      accumulated -= step;
+    }
+    const angle = attract ? 0.63 + Math.sin(time * 0.66) * 0.065 : 0.65 - transition * 0.08;
+    up = Math.cos(angle);
+    down = Math.sin(angle);
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('keydown',event => {
+    const digit = { Digit1:'1', Numpad1:'1', Digit2:'2', Numpad2:'2' }[event.code];
+    if (event.ctrlKey && digit) {
+      event.preventDefault();
+      if (!event.repeat) botChord.add(digit);
+      if (botChord.size === 2) {
+        botChord.clear();
+        toggleBot();
+      }
+    } else if (event.code === 'Escape' && drawerType) {
+      closeDrawer();
+      event.preventDefault();
+    } else if (event.code === 'KeyP' || event.code === 'Escape') {
+      if (mode === 'playing' || mode === 'paused') {
+        if (!event.repeat) togglePause();
+        event.preventDefault();
+      }
+    } else if (controls[event.code] && mode === 'playing') {
+      if (event.target instanceof HTMLButtonElement && event.code === 'Space' && event.target === pauseButton) return;
+      event.preventDefault();
+      if (event.code === 'Space' && !event.repeat && !directionHeld('jump')) jumpQueued = true;
+      keys.add(event.code);
+    }
+  });
+  window.addEventListener('keyup',event => {
+    keys.delete(event.code);
+    if (event.code === 'ControlLeft' || event.code === 'ControlRight') botChord.clear();
+  });
+  window.addEventListener('blur',() => {
+    botChord.clear();
+    clearInput();
+  });
+  window.addEventListener('resize',resize);
+  pauseButton.addEventListener('click',togglePause);
+  byId('bot-toggle').addEventListener('click',toggleBot);
+  action.addEventListener('click',() => {
+    if (mode === 'paused') show('playing');
+    else if (mode === 'lost') respawn();
+    else startCourse(courseIndex + 1 < courses.length ? courseIndex + 1 : courseIndex);
+  });
+  byId('menu').addEventListener('click',openFront);
+  byId('anchor').addEventListener('click',placeAnchor);
+  byId('play').addEventListener('click',() => {
+    sound([392,587],0.035);
+    startCourse(save.next);
+  });
+  for (const key of ['courses','garage','guide']) byId(key).addEventListener('click',() => openDrawer(key));
+  byId('close-drawer').addEventListener('click',() => {
+    const opened = drawerType;
+    closeDrawer();
+    byId(opened).focus();
+  });
+  byId('audio').addEventListener('click',() => {
+    save.audio = !save.audio;
+    storeSave();
+    refreshMenu();
+    sound([523]);
+  });
+  byId('camera-setting').addEventListener('click',() => {
+    save.camera = (save.camera + 1) % 3;
+    storeSave();
+    refreshMenu();
+  });
+  let drag;
+  canvas.addEventListener('pointerdown',event => {
+    if (drawerType !== 'garage' || event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = event.pointerId;
+  });
+  canvas.addEventListener('pointermove',event => {
+    if (drawerType !== 'garage' || drag !== event.pointerId) return;
+    garageAngle += event.movementX * 0.018;
+    rollSpots(event.movementX * 0.024,event.movementY * 0.024);
+  });
+  for (const kind of ['pointerup','pointercancel','lostpointercapture']) {
+    canvas.addEventListener(kind,() => { drag = undefined; });
+  }
+  for (const button of padButtons) {
+    button.addEventListener('pointerdown',event => {
+      if (mode !== 'playing' || event.button !== 0) return;
+      event.preventDefault();
+      if (button.dataset.key === 'Space' && !directionHeld('jump')) jumpQueued = true;
+      button.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId,button);
+      button.classList.add('active');
+    });
+    function release(event) {
+      pointers.delete(event.pointerId);
+      if (![...pointers.values()].includes(button)) button.classList.remove('active');
+    }
+    for (const kind of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(kind,release);
+  }
+
+  resize();
+  openFront();
+  requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>
