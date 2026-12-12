@@ -95,6 +95,17 @@
   .field-stock, .trail-actions, .movement, #pause { z-index: 1; }
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
   .gear-buy:disabled { opacity: .55; cursor: default; }
+  .held-gear { position: absolute; left: 59%; bottom: -9px; width: min(35vw, 270px); height: min(22vh, 126px); pointer-events: none; transform: translateX(-35%); color: #d9ab65; filter: drop-shadow(0 3px 4px #151716b8); }
+  .held-gear::before, .held-gear::after { content: ""; position: absolute; inset: 0; }
+  .held-gear::before { background: linear-gradient(165deg, #707971 3%, #434b45 46%, #222724 72%); clip-path: polygon(8% 11%, 29% 22%, 70% 84%, 87% 100%, 45% 100%, 41% 68%); }
+  .held-gear::after { background: linear-gradient(155deg, #a77243, #4b3127 76%); clip-path: polygon(33% 35%, 51% 49%, 73% 82%, 87% 100%, 50% 100%, 47% 72%); }
+  .held-gear[data-kind="shotgun"]::before { clip-path: polygon(5% 7%, 26% 13%, 70% 78%, 91% 96%, 54% 100%, 42% 65%); }
+  .held-gear[data-kind="bow"]::before { background: linear-gradient(150deg, #c3a87d, #725238 72%); clip-path: polygon(0 40%, 10% 23%, 30% 13%, 46% 19%, 60% 40%, 63% 67%, 58% 100%, 52% 100%, 57% 66%, 54% 43%, 43% 25%, 29% 20%, 14% 31%, 6% 44%); }
+  .held-gear[data-kind="bow"]::after { background: #f0d9ac; clip-path: polygon(4% 42%, 7% 41%, 56% 96%, 55% 100%); }
+  .held-gear[data-kind="crossbow"]::before { clip-path: polygon(19% 59%, 29% 37%, 41% 33%, 39% 19%, 48% 14%, 53% 34%, 66% 28%, 82% 40%, 83% 48%, 66% 39%, 59% 51%, 72% 88%, 66% 100%, 48% 57%, 35% 49%, 22% 66%); }
+  .held-gear[data-kind="crossbow"]::after { background: #b08b5e; clip-path: polygon(45% 48%, 53% 47%, 72% 89%, 67% 100%, 61% 98%); }
+  .held-gear[data-fired="true"] { transform: translate(-32%, 8px) rotate(3deg); }
+  @media (prefers-reduced-motion: reduce) { .held-gear[data-fired="true"] { transform: translateX(-35%); } }
   .crosshair { position: absolute; z-index: 1; inset: var(--aim-y, 50%) auto auto var(--aim-x, 50%); width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
@@ -104,8 +115,8 @@
   .sleep-shade { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; background: #101b22; color: #ffe4ab; font-size: 24px; pointer-events: none; }
   #ammo-menu h2 { margin-bottom: 5px; }
   #ammo-stock { margin: 0 0 14px; color: #e8d6a9; font-size: 13px; }
-  #ammo-buy { background: #f1ca87; color: #192436; }
-  #ammo-buy:disabled { opacity: .52; cursor: default; }
+  #ammo-buy, #quiver-buy { margin: 3px 0; background: #f1ca87; color: #192436; }
+  #ammo-buy:disabled, #quiver-buy:disabled { opacity: .52; cursor: default; }
   #ammo-message { min-height: 1.35em; margin: 10px 0; font-size: 13px; }
   body[data-touch="true"] #pause { bottom: 52px; }
   [hidden] { display: none !important; }
@@ -181,14 +192,16 @@
 </div>
 <div class="scope-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
+<div class="held-gear" aria-hidden="true" hidden></div>
 <p class="field-message" role="status" hidden></p>
 <div class="sleep-shade" role="status" hidden>Resting…</div>
 <aside class="field-stock" aria-label="Field supplies" hidden>
+  <p id="equipped-gear"></p>
   <p id="field-stock"></p>
     <p id="player-condition"></p>
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
   <button id="cabin-door" type="button">Open door (G)</button>
-  <button id="gear-shop" type="button">Buy gear</button>
+  <button id="gear-shop" type="button">Gear rack</button>
   <button id="grab-tent" type="button">Grab tent (G)</button>
   <button id="sleep" type="button">Sleep (R)</button>
 </aside>
@@ -220,6 +233,7 @@
   <h2 id="ammo-title">Cabin ammo shop</h2>
   <p id="ammo-stock"></p>
   <button id="ammo-buy" type="button"></button>
+  <button id="quiver-buy" type="button"></button>
   <p id="ammo-message" role="status"></p>
   <button id="ammo-close" type="button">Back to camp</button>
 </dialog>
@@ -1463,19 +1477,27 @@ function start() {
     { name: 'Browning X-Bolt', variant: '.30-06 Springfield / .300 Win Mag', focus: 81, bonus: 58, perk: 'Makes trail markers glow softly through fog.' },
     { name: 'Tikka T3x', variant: '.30-06 Springfield / .300 Win Mag', focus: 89, bonus: 48, perk: 'Extends the time to finish a tracking challenge.' },
     { name: 'Marlin 1895', variant: '.45-70 Government', focus: 65, bonus: 75, perk: 'Adds a coin bonus for finishing a mountain trail.' },
-    { name: 'Remington 870', variant: '12-Gauge with Buckshot / Slugs', focus: 58, bonus: 77, perk: 'Awards bonus coins for finding tracks in different habitats.' },
-    { name: 'Mossberg 500', variant: '12-Gauge with Buckshot / Slugs', focus: 70, bonus: 69, perk: 'Marks the last explored lakeside route on your map.' },
-    { name: 'CVA Accura', variant: '.50 Cal Muzzleloader', focus: 78, bonus: 84, perk: 'Adds a bonus for completing a full track collection.' },
-    { name: 'Compound Bow', focus: 84, bonus: 81, perk: 'Boosts your bonus as you complete a trail streak.' },
-    { name: 'Crossbow', focus: 93, bonus: 88, perk: 'Keeps a trail streak active for extra time.' }
+    { name: 'Remington 870', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 58, bonus: 77, perk: 'Awards bonus coins for finding tracks in different habitats.' },
+    { name: 'Mossberg 500', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 70, bonus: 69, perk: 'Marks the last explored lakeside route on your map.' },
+    { name: 'CVA Accura', kind: 'muzzleloader', variant: '.50 Cal Muzzleloader', focus: 78, bonus: 84, perk: 'Adds a bonus for completing a full track collection.' },
+    { name: 'Compound Bow', kind: 'bow', focus: 84, bonus: 81, perk: 'Boosts your bonus as you complete a trail streak.' },
+    { name: 'Crossbow', kind: 'crossbow', focus: 93, bonus: 88, perk: 'Keeps a trail streak active for extra time.' }
   ];
+  const gearByName = new Map(gear.map(item => [item.name, item]));
+  const starterGear = gear[0].name;
+  const equipment = {
+    rifle: { supply: 'ammo', unit: 'rounds', cooldown: .34 },
+    shotgun: { supply: 'ammo', unit: 'rounds', cooldown: .46 },
+    muzzleloader: { supply: 'ammo', unit: 'rounds', cooldown: .61 },
+    bow: { supply: 'arrows', unit: 'arrows', cooldown: .48 },
+    crossbow: { supply: 'bolts', unit: 'bolts', cooldown: .51 }
+  };
   const animalValues = animals.map(animalCoins);
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
   const gearOffers = [];
-  document.querySelector('#gun-pricing').textContent =
-    `Preview stats and perks. Prices scale with animal values, and each antler point adds ${coinsPerAntlerPoint} coins.`;
+  document.querySelector('#gun-pricing').textContent = 'All 13 are included. Equip any item here. The perks are previews.';
   for (const [index, {name, variant, focus, bonus, perk}] of gear.entries()) {
     const price = Math.round(mix(minPrice, maxPrice, index / (gear.length - 1)) / 5) * 5;
     const item = document.createElement('li');
@@ -1492,7 +1514,7 @@ function start() {
     }
     const cost = document.createElement('span');
     cost.className = 'gun-price';
-    cost.textContent = `${price} coins`;
+    cost.textContent = `Value ${price} coins`;
     heading.append(details, cost);
     const description = document.createElement('p');
     description.className = 'gun-description';
@@ -1505,13 +1527,12 @@ function start() {
         <div class="stat-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span class="stat-fill" style="width:${value}%"></span></div>`;
       ratings.append(stat);
     }
-    const buy = document.createElement('button');
-    buy.type = 'button';
-    buy.className = 'gear-buy';
-    buy.hidden = true;
-    buy.addEventListener('click', () => purchaseGear(name, price));
-    gearOffers.push({ name, price, button: buy });
-    item.append(heading, description, ratings, buy);
+    const equip = document.createElement('button');
+    equip.type = 'button';
+    equip.className = 'gear-buy';
+    equip.addEventListener('click', () => equipGear(name));
+    gearOffers.push({ name, button: equip });
+    item.append(heading, description, ratings, equip);
     gunList.append(item);
   }
   for (const animal of animals) {
@@ -1602,31 +1623,41 @@ function start() {
     sprint: { key: 'KeyX', speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
   };
   const crosshair = document.querySelector('.crosshair');
+  const heldGear = document.querySelector('.held-gear');
   const fieldMessage = document.querySelector('.field-message');
   const sleepShade = document.querySelector('.sleep-shade');
   const condition = document.querySelector('#player-condition');
   const buyButton = document.querySelector('#ammo-buy');
+  const quiverButton = document.querySelector('#quiver-buy');
   const shopMessage = document.querySelector('#ammo-message');
   const fieldStock = document.querySelector('#field-stock');
+  const equippedLabel = document.querySelector('#equipped-gear');
   const shopStock = document.querySelector('#ammo-stock');
   const ammoPack = { rounds: 500, cost: 50 };
+  const quiverPack = { arrows: 100, bolts: 100, cost: 50 };
   buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
+  quiverButton.textContent = `100 arrows + 100 bolts · ${quiverPack.cost} coins`;
   const suppliesKey = 'hunting-camp-supplies';
   const maxTents = 10;
-  let supplies = { coins: ammoPack.cost, ammo: 0, tents: 0, points: 0, gear: [], equipped: '', camps: [] };
+  let starterKitAdded = true;
+  const supplies = {
+    coins: ammoPack.cost, ammo: ammoPack.rounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
+    tents: 0, points: 0, equipped: starterGear, camps: [], starterKit: true
+  };
   try {
     const saved = JSON.parse(localStorage.getItem(suppliesKey));
     if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
-      supplies = {
-        coins: saved.coins, ammo: saved.ammo,
+      starterKitAdded = saved.starterKit !== true;
+      Object.assign(supplies, {
+        coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, ammoPack.rounds) : saved.ammo,
+        arrows: Number.isSafeInteger(saved.arrows) && saved.arrows >= 0 ? saved.arrows : quiverPack.arrows,
+        bolts: Number.isSafeInteger(saved.bolts) && saved.bolts >= 0 ? saved.bolts : quiverPack.bolts,
         tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
         points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
-        gear: Array.isArray(saved.gear) ? gearOffers.filter(offer => saved.gear.includes(offer.name)).map(offer => offer.name) : [],
-        equipped: typeof saved.equipped === 'string' ? saved.equipped : '',
+        equipped: gearByName.has(saved.equipped) ? saved.equipped : starterGear,
         camps: Array.isArray(saved.camps) ? saved.camps.filter(site => site && Number.isFinite(site.x) && Number.isFinite(site.z) &&
           Math.abs(site.x) < mapEdge - 4 && Math.abs(site.z) < mapEdge - 4 && shoreline(site.x, site.z, lake) > 0) : []
-      };
-      if (!supplies.gear.includes(supplies.equipped)) supplies.equipped = '';
+      });
     }
   } catch {}
   const campsites = supplies.camps.map(site => buildCampsite(site.x, site.z));
@@ -1640,8 +1671,8 @@ function start() {
   let messageTime = 0;
   let hitTime = 0;
   let shotCooldown = 0;
+  let shotFlash = 0;
   let doorOpen = false;
-  let gearVisit = false;
   let scoped = false;
   let stance = '';
   let eyeHeight = 1.66;
@@ -1732,36 +1763,25 @@ function start() {
 
   function syncGear() {
     for (const offer of gearOffers) {
-      const owned = supplies.gear.includes(offer.name);
       const active = supplies.equipped === offer.name;
-      offer.button.hidden = !gearVisit;
-      offer.button.disabled = active || (!owned && supplies.coins < offer.price);
-      offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : 'Buy';
+      offer.button.disabled = active;
+      offer.button.textContent = active ? 'Equipped' : 'Equip';
     }
-    document.querySelector('#gun-pricing').textContent = gearVisit
-      ? `Cabin gear room · ${supplies.coins} coins available`
-      : `Preview stats and perks. Prices scale with animal values, and each antler point adds ${coinsPerAntlerPoint} coins.`;
   }
 
-  function openGear(visit) {
-    gearVisit = visit;
+  function openGear() {
     clearInput();
     syncGear();
     gunsMenu.showModal();
   }
-  function purchaseGear(name, price) {
-    if (!gearVisit || !gunsMenu.open || !near(gearDesk) || supplies.equipped === name) return;
-    if (!supplies.gear.includes(name)) {
-      if (supplies.coins < price) return;
-      supplies.coins -= price;
-      supplies.gear.push(name);
-    }
+  function equipGear(name) {
+    if (!gunsMenu.open || !gearByName.has(name) || supplies.equipped === name) return;
     supplies.equipped = name;
     saveSupplies();
     syncGear();
   }
-  gunsButton.addEventListener('click', () => openGear(false));
-  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(true); });
+  gunsButton.addEventListener('click', openGear);
+  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(); });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
 
   function nearCabin() {
@@ -1806,6 +1826,7 @@ function start() {
 
   function syncScope() {
     scopeMask.hidden = !scoped || showingMap || showingAnimals;
+    heldGear.hidden = scoped || showingMap || showingAnimals;
     scopeButton.setAttribute('aria-pressed', scoped);
   }
 
@@ -1902,12 +1923,20 @@ function start() {
     messageTime = 2.5;
   }
 
+  function equipmentKind() {
+    return gearByName.get(supplies.equipped).kind ?? 'rifle';
+  }
+
   function showSupplies() {
-    const summary = `${supplies.coins} coins · ${supplies.ammo} rounds`;
-    fieldStock.textContent = summary;
-    shopStock.textContent = summary;
+    const kind = equipmentKind();
+    const { supply, unit } = equipment[kind];
+    heldGear.dataset.kind = kind;
+    equippedLabel.textContent = supplies.equipped;
+    fieldStock.textContent = `${supplies.coins} coins · ${supplies[supply]} ${unit}`;
+    shopStock.textContent = `${supplies.coins} coins · ${supplies.ammo} rounds · ${supplies.arrows} arrows · ${supplies.bolts} bolts`;
     condition.textContent = `${health} HP · ${supplies.tents}/${maxTents} tents · ${supplies.points} pts`;
     buyButton.disabled = supplies.coins < ammoPack.cost;
+    quiverButton.disabled = supplies.coins < quiverPack.cost;
   }
 
   function saveSupplies() {
@@ -1956,7 +1985,16 @@ function start() {
     saveSupplies();
     shopMessage.textContent = `Added ${ammoPack.rounds} rounds to your supplies.`;
   });
-  showSupplies();
+  quiverButton.addEventListener('click', () => {
+    if (!ammoMenu.open || supplies.coins < quiverPack.cost) return;
+    supplies.coins -= quiverPack.cost;
+    supplies.arrows += quiverPack.arrows;
+    supplies.bolts += quiverPack.bolts;
+    saveSupplies();
+    shopMessage.textContent = `Added ${quiverPack.arrows} arrows and ${quiverPack.bolts} bolts.`;
+  });
+  if (starterKitAdded) saveSupplies();
+  else showSupplies();
 
   function selectAnimal(animal) {
     selectedAnimal = animal;
@@ -2233,12 +2271,15 @@ function start() {
 
   function shoot() {
     if (!inField() || shotCooldown > 0) return;
-    if (supplies.ammo === 0) {
-      tellPlayer('Out of ammo. The cabin shop can restock you.');
+    const { supply, unit, cooldown } = equipment[equipmentKind()];
+    if (supplies[supply] === 0) {
+      tellPlayer(`Out of ${unit}. The cabin shop can restock you.`);
       return;
     }
-    shotCooldown = .34;
-    supplies.ammo--;
+    shotCooldown = cooldown;
+    shotFlash = .09;
+    heldGear.dataset.fired = 'true';
+    supplies[supply]--;
     const eye = fieldEye(), aim = cameraAim();
     let nearest = 65;
     let target = null;
@@ -2360,6 +2401,10 @@ function start() {
     callTime = Math.max(0, callTime - step);
     callButton.disabled = callTime > 0;
     shotCooldown = Math.max(0, shotCooldown - step);
+    if (shotFlash > 0) {
+      shotFlash = Math.max(0, shotFlash - step);
+      if (shotFlash === 0) heldGear.dataset.fired = 'false';
+    }
     eyeHeight = mix(eyeHeight, movementModes[stance]?.height ?? 1.66, Math.min(1, step * 10));
     if (messageTime > 0) {
       messageTime = Math.max(0, messageTime - step);
