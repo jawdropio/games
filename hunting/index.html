@@ -134,15 +134,30 @@
   .held-flash { left: -18%; top: 20%; width: 28%; height: 26%; opacity: 0; clip-path: polygon(100% 50%, 67% 78%, 30% 100%, 42% 64%, 0 50%, 43% 35%, 25% 0, 65% 27%); background: linear-gradient(90deg, transparent, var(--trim) 45%, #fff8d1 91%); }
   .held-gear[data-kind="heavy"] { --trim: #ffb448; }
   .held-gear[data-kind="heavy"] .held-barrel {
-    top: 20%; height: 25%; width: 65%;
-    background: repeating-linear-gradient(90deg, transparent 0 13%, #0a1e23aa 14% 17%, #d89b4f 17% 20%, transparent 21% 25%), var(--metal);
+    top: 15%; height: 30%; width: 65%;
+    background: repeating-linear-gradient(90deg, transparent 0 13%, #0a1e23aa 14% 17%, #d89b4f 17% 20%, transparent 21% 25%), repeating-linear-gradient(180deg, #72878a, #293d43 18%, #0c151a 28%, #4f6369 33%);
+    box-shadow: inset 0 2px #d6dcd27a, inset 0 -3px #0c161d;
   }
+  .held-gear[data-kind="heavy"] .held-barrel::before { width: 16%; background: radial-gradient(ellipse at 33% 32%, #070d12 14%, transparent 19%), radial-gradient(ellipse at 31% 66%, #070d12 14%, transparent 19%), var(--metal); }
   .held-gear[data-kind="heavy"] .held-body { background: linear-gradient(135deg, #d49148, #7e4122 33%, #24353a 35%, #31484a 70%, #111c24); }
   .held-gear[data-kind="heavy"] .held-rail { top: 36%; height: 24%; box-shadow: inset 0 -4px #d59346; }
   .held-gear[data-kind="heavy"] .held-optic { left: 52%; width: 12%; top: 16%; height: 13%; }
   .held-gear[data-kind="heavy"] .held-flash::after {
     content: ""; position: absolute; left: 12%; top: 46%; width: 65%; height: 8%;
     border-radius: 50%; background: #fff5ad; box-shadow: 0 0 7px 2px #ff9a36;
+  }
+  .held-gear > .held-tracer { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .held-gear[data-kind="heavy"][data-fired="true"] .held-tracer {
+      display: block; left: -32%; top: 32%; width: 39%; height: 2.4%; border-radius: 60%;
+      background: linear-gradient(90deg, #fff8cb, #ffc366 30%, #fa952600);
+      box-shadow: -5px 0 7px #ef9f49;
+      animation: amber-shot 90ms ease-out both;
+    }
+    @keyframes amber-shot {
+      from { transform: translateX(38%) scaleX(.5); opacity: 1; }
+      to { transform: translateX(-19%) scaleX(1); opacity: 0; }
+    }
   }
   .held-gear[data-kind="sniper"] { --trim: #83dcdf; }
   .held-gear[data-kind="sniper"] .held-barrel { left: 0; width: 65%; height: 9%; }
@@ -249,7 +264,7 @@
 <div class="binocular-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
 <div class="held-gear" aria-hidden="true" hidden>
-  <span class="held-flash"></span><span class="held-barrel"></span><span class="held-body"></span>
+  <span class="held-tracer"></span><span class="held-flash"></span><span class="held-barrel"></span><span class="held-body"></span>
   <span class="held-rail"></span><span class="held-optic"></span><span class="held-hand"></span>
 </div>
 <aside class="sound-tracker" aria-label="Sound tracker" hidden>
@@ -2305,8 +2320,8 @@ function start() {
   ];
   const classicGearCount = gear.length;
   gear.push(
-    { name: 'Thunder Drum', kind: 'heavy', variant: 'Heavy blaster', focus: 55, bonus: 40, noise: 100, perk: 'Hold Shoot to launch 25 amber rounds in five seconds.' },
-    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', focus: 100, bonus: 60, noise: 75, perk: 'Zoom in 6× to see across the forest.' }
+    { name: 'Thunder Drum', kind: 'heavy', variant: 'Heavy blaster', focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
+    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', focus: 100, bonus: 60, noise: 75, perk: 'Press Enter or tap Zoom 6× to see across the forest.' }
   );
   const gearByName = new Map(gear.map(item => [item.name, item]));
   const starterGear = gear[0].name;
@@ -2639,12 +2654,12 @@ function start() {
     const locked = document.pointerLockElement === canvas;
     canvas.dataset.aiming = locked;
     desktopHint.textContent = locked
-      ? 'Shift crouch · X sprint · Space jump · Esc frees mouse'
+      ? 'F shoot · Enter zoom · Q binoculars · Esc frees mouse'
       : mouseLookUnavailable
         ? (window.self !== window.top
-          ? 'Open ⛶ Full screen in the studio to lock the mouse'
-          : 'Mouse lock unavailable · IJKL to look')
-        : 'Click the game to lock the mouse · Esc frees it';
+          ? 'IJKL to look · F shoot · Q binoculars · ⛶ for mouse lock'
+          : 'IJKL to look · F shoot · Q binoculars')
+        : 'Click for mouse aim · F shoot · Q binoculars';
   }
 
   function mouseLookDenied() {
@@ -2907,6 +2922,8 @@ function start() {
     crosshair.hidden = !fieldVisible || binoculars;
     heldGear.hidden = !fieldVisible || scoped || binoculars;
     touchShoot.disabled = binoculars;
+    const gearZoom = equipment[equipmentKind()].zoom;
+    scopeButton.textContent = scoped ? 'Exit zoom' : gearZoom ? `Zoom ${gearZoom}×` : 'Zoom';
     scopeButton.setAttribute('aria-pressed', scoped);
     binocularButton.setAttribute('aria-pressed', binoculars);
   }
@@ -2923,6 +2940,7 @@ function start() {
     binoculars = !binoculars;
     scoped = false;
     firingPointer = null;
+    keys.delete('KeyF');
     syncScope();
   }
 
@@ -3320,11 +3338,16 @@ function start() {
       return;
     }
     const mode = Object.keys(movementModes).find(name => movementModes[name].keys.includes(event.code));
-    if (inField() && (mode || ['KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'KeyQ', 'Enter', 'Space'].includes(event.code))) {
+    if (inField() && (mode || ['KeyF', 'KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'KeyQ', 'Enter', 'Space'].includes(event.code))) {
       if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
       event.preventDefault();
       if (event.repeat) return;
       if (mode) changeStance(mode);
+      if (event.code === 'KeyF' && !binoculars) {
+        if (equipment[equipmentKind()].automatic) keys.add('KeyF');
+        startFieldAudio();
+        shoot();
+      }
       if (event.code === 'KeyG') {
         if (near(tentRack)) grabTent();
         else if (atSecret()) toggleSecret();
@@ -3689,6 +3712,7 @@ function start() {
     const { supply, unit, cooldown } = equipment[kind];
     if (supplies[supply] === 0) {
       firingPointer = null;
+      keys.delete('KeyF');
       tellPlayer(`Out of ${unit}. The cabin shop can restock you.`);
       return;
     }
@@ -3864,7 +3888,7 @@ function start() {
     const sensitivity = Math.min(1, 1.08 / zoomAmount());
     player.yaw += horizontal * sensitivity;
     player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
-    if (firingPointer !== null) shoot();
+    if (firingPointer !== null || keys.has('KeyF')) shoot();
     updateCall(step);
     const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - stick.y;
     const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
