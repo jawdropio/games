@@ -2,19 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>HUNTING</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); pointer-events: none; }
+  header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); padding-top: max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)); padding-inline: max(clamp(10px, 2vw, 22px), env(safe-area-inset-left), env(safe-area-inset-right)); pointer-events: none; }
   header > a { justify-self: start; white-space: nowrap; }
   h1 { justify-self: end; margin: 0; font-size: clamp(17px, 3vw, 27px); font-weight: 900; letter-spacing: .10em; text-shadow: 0 2px 12px #17352f; }
   .header-actions { display: grid; grid-template-columns: minmax(58px, 1fr) auto minmax(58px, 1fr); align-items: center; gap: 8px; }
   a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
   a:hover, button:hover { background: #31483b; }
-  #play { padding: 10px 26px; border-color: #ffe1a1; background: #f1ca87; color: #192436; cursor: default; font-size: 19px; font-weight: 900; }
+  #play { padding: 10px 26px; border-color: #ffe1a1; background: #f1ca87; color: #192436; font-size: 19px; font-weight: 900; }
+  #play:hover { background: #ffe1a1; }
   #map-toggle[aria-pressed="true"] { background: #f1ca87; color: #192436; }
   .map-view { position: absolute; inset: 0; display: grid; place-items: center; padding: 76px 12px 14px; background: #0a1519e8; }
   .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 90px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
@@ -76,31 +77,94 @@
   .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
   .touch { display: none; }
   #pause { position: absolute; right: 14px; bottom: 14px; font-size: 12px; }
-  body[data-touch="true"] #pause { bottom: 52px; }
+  .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
+  .field-stock p { margin: 0; padding: 7px 10px; border: 1px solid #fff6df55; border-radius: 8px; background: #192e27ed; color: #ffda8b; font-weight: 700; }
+  #ammo-shop { font-size: 13px; border-color: #f1ca87aa; }
+  #grab-tent, #sleep, #cabin-door, #gear-shop { font-size: 13px; }
+  .trail-actions { position: absolute; right: 14px; bottom: 59px; display: grid; grid-template-columns: repeat(2, max-content); justify-content: end; gap: 5px; }
+  .trail-actions button { padding: 6px 9px; font-size: 12px; }
+  .trail-actions button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
+  .touch-modes { display: none; }
+  body[data-touch="true"] .touch-modes { display: contents; }
+  body[data-touch="true"] .trail-actions { right: max(14px, env(safe-area-inset-right)); bottom: calc(67px + env(safe-area-inset-bottom)); grid-template-columns: repeat(2, minmax(72px, max-content)); gap: 6px; }
+  body[data-touch="true"] .trail-actions button,
+  body[data-touch="true"] .field-stock button,
+  body[data-touch="true"] #pause { min-height: 44px; touch-action: manipulation; }
+  body[data-touch="true"] #touch-shoot { color: #172720; background: #f1ca87; border-color: #ffe6a4; }
+  @media (max-height: 535px) and (orientation: landscape) {
+    body[data-touch="true"] .trail-actions { grid-template-columns: repeat(3, minmax(63px, max-content)); }
+  }
+  #world[data-aiming="true"] { cursor: none; }
+  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
+  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
+  .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
+  .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
+  .field-stock, .trail-actions, .joystick, #pause { z-index: 2; }
+  .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(86px, 21vh, 190px); width: min(170px, 38vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
+  .sound-tracker strong { display: block; }
+  .sound-tracker p { margin: 6px 0 0; color: #e6d8af; }
+  .sound-tracker p + p { padding-top: 5px; border-top: 1px solid #d2b78144; }
+  #sound-status[data-reply="true"] { color: #ffdd8d; font-weight: 700; }
+  .sound-meter { width: 100%; height: 6px; margin-top: 5px; appearance: none; accent-color: #f3c451; }
+  .sound-meter::-webkit-progress-bar { background: #413824; border-radius: 5px; }
+  .sound-meter::-webkit-progress-value { background: #f3c451; border-radius: 5px; }
+  .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
+  .gear-buy:disabled { opacity: .55; cursor: default; }
+  .held-gear { position: absolute; left: 59%; bottom: -9px; width: min(35vw, 270px); height: min(22vh, 126px); pointer-events: none; transform: translateX(-35%); color: #d9ab65; filter: drop-shadow(0 3px 4px #151716b8); }
+  .held-gear::before, .held-gear::after { content: ""; position: absolute; inset: 0; }
+  .held-gear::before { background: linear-gradient(165deg, #707971 3%, #434b45 46%, #222724 72%); clip-path: polygon(8% 11%, 29% 22%, 70% 84%, 87% 100%, 45% 100%, 41% 68%); }
+  .held-gear::after { background: linear-gradient(155deg, #a77243, #4b3127 76%); clip-path: polygon(33% 35%, 51% 49%, 73% 82%, 87% 100%, 50% 100%, 47% 72%); }
+  .held-gear[data-kind="shotgun"]::before { clip-path: polygon(5% 7%, 26% 13%, 70% 78%, 91% 96%, 54% 100%, 42% 65%); }
+  .held-gear[data-kind="bow"]::before { background: linear-gradient(150deg, #c3a87d, #725238 72%); clip-path: polygon(0 40%, 10% 23%, 30% 13%, 46% 19%, 60% 40%, 63% 67%, 58% 100%, 52% 100%, 57% 66%, 54% 43%, 43% 25%, 29% 20%, 14% 31%, 6% 44%); }
+  .held-gear[data-kind="bow"]::after { background: #f0d9ac; clip-path: polygon(4% 42%, 7% 41%, 56% 96%, 55% 100%); }
+  .held-gear[data-kind="crossbow"]::before { clip-path: polygon(19% 59%, 29% 37%, 41% 33%, 39% 19%, 48% 14%, 53% 34%, 66% 28%, 82% 40%, 83% 48%, 66% 39%, 59% 51%, 72% 88%, 66% 100%, 48% 57%, 35% 49%, 22% 66%); }
+  .held-gear[data-kind="crossbow"]::after { background: #b08b5e; clip-path: polygon(45% 48%, 53% 47%, 72% 89%, 67% 100%, 61% 98%); }
+  .held-gear[data-fired="true"] { transform: translate(-32%, 8px) rotate(3deg); }
+  @media (prefers-reduced-motion: reduce) { .held-gear[data-fired="true"] { transform: translateX(-35%); } }
+  .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
+  .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
+  .crosshair::before { inset: 8px 0; }
+  .crosshair::after { inset: 0 8px; }
+  .crosshair[data-hit="true"] { color: #ffd360; }
+  .field-message { position: absolute; left: 50%; top: 61%; transform: translateX(-50%); max-width: 88%; width: max-content; margin: 0; padding: 7px 10px; border-radius: 7px; background: #14231aeb; pointer-events: none; }
+  .sleep-shade { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; background: #101b22; color: #ffe4ab; font-size: 24px; pointer-events: none; }
+  #ammo-menu h2 { margin-bottom: 5px; }
+  #ammo-stock { margin: 0 0 14px; color: #e8d6a9; font-size: 13px; }
+  #ammo-buy, #quiver-buy { margin: 3px 0; background: #f1ca87; color: #192436; }
+  #ammo-buy:disabled, #quiver-buy:disabled { opacity: .52; cursor: default; }
+  #ammo-message { min-height: 1.35em; margin: 10px 0; font-size: 13px; }
+  body[data-touch="true"] #pause { right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); }
   [hidden] { display: none !important; }
-  .movement { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; touch-action: none; }
-  .movement button { height: 44px; padding: 0; font-size: 20px; }
-  .movement button:first-child { grid-column: 2; }
-  .movement button:nth-child(2) { grid-column: 1; }
+  .joystick { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(17px, env(safe-area-inset-bottom)); width: clamp(104px, 16vw, 148px); aspect-ratio: 1; border: 1px solid #ffe8b479; border-radius: 50%; background: radial-gradient(circle, #192e27c0 0 52%, #75836b60 53% 54%, #101d17d4 55%); box-shadow: 0 4px 15px #050e0c77; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .joystick-thumb { position: absolute; left: 50%; top: 50%; width: 40%; height: 40%; transform: translate(calc(-50% + var(--stick-x, 0px)), calc(-50% + var(--stick-y, 0px))); border: 1px solid #ffdd98; border-radius: 50%; background: #f1ca87d9; box-shadow: 0 3px 9px #11191388; pointer-events: none; }
+  .joystick[data-active="true"] .joystick-thumb { background: #ffdb99; }
   body[data-touch="true"] .desktop { display: none; }
   body[data-touch="true"] .touch { display: block; }
-  body[data-touch="true"] .hint { left: auto; right: 14px; bottom: 16px; transform: none; }
+  body[data-touch="true"] .hint { bottom: max(14px, env(safe-area-inset-bottom)); font-size: 12px; }
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
-  #guns-menu { inset: clamp(64px, 10vh, 80px) 0 auto; margin: 0 auto; width: min(460px, calc(100vw - 20px)); max-height: min(650px, calc(100vh - 95px)); padding: 16px; text-align: left; background: #151c1a; }
+  #call-menu { width: min(380px, 92vw); padding: 16px; }
+  #call-menu h2 { margin-bottom: 12px; }
+  #call-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  #call-options button { min-height: 44px; padding-inline: 7px; touch-action: manipulation; }
+  #call-close { min-height: 44px; margin-top: 11px; }
+  #guns-menu { inset: clamp(64px, 10vh, 80px) 0 auto; margin: 0 auto; width: min(740px, calc(100vw - 20px)); max-height: min(680px, calc(100vh - 95px)); padding: 16px; text-align: left; background: #151c1a; }
   #guns-menu[open] { display: flex; flex-direction: column; }
   .guns-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   #guns-menu h2 { margin: 0; font-size: 21px; }
   #guns-menu p { margin: 6px 0 12px; color: #d7dbc6; font-size: 13px; }
-  #gun-list { min-height: 0; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
-  #gun-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 9px 0; border-top: 1px solid #fff6df24; }
-  #gun-list small { display: block; margin-top: 2px; color: #c5c9b6; }
+  #gun-list { min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr)); align-items: stretch; gap: 9px; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
+  #gun-list li { display: flex; flex-direction: column; gap: 8px; padding: 11px; border: 1px solid #b98d3577; border-radius: 10px; background: #09090b; }
+  .gun-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 5px 10px; }
+  #gun-list small { display: block; margin-top: 2px; color: #bdc2b4; font-size: 11px; }
+  #gun-list .gun-description { flex: 1; margin: 0; color: #ece4cc; font-size: 13px; }
   .gun-price { color: #ffce4f; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .gun-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 </style>
 </head>
 <body>
-<canvas id="world" aria-label="3D animal preview"></canvas>
+<canvas id="world" aria-label="3D animal preview" tabindex="-1"></canvas>
 <section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
   <div class="map-frame">
     <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
@@ -113,7 +177,7 @@
   <a href="../">← Arcade</a>
   <nav class="header-actions" aria-label="Game menu">
     <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Guns</button>
-    <button id="play" type="button" disabled>Play</button>
+    <button id="play" type="button">Play</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
   </nav>
   <h1>HUNTING</h1>
@@ -135,15 +199,48 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WASD to move · Drag or use arrows to look</p>
+<p class="hint desktop" hidden>WASD or arrows to move · Space to jump</p>
 <div class="touch" hidden>
-  <div class="movement" aria-label="Movement controls">
-    <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
-    <button type="button" data-key="KeyA" aria-label="Move left">←</button>
-    <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
-    <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+  <div id="joystick" class="joystick" role="group" aria-label="Movement joystick">
+    <span class="joystick-thumb" aria-hidden="true"></span>
   </div>
-  <p class="hint">Drag the forest to look</p>
+  <p class="hint">Drag to look</p>
+</div>
+<div class="scope-mask" aria-hidden="true" hidden></div>
+<span class="crosshair" aria-hidden="true" hidden></span>
+<div class="held-gear" aria-hidden="true" hidden></div>
+<aside class="sound-tracker" aria-label="Sound tracker" hidden>
+  <strong>Your noise</strong>
+  <progress class="sound-meter" aria-label="Your noise level" value="0" max="100"></progress>
+  <p id="own-sound">Quiet</p>
+  <p id="sound-status" role="status" hidden></p>
+</aside>
+<p class="field-message" role="status" hidden></p>
+<div class="sleep-shade" role="status" hidden>Resting…</div>
+<aside class="field-stock" aria-label="Field supplies" hidden>
+  <p id="equipped-gear"></p>
+  <p id="field-stock"></p>
+    <p id="player-condition"></p>
+  <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
+  <button id="cabin-door" type="button">Open door (G)</button>
+  <button id="cabin-secret" type="button" hidden>Inspect (G)</button>
+  <button id="gear-shop" type="button">Gear rack</button>
+  <button id="grab-tent" type="button">Grab tent (G)</button>
+  <button id="sleep" type="button">Sleep (R)</button>
+</aside>
+<div class="trail-actions" aria-label="Trail actions" hidden>
+  <button id="animal-call" type="button" aria-haspopup="dialog" aria-controls="call-menu">Call (H)</button>
+  <button id="pitch-tent" type="button">Pitch tent (Y)</button>
+  <button id="tree-stand" type="button" aria-pressed="false">Tree stand (T)</button>
+  <button id="change-light" type="button">Wait for night</button>
+  <button id="scope" type="button" aria-pressed="false">Zoom</button>
+  <div class="touch-modes">
+    <button id="touch-shoot" type="button">Shoot</button>
+    <button id="crawl" type="button" aria-pressed="false">Crawl</button>
+    <button id="crouch" type="button" aria-pressed="false">Crouch</button>
+    <button id="sprint" type="button" aria-pressed="false">Sprint</button>
+    <button id="jump" type="button">Jump</button>
+  </div>
 </div>
 <button id="pause" type="button" hidden>Pause</button>
 <dialog id="menu">
@@ -158,6 +255,19 @@
   <p id="gun-pricing"></p>
   <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
 </dialog>
+<dialog id="ammo-menu" aria-labelledby="ammo-title">
+  <h2 id="ammo-title">Cabin ammo shop</h2>
+  <p id="ammo-stock"></p>
+  <button id="ammo-buy" type="button"></button>
+  <button id="quiver-buy" type="button"></button>
+  <p id="ammo-message" role="status"></p>
+  <button id="ammo-close" type="button">Back to camp</button>
+</dialog>
+<dialog id="call-menu" aria-labelledby="call-title">
+  <h2 id="call-title">Choose a call</h2>
+  <div id="call-options"></div>
+  <button id="call-close" type="button">Cancel</button>
+</dialog>
 <script>
 const canvas = document.querySelector('#world');
 const pauseButton = document.querySelector('#pause');
@@ -169,9 +279,11 @@ const mapView = document.querySelector('#map-view');
 const terrainMap = document.querySelector('#terrain-map');
 const gunsButton = document.querySelector('#guns-toggle');
 const gunsMenu = document.querySelector('#guns-menu');
+const playButton = document.querySelector('#play');
+const ammoMenu = document.querySelector('#ammo-menu');
 
 function start() {
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
   if (!gl) throw new Error('WebGL unavailable');
 
   function program(vertexSource, fragmentSource) {
@@ -211,10 +323,10 @@ function start() {
       float start = max(0., -crossSection - radius);
       float finish = min(depth, -crossSection + radius);
       if (finish <= start) return background;
-      float stepSize = (finish - start) / 10.;
+      float stepSize = (finish - start) / 7.;
       vec3 light = vec3(0.);
       float visibility = 1.;
-      for (int i = 0; i < 10; i++) {
+      for (int i = 0; i < 7; i++) {
         vec3 p = eye + ray * (start + (float(i) + .5) * stepSize);
         vec2 wind = p.xz * .92 + vec2(-time * .30, time * .075);
         float curl = clouds(wind + vec2(p.y * .72, -p.y * .49));
@@ -248,7 +360,7 @@ function start() {
     precision mediump float;
     uniform vec3 uRight, uUp, uForward, uEye;
     uniform vec2 uLens;
-    uniform float uStorm, uTime, uFlash;
+    uniform float uStorm, uTime, uFlash, uNight;
     varying mediump vec2 vScreen;
     ${fogShader}
     void main() {
@@ -269,6 +381,13 @@ function start() {
       float sun = max(0., dot(ray, normalize(vec3(-.48, .42, -.76))));
       color = mix(color, vec3(1., .76, .46), pow(sun, 20.) * .32);
       color = mix(color, vec3(1., .92, .73), smoothstep(.9984, .9989, sun));
+      vec3 darkness = mix(vec3(.15, .23, .33), vec3(.026, .054, .115), smoothstep(-.07, .64, ray.y));
+      float moon = max(0., dot(ray, normalize(vec3(.49, .45, -.72))));
+      darkness += vec3(.66, .75, .89) * (pow(moon, 27.) * .17 + smoothstep(.9987, .999, moon));
+      vec2 stars = ray.xz * 120.;
+      float sparkle = smoothstep(.975, 1., fogHash(floor(stars))) * (1. - smoothstep(.055, .14, length(fract(stars) - .5)));
+      darkness += sparkle * smoothstep(.03, .28, ray.y) * .8;
+      color = mix(color, darkness, uNight);
       gl_FragColor = vec4(color, 1.);
     }
   `);
@@ -278,14 +397,15 @@ function start() {
     uniform vec3 uRight, uUp, uForward;
     uniform vec2 uLens;
     uniform mediump float uStorm, uTime;
-    uniform float uTurn, uLift, uBreath;
+    uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale;
+    uniform vec3 uAnimalPosition, uSceneryOffset;
     varying mediump vec3 vColor;
     varying mediump vec3 vOffset;
     varying mediump vec3 vNormal;
     varying mediump float vRadius;
     varying mediump vec3 vGrainPosition;
     void main() {
-      vec3 position = aPosition;
+      vec3 position = aPosition + uSceneryOffset;
       vNormal = aNormal;
       if (uStorm > .5) {
         float s = sin(uTurn), c = cos(uTurn);
@@ -296,8 +416,19 @@ function start() {
         position.y += uLift;
         vNormal.xz = rotation * vNormal.xz;
       }
+      if (uWildlife > .5) {
+        float phase = uGait + (position.x * position.z > 0. ? 0. : 3.14159);
+        float leg = (1. - smoothstep(.10, .87, position.y)) * step(0., uGait);
+        position.x += sin(phase) * leg * .14;
+        position.y += max(0., cos(phase)) * leg * .12;
+        float s = sin(uTurn), c = cos(uTurn);
+        mat2 rotation = mat2(c, s, -s, c);
+        position.xz = rotation * position.xz;
+        vNormal.xz = rotation * vNormal.xz;
+        position = position * uAnimalScale + uAnimalPosition;
+      }
       vRadius = length(position.xz);
-      vGrainPosition = aPosition;
+      vGrainPosition = uStorm > .5 ? aPosition : position;
       vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
@@ -307,12 +438,14 @@ function start() {
   `, `
     precision mediump float;
     uniform vec3 uEye;
-    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime, uNight, uOpacity;
+    uniform vec3 uCabinLight, uBedroomLight, uCampLight;
     varying vec3 vColor;
     varying vec3 vOffset;
     varying vec3 vNormal;
     varying float vRadius;
     varying vec3 vGrainPosition;
+    uniform float uWildlifeShade;
     ${fogShader}
     float grainHash(vec3 p) {
       p = fract(p * vec3(.1031, .1030, .0973));
@@ -354,6 +487,10 @@ function start() {
       }
       float fog = smoothstep(25., 165., length(vOffset));
       vec3 color = vColor;
+      if (uWildlifeShade > .5) {
+        float sun = max(0., dot(normalize(vNormal), normalize(vec3(-.42, .8, -.43))));
+        color *= .56 + .48 * sun;
+      }
       if (uWater > .5) {
         vec2 p = vGrainPosition.xz;
         float ripple = sin(p.x * .71 + p.y * 1.4 - uLakeTime * 1.5 + sin(p.x * .36 + uLakeTime * .48));
@@ -362,21 +499,33 @@ function start() {
         color = mix(color, vec3(.53, .73, .76), .43 * glancing);
         color += vec3(.16, .21, .20) * flecks * (.35 + glancing);
       }
-      gl_FragColor = vec4(mix(color, vec3(.77, .81, .74), fog), 1.);
+      vec3 nightTint = vec3(.38, .48, .67);
+      color *= mix(vec3(1.), nightTint, uNight);
+      vec3 hearthOffset = vGrainPosition - uCabinLight;
+      vec3 bedsideOffset = vGrainPosition - uBedroomLight;
+      vec3 campsiteOffset = vGrainPosition - uCampLight;
+      float hearthDistance = dot(hearthOffset, hearthOffset);
+      float bedsideDistance = dot(bedsideOffset, bedsideOffset);
+      float campsiteDistance = dot(campsiteOffset, campsiteOffset);
+      float hearth = hearthDistance < 290. ? exp(-sqrt(hearthDistance) * .41) : 0.;
+      float bedside = bedsideDistance < 120. ? exp(-sqrt(bedsideDistance) * .75) * .65 : 0.;
+      float campsite = campsiteDistance < 195. ? exp(-sqrt(campsiteDistance) * .58) : 0.;
+      color += vec3(.56, .30, .12) * ((hearth + campsite) * (.84 + .08 * sin(uLakeTime * 14.) + .08 * sin(uLakeTime * 29.)) + bedside);
+      gl_FragColor = vec4(mix(color, mix(vec3(.77, .81, .74), vec3(.14, .20, .29), uNight), fog), uOpacity);
     }
   `);
 
   function upload(data) {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data instanceof Float32Array ? data : new Float32Array(data), gl.STATIC_DRAW);
     return buffer;
   }
 
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uNight', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -388,19 +537,58 @@ function start() {
   }
 
   const skyBuffer = upload([-1, -1, 3, -1, -1, 3]);
-  const vertices = [];
+  let vertices = [];
   let modelMesh = false;
   const obstacles = [];
   const trees = [];
-  const mapEdge = 112;
+  const mapEdge = 416;
   const mapSpan = mapEdge * 2;
   const mountainEdge = -mapEdge + mapSpan * 3 / 7;
-  const lake = { x: 0, z: 0, radiusX: 32, radiusZ: 30, level: .65 };
-  const island = { x: 0, z: 0, radiusX: 11, radiusZ: 13 };
+  const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
+  const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
+  const grassField = { x: 137, z: 248, radiusX: 33, radiusZ: 22 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
-  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
-  const grid = 2;
+  const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
+  const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
+  const doorX = camp.cabinX;
+  const doorZ = camp.cabinZ + camp.halfDepth;
+  const doorHalf = .94;
+  const loftHeight = 5;
+  const cabinFloor = camp.padHeight + .30;
+  const floorLevels = { [-1]: -2.85, 0: 0, 1: loftHeight, 2: loftHeight * 2, 3: 3.55 };
+  const local = (x, z, level) => ({ x: camp.cabinX + x, z: camp.cabinZ + z, level });
+  const stairs = { x: camp.cabinX + 8.68, south: camp.cabinZ + 6.25, north: camp.cabinZ - 5.85, half: 1.50, bottom: 0, top: 1, steps: 24 };
+  const cellar = { x: camp.cabinX + .15, south: camp.cabinZ + 4.2, north: camp.cabinZ - .45, half: .78, bottom: -1, top: 0, reversed: true, steps: 14 };
+  const attic = { x: camp.cabinX + 1.9, south: camp.cabinZ + 4.7, north: camp.cabinZ - 3.4, half: .76, bottom: 1, top: 2, steps: 24 };
+  const tower = { x: camp.cabinX + 18.0, south: camp.cabinZ + 1.1, north: camp.cabinZ - 6.4, half: .82, bottom: 0, top: 3, steps: 17 };
+  const flights = [stairs, cellar, attic, tower];
+  const porch = { x: doorX, landing: doorZ + 3, bottom: doorZ + 5.65, half: 1.85, steps: 0, ground: 0 };
+  const balcony = { half: 6.5, front: doorZ + 3.0 };
+  const bed = local(-6.85, -5.45, 1);
+  const beds = [bed, local(-3.8, 6.2, 1), local(-1.55, 6.2, 1), local(-8.3, 5.58, 0), local(-4.1, 5.58, 0)];
+  const tentRack = local(6.25, 5.72, 0);
+  const gearDesk = local(5.46, 3.6, 0);
+  const trapdoor = local(.15, 4.42, 0);
+  const secretShelf = local(-5.83, 3.4, 1);
+  const cabinFire = [camp.cabinX, cabinFloor + .95, camp.cabinZ - 7.30];
+  const cabinLights = [];
+  const glassPanes = [];
+  const smokeSources = [];
+  const furnishings = [];
+  const grid = 4;
+  const cellarOpening = {
+    left: Math.floor((camp.cabinX - 5.05) / grid) * grid, right: Math.ceil((camp.cabinX + 5.05) / grid) * grid,
+    back: Math.floor((camp.cabinZ - 6.55) / grid) * grid, front: Math.ceil((camp.cabinZ + 5.1) / grid) * grid
+  };
+  const gridWidth = mapSpan / grid + 1;
+  const elevations = new Float32Array(gridWidth * gridWidth).fill(NaN);
+  const sectorSize = 48;
+  const sectors = new Map();
+  const obstacleCells = new Map();
+  const islandTrees = [];
+  const shadeCells = new Map();
+  const shadeCellSize = 16;
   let seed = 18247;
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -417,36 +605,96 @@ function start() {
       + Math.sin(dx * .24 + dz * .07) * Math.cos(dz * .19) * 1.22;
   }
 
+  function patchNoise(x, z) {
+    const value = Math.sin(x * 15.719 + z * 49.943) * 17429.43;
+    return value - Math.floor(value);
+  }
+
+  const pineSpacing = 11.2;
+  for (let z = -island.radiusZ + 2; z <= island.radiusZ - 2; z += pineSpacing) {
+    for (let x = -island.radiusX + 2; x <= island.radiusX - 2; x += pineSpacing) {
+      const tx = x + (patchNoise(x, z) - .5) * 3.2;
+      const tz = z + (patchNoise(z, -x) - .5) * 3.2;
+      if (shoreline(tx, tz, island) < -4) {
+        const height = 12 + 9 * patchNoise(tz, tx);
+        islandTrees.push({ x: tx, z: tz, height });
+        const shadeX = tx + 1.5, shadeZ = tz + 1.8, radius = height * .48;
+        const shadow = { x: shadeX, z: shadeZ, radiusSquared: radius ** 2 };
+        for (let col = Math.floor((shadeX - radius) / shadeCellSize); col <= Math.floor((shadeX + radius) / shadeCellSize); col++) {
+          for (let row = Math.floor((shadeZ - radius) / shadeCellSize); row <= Math.floor((shadeZ + radius) / shadeCellSize); row++) {
+            const key = `${col},${row}`;
+            if (!shadeCells.has(key)) shadeCells.set(key, []);
+            shadeCells.get(key).push(shadow);
+          }
+        }
+      }
+    }
+  }
+
   function elevation(x, z) {
     const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
     const floor = 1.3 + .55 * Math.sin(z * .085) + .24 * Math.sin(z * .18);
     const bumps = .78 * Math.sin(x * .19 + z * .08) + .64 * Math.cos(z * .23 - x * .13);
-    const mountains = clamp((mountainEdge - z) / 25, 0, 1);
-    const range = 12 + hill(x, z, -57, -53, 26, 24) + hill(x, z, 48, -55, 36, 28)
-      + hill(x, z, -76, -94, 50, 29) + hill(x, z, -25, -90, 36, 21)
-      + hill(x, z, 24, -97, 51, 27) + hill(x, z, 82, -94, 47, 27);
+    const mountains = clamp((mountainEdge - z) / 68, 0, 1);
+    const range = 12 + hill(x, z, -270, -240, 42, 80) + hill(x, z, 242, -226, 47, 88)
+      + hill(x, z, -310, -347, 65, 83) + hill(x, z, -111, -345, 50, 69)
+      + hill(x, z, 93, -362, 66, 78) + hill(x, z, 305, -347, 59, 87);
     const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
     const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
     const bank = shoreline(x, z, lake);
-    if (bank > 12) return terrain;
-    if (bank >= 0) return mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
+    if (bank >= 0) {
+      const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
+      const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
+      const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
+      return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+    }
     const bed = lake.level + Math.max(-5.7, bank * .59);
-    const woodedRise = lake.level - shoreline(x, z, island) * .50;
+    const inland = -shoreline(x, z, island);
+    const hills = 3.8 * Math.sin(x * .026) * Math.cos(z * .034) + 2.5 * Math.sin(x * .042 + z * .011);
+    const woodedRise = lake.level + inland * (inland < 0 ? .29 : .155) + hills * clamp((inland - 7) / 44, 0, 1);
     return Math.max(bed, woodedRise);
   }
 
   // Use the same triangle underfoot that WebGL draws.
+  function gridHeight(x, z) {
+    if (Math.abs(x) > mapEdge || Math.abs(z) > mapEdge) return elevation(x, z);
+    const index = (z + mapEdge) / grid * gridWidth + (x + mapEdge) / grid;
+    if (Number.isNaN(elevations[index])) elevations[index] = elevation(x, z);
+    return elevations[index];
+  }
+
   function ground(x, z) {
     const left = Math.floor(x / grid) * grid;
     const back = Math.floor(z / grid) * grid;
     const dx = (x - left) / grid;
     const dz = (z - back) / grid;
-    const a = elevation(left, back);
-    const b = elevation(left, back + grid);
-    const c = elevation(left + grid, back);
-    const d = elevation(left + grid, back + grid);
+    const a = gridHeight(left, back);
+    const b = gridHeight(left, back + grid);
+    const c = gridHeight(left + grid, back);
+    const d = gridHeight(left + grid, back + grid);
     if (dx + dz <= 1) return a + dx * (c - a) + dz * (b - a);
     return d + (1 - dx) * (b - d) + (1 - dz) * (c - d);
+  }
+
+  function sectorAt(x, z) {
+    const key = `${Math.floor(x / sectorSize)},${Math.floor(z / sectorSize)}`;
+    if (!sectors.has(key)) sectors.set(key, { data: [] });
+    return sectors.get(key);
+  }
+
+  function placeScenery(x, z, build) {
+    const previous = vertices;
+    vertices = sectorAt(x, z).data;
+    build();
+    vertices = previous;
+  }
+
+  function addObstacle(x, z, radius) {
+    const obstacle = { x, z, radius };
+    obstacles.push(obstacle);
+    const key = `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+    if (!obstacleCells.has(key)) obstacleCells.set(key, []);
+    obstacleCells.get(key).push(obstacle);
   }
 
   function triangle(a, b, c, color, smoothNormal) {
@@ -471,23 +719,38 @@ function start() {
     const z = (a[2] + b[2] + c[2]) / 3;
     const distance = Math.abs(x - trail(z));
     const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
-    const path = clamp((3 - distance) / 1.1, 0, 1);
-    const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
+    const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
+      ? clamp((2.4 - Math.abs(z - porch.bottom)) / 1.2, 0, 1)
+      : 0;
+    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
+    const wooded = shoreline(x, z, island) < -1;
+    const field = shoreline(x, z, grassField) < 0;
+    const color = wooded ? [.22 + noise, .38 + noise, .235 + noise]
+      : field ? [.367 + noise, .47 + noise, .22 + noise]
+      : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
+    let shade = 0;
+    if (wooded) {
+      const shadows = shadeCells.get(`${Math.floor(x / shadeCellSize)},${Math.floor(z / shadeCellSize)}`);
+      for (const tree of shadows ?? []) {
+        const distance = (x - tree.x) ** 2 + (z - tree.z) ** 2;
+        shade = Math.max(shade, .53 * clamp(1 - distance / tree.radiusSquared, 0, 1));
+      }
+    }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const stone = wooded ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
-    triangle(a, b, c, color.map((value, i) => mix(mix(mix(value, dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
+    triangle(a, b, c, color.map((value, i) => mix(mix(mix(value * (1 - shade), dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
   }
 
   for (let z = -mapEdge; z < mapEdge; z += grid) {
     for (let x = -mapEdge; x < mapEdge; x += grid) {
-      const a = [x, elevation(x, z), z];
-      const b = [x, elevation(x, z + grid), z + grid];
-      const c = [x + grid, elevation(x + grid, z), z];
-      const d = [x + grid, elevation(x + grid, z + grid), z + grid];
-      land(a, b, c);
-      land(c, b, d);
+      if (x >= cellarOpening.left && x < cellarOpening.right && z >= cellarOpening.back && z < cellarOpening.front) continue;
+      const a = [x, gridHeight(x, z), z];
+      const b = [x, gridHeight(x, z + grid), z + grid];
+      const c = [x + grid, gridHeight(x + grid, z), z];
+      const d = [x + grid, gridHeight(x + grid, z + grid), z + grid];
+      placeScenery(x, z, () => { land(a, b, c); land(c, b, d); });
     }
   }
 
@@ -514,23 +777,38 @@ function start() {
     }
   }
 
-  function pine(x, z, height) {
+  function pine(x, z, height, islandPine = false) {
     const y = ground(x, z);
     const angle = random() * Math.PI;
     const trunk = [ .36, .26, .16 ];
-    const bark = height * .049;
+    const bark = height * (islandPine ? .038 : .049);
     sides(ring(x, y - .4, z, bark, 7, angle), ring(x, y + height * .78, z, bark * .65, 7, angle), trunk);
+    for (let root = 0; root < 5; root++) {
+      const turn = angle + root * Math.PI * .4;
+      const dx = Math.cos(turn) * bark, dz = Math.sin(turn) * bark;
+      triangle([x - dz * .50, y + bark * 2.3, z + dx * .50],
+        [x + dx * 3.2, ground(x + dx * 3.2, z + dz * 3.2) + .055, z + dz * 3.2],
+        [x + dz * .50, y + .07, z - dx * .50], [.29, .21, .135]);
+    }
     const tint = random() * .075;
     for (let tier = 0; tier < 3; tier++) {
-      const baseY = y + height * (.22 + tier * .20);
+      const baseY = y + height * (islandPine ? .32 + tier * .17 : .22 + tier * .20);
       const base = ring(x, baseY, z, height * (.23 - tier * .046), 7, angle + tier * .4, .13);
       const tip = [x + height * .045, baseY + height * (.47 - tier * .03), z];
       const needles = [.14 + tint + tier * .021, .32 + tint + tier * .037, .23 + tint];
       cap(base, tip, needles);
       cap(base, [x, baseY + height * .02, z], needles, true);
+      for (let branch = 0; branch < base.length; branch++) {
+        const point = base[branch], next = base[(branch + 1) % base.length];
+        const dx = point[0] - x, dz = point[2] - z;
+        const fringe = [x + dx * 1.19, baseY - height * (.024 + .013 * (branch % 3)), z + dz * 1.19];
+        triangle(point, fringe, next, needles.map((channel, i) => channel + (i === 1 ? .044 : .025)));
+        const shoulder = [(point[0] + tip[0]) * .5, (point[1] + tip[1]) * .5, (point[2] + tip[2]) * .5];
+        triangle(point, shoulder, fringe, needles);
+      }
     }
-    obstacles.push({ x, z, radius: bark + .13 });
-    trees.push({ x, z, height });
+    addObstacle(x, z, bark + .13);
+    trees.push({ x, z, height, bark });
   }
 
   function rock(x, z, size) {
@@ -543,40 +821,781 @@ function start() {
     sides(bottom, middle, color);
     sides(middle, top, color);
     cap(top, [x - size * .14, y + size * .88, z], color);
-    obstacles.push({ x, z, radius: size * .83 });
+    addObstacle(x, z, size * .83);
   }
 
-  for (const [x, z, height] of [[-17, 44, 7.3], [-5, 39, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
-  rock(trail(48) + 4.3, 48, 1.25);
-  rock(trail(38) - 4.5, 38, 1.04);
-  for (let i = 0; i < 760; i++) {
-    const x = (random() - .5) * (mapSpan - 4);
-    const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - trail(52), z - 52) < 10) continue;
-    const bank = shoreline(x, z, lake);
-    if (bank < 4 || (z >= mountainEdge && random() < .80)) continue;
-    if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
-    if (random() < (ground(x, z) > 25 ? .38 : .68)) pine(x, z, 3.5 + random() * 6);
-    else rock(x, z, .55 + random() * 1.6);
+  function box(x0, y0, z0, x1, y1, z1, color) {
+    const corners = y => [[x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
+    const top = corners(y1);
+    sides(corners(y0), top, color);
+    cap(top, [(x0 + x1) / 2, y1, (z0 + z1) / 2], color);
   }
 
-  for (let z = island.z - island.radiusZ; z <= island.z + island.radiusZ; z += 1.95) {
-    for (let x = island.x - island.radiusX; x <= island.x + island.radiusX; x += 1.95) {
-      const tx = x + (random() - .5) * 1.1;
-      const tz = z + (random() - .5) * 1.1;
-      if (shoreline(tx, tz, island) < -1.0) pine(tx, tz, 4.0 + random() * 5.2);
+  function stairFlight(x, half, bottomZ, topZ, bottomY, topY, steps, foundation, tread, trim, open = false) {
+    for (let i = 0; i < steps; i++) {
+      const a = mix(bottomZ, topZ, i / steps);
+      const b = mix(bottomZ, topZ, (i + 1) / steps);
+      const floor = mix(bottomY, topY, (i + 1) / steps);
+      box(x - half, open ? Math.max(foundation, floor - .30) : foundation, Math.min(a, b), x + half, floor - .085, Math.max(a, b), trim);
+      box(x - half - .035, floor - .085, Math.min(a, b), x + half + .035, floor, Math.max(a, b), tread);
     }
   }
 
-  const worldBuffer = upload(vertices);
-  const vertexCount = vertices.length / 6;
-  vertices.length = 0;
-  for (let z = lake.z - lake.radiusZ - 5; z < lake.z + lake.radiusZ + 5; z += 2) {
-    for (let x = lake.x - lake.radiusX - 5; x < lake.x + lake.radiusX + 5; x += 2) {
-      if (shoreline(x + 1, z + 1, lake) > 2.6) continue;
-      const a = [x, lake.level, z], b = [x, lake.level, z + 2];
-      const c = [x + 2, lake.level, z], d = [x + 2, lake.level, z + 2];
-      const shallow = clamp(1 - (lake.level - elevation(x + 1, z + 1)) / 3.1, 0, 1);
+  function stairRail(x, bottomZ, topZ, bottomY, topY, color) {
+    const thickness = .059;
+    const end = [bottomZ, topZ];
+    const base = [bottomY, topY];
+    const corners = lift => [
+      [x + thickness, base[0] + lift, end[0]], [x - thickness, base[0] + lift, end[0]],
+      [x - thickness, base[1] + lift, end[1]], [x + thickness, base[1] + lift, end[1]]
+    ];
+    for (const position of [0, .33, .66, 1]) {
+      const z = mix(bottomZ, topZ, position);
+      const y = mix(bottomY, topY, position);
+      box(x - .065, y - .09, z - .069, x + .065, y + .83, z + .069, color);
+    }
+    const top = corners(.88);
+    sides(corners(.77), top, color);
+    cap(top, [x, (bottomY + topY) / 2 + .88, (bottomZ + topZ) / 2], color);
+  }
+
+  function buildProp(builder) {
+    modelMesh = false;
+    builder();
+    const prop = { buffer: upload(vertices), count: vertices.length / 6 };
+    vertices.length = 0;
+    modelMesh = true;
+    return prop;
+  }
+
+  function flames(x, y, z, size) {
+    const red = [1, .34, .08], gold = [1, .75, .19];
+    const base = ring(x, y, z, size * .49, 6, .35);
+    cap(base, [x + size * .14, y + size * 1.25, z], red);
+    cap(ring(x, y + size * .07, z, size * .28, 6, .35), [x - size * .08, y + size * .73, z], gold);
+  }
+
+  function furniture(level, x0, z0, x1, z1) {
+    furnishings.push({ level, x0, z0, x1, z1 });
+  }
+
+  const cabinColors = {
+    oak: [.36, .235, .145], frame: [.25, .16, .105], spruce: [.59, .40, .25],
+    stone: [.38, .40, .39], iron: [.41, .45, .45], cream: [.83, .77, .62],
+    red: [.62, .245, .175], green: [.29, .43, .34], gold: [1, .75, .31]
+  };
+
+  function cabinBox(x0, y0, z0, x1, y1, z1, color) {
+    const { cabinX: x, cabinZ: z } = camp;
+    box(x + x0, cabinFloor + y0, z + z0, x + x1, cabinFloor + y1, z + z1, color);
+  }
+
+  function cabinShelf(x, y, z, width, tall = 2, sideFacing = false) {
+    const b = sideFacing
+      ? (a, bottom, low, c, top, high, color) => {
+        cabinBox(x + low - z, bottom, z + x - c, x + high - z, top, z + x - a, color);
+      }
+      : cabinBox;
+    const { frame, spruce, red, green, cream } = cabinColors;
+    b(x - width / 2, y, z - .35, x + width / 2, y + tall, z - .27, frame);
+    for (const edge of [x - width / 2, x + width / 2 - .12]) {
+      b(edge, y, z - .33, edge + .12, y + tall, z + .36, frame);
+    }
+    const books = [red, green, [.24, .35, .42], [.69, .43, .21], cream];
+    for (let row = 0; row < 4; row++) {
+      const base = y + row * tall / 3;
+      b(x - width / 2, base, z - .34, x + width / 2, base + .085, z + .38, spruce);
+      if (row === 3) continue;
+      for (let i = 0; i < Math.floor(width / .23) - 1; i++) {
+        const xx = x - width / 2 + .16 + i * .23;
+        b(xx, base + .085, z - .18, xx + .18, base + .38 + .06 * ((i + row) % 3), z + .24, books[(i * 3 + row) % books.length]);
+      }
+    }
+  }
+
+  function buildCabin() {
+    const { cabinX: x, cabinZ: z, halfWidth: w, halfDepth: d } = camp;
+    const { oak, frame, spruce, stone, iron, cream, red, green, gold } = cabinColors;
+    const b = cabinBox;
+    const loft = floorLevels[1], atticFloor = floorLevels[2], lower = floorLevels[-1], roofPeak = atticFloor + 6.45;
+    const basement = { left: -5.08, back: -6.60, right: 5.08, front: 5.15 };
+    const protectedFloor = (level, x0, z0, x1, z1) => furniture(level, x + x0, z + z0, x + x1, z + z1);
+    const solid = (level, x0, y0, z0, x1, y1, z1, color) => {
+      b(x0, y0, z0, x1, y1, z1, color);
+      protectedFloor(level, x0, z0, x1, z1);
+    };
+    function planked(x0, z0, x1, z1, height) {
+      for (let xx = x0, index = 0; xx < x1 - .03; xx += .52, index++) {
+        const tone = (index % 4 - 1.5) * .019;
+        b(xx, height - .18, z0, Math.min(x1, xx + .511), height, z1, spruce.map(channel => channel + tone));
+      }
+    }
+    function floorAround(x0, z0, x1, z1, height, flight) {
+      const a = flight.x - x - flight.half, c = flight.x - x + flight.half;
+      const back = flight.north - z, front = flight.south - z;
+      planked(x0, z0, a, z1, height);
+      planked(c, z0, x1, z1, height);
+      planked(a, z0, c, back, height);
+      planked(a, front, c, z1, height);
+    }
+    function log(alongX, start, end, cross, y, radius, color) {
+      const level = cabinFloor + y;
+      const edge = at => Array.from({length: 8}, (_, i) => {
+        const angle = i * Math.PI / 4;
+        const h = level + Math.sin(angle) * radius;
+        const r = cross + Math.cos(angle) * radius;
+        return alongX ? [x + at, h, z + r] : [x + r, h, z + at];
+      });
+      const a = edge(start), c = edge(end);
+      if (!alongX) { a.reverse(); c.reverse(); }
+      sides(a, c, color);
+      cap(a, alongX ? [x + start, level, z + cross] : [x + cross, level, z + start], spruce, true);
+      cap(c, alongX ? [x + end, level, z + cross] : [x + cross, level, z + end], spruce);
+    }
+    function q(a, c, e, f, color) {
+      const place = ([xx, yy, zz]) => [x + xx, cabinFloor + yy, z + zz];
+      const [p0, p1, p2, p3] = [a, c, e, f].map(place);
+      triangle(p0, p1, p2, color);
+      triangle(p0, p2, p3, color);
+    }
+    function wall(alongX, cross, edge, openings) {
+      const length = alongX ? w : d;
+      const coordBox = (a, bottom, low, c, top, high, color) => {
+        if (alongX) b(a, bottom, low, c, top, high, color);
+        else b(low, bottom, a, high, top, c, color);
+      };
+      for (let row = 0; row < 25; row++) {
+        const y = .20 + row * .4;
+        const tint = (row % 4 - 1.5) * .026;
+        const color = oak.map(channel => channel + tint);
+        let start = -length - .19;
+        for (const item of openings) {
+          if (item.door ? y + .21 <= item.bottom || y - .21 >= item.top
+            : y <= item.bottom + .03 || y >= item.top - .03) continue;
+          log(alongX, start, item.at - item.half, cross, y, .226, color);
+          start = item.at + item.half;
+        }
+        log(alongX, start, length + .19, cross, y, .226, color);
+      }
+      for (const item of openings) {
+        const a = item.at - item.half, c = item.at + item.half;
+        const bottom = item.bottom, top = item.top;
+        const outside = cross + edge * .27;
+        const low = Math.min(outside, cross - edge * .24), high = Math.max(outside, cross - edge * .24);
+        coordBox(a - .10, bottom, low, a + .10, top + .08, high, frame);
+        coordBox(c - .10, bottom, low, c + .10, top + .08, high, frame);
+        coordBox(a - .10, top - .09, low, c + .10, top + .10, high, frame);
+        if (item.door) continue;
+        const middle = (bottom + top) / 2;
+        coordBox(a - .16, bottom - .10, low - .04, c + .16, bottom + .10, high + .04, spruce);
+        coordBox(item.at - .035, bottom + .04, cross - .052, item.at + .035, top - .07, cross + .052, frame);
+        coordBox(a, middle - .032, cross - .052, c, middle + .032, cross + .052, frame);
+        const pane = (along, y) => alongX ? [x + along, cabinFloor + y, z + cross] : [x + cross, cabinFloor + y, z + along];
+        glassPanes.push([pane(a, bottom), pane(c, bottom), pane(c, top), pane(a, top)]);
+      }
+    }
+    const pane = (at, bottom, half = 1.13) => ({ at, half, bottom, top: bottom + 1.58 });
+    const door = (bottom, half) => ({ at: 0, half, bottom, top: bottom + 2.70, door: true });
+    function fence(x0, z0, x1, z1, y, height = 1.03) {
+      const length = Math.hypot(x1 - x0, z1 - z0);
+      const posts = Math.ceil(length / .92);
+      for (let i = 0; i <= posts; i++) {
+        const xx = mix(x0, x1, i / posts), zz = mix(z0, z1, i / posts);
+        b(xx - .07, y, zz - .07, xx + .07, y + height, zz + .07, frame);
+      }
+      for (const rail of [.38, .78]) b(Math.min(x0,x1)-.045, y+rail, Math.min(z0,z1)-.045,
+        Math.max(x0,x1)+.045, y+rail+.105, Math.max(z0,z1)+.045, oak);
+    }
+    function lantern(xx, yy, zz, hanging = false) {
+      b(xx - .113, yy, zz - .113, xx + .113, yy + .072, zz + .113, frame);
+      b(xx - .083, yy + .07, zz - .083, xx + .083, yy + .28, zz + .083, gold);
+      b(xx - .115, yy + .276, zz - .115, xx + .115, yy + .34, zz + .115, iron);
+      for (const dx of [-.085,.085]) for (const dz of [-.085,.085]) {
+        b(xx + dx - .013, yy + .055, zz + dz - .013, xx + dx + .013, yy + .29, zz + dz + .013, frame);
+      }
+      if (hanging) b(xx - .019, yy + .33, zz - .019, xx + .019, yy + .84, zz + .019, iron);
+      cabinLights.push([x + xx, cabinFloor + yy + .15, z + zz]);
+    }
+    function pot(xx, yy, zz, hue = red) {
+      b(xx - .13, yy, zz - .13, xx + .13, yy + .18, zz + .13, [.58,.33,.21]);
+      b(xx - .155, yy + .14, zz - .155, xx + .155, yy + .21, zz + .155, [.66,.39,.26]);
+      for (const [dx,dz] of [[-.09,.08],[.10,.055],[.015,-.095]]) {
+        b(xx + dx - .016, yy + .20, zz + dz - .016, xx + dx + .016, yy + .39, zz + dz + .016, green);
+        b(xx + dx - .046, yy + .36, zz + dz - .05, xx + dx + .046, yy + .43, zz + dz + .05, hue);
+      }
+    }
+    function chest(level, xx, yy, zz, width = .91) {
+      solid(level, xx - width / 2, yy, zz - .34, xx + width / 2, yy + .41, zz + .34, spruce);
+      b(xx - width / 2 - .02, yy + .34, zz - .36, xx + width / 2 + .02, yy + .47, zz + .36, oak);
+      for (const edge of [-1,1]) b(xx + edge * (width/2-.115)-.04, yy + .02, zz+.335, xx + edge * (width/2-.115)+.04, yy+.46, zz+.365, frame);
+      b(xx - .06, yy + .24, zz + .353, xx + .06, yy + .39, zz + .397, gold);
+    }
+    function barrel(level, xx, yy, zz, scale = 1) {
+      const X = x + xx, Z = z + zz, Y = cabinFloor + yy;
+      const color = spruce;
+      sides(ring(X,Y,Z,.28*scale,8,.2), ring(X,Y+.35*scale,Z,.34*scale,8,.2), color);
+      const top = ring(X,Y+.69*scale,Z,.28*scale,8,.2);
+      sides(ring(X,Y+.35*scale,Z,.34*scale,8,.2), top, color);
+      cap(top,[X,Y+.69*scale,Z],oak);
+      for (const h of [.16,.52]) sides(ring(X,Y+h*scale,Z,.324*scale,8,.2),
+        ring(X,Y+(h+.053)*scale,Z,.324*scale,8,.2),iron);
+      if (level !== null) protectedFloor(level, xx-.32*scale, zz-.32*scale, xx+.32*scale, zz+.32*scale);
+    }
+    function rug(xx, yy, zz, width, depth, main) {
+      b(xx-width/2,yy+.008,zz-depth/2,xx+width/2,yy+.024,zz+depth/2,frame);
+      b(xx-width/2+.12,yy+.023,zz-depth/2+.12,xx+width/2-.12,yy+.034,zz+depth/2-.12,main);
+      for (const edge of [-1,1]) {
+        const border = zz + edge * (depth/2-.26);
+        b(xx-width/2+.23,yy+.034,border-.045,xx+width/2-.23,yy+.042,border+.045,[.77,.54,.33]);
+      }
+    }
+    function table(level, xx, yy, zz, width, depth, height = .83) {
+      for (const dx of [-1,1]) for (const dz of [-1,1]) {
+        const legX = xx+dx*(width/2-.18), legZ = zz+dz*(depth/2-.17);
+        b(legX-.08,yy,legZ-.08,legX+.08,yy+height,legZ+.08,frame);
+      }
+      b(xx-width/2,yy+height-.14,zz-depth/2,xx+width/2,yy+height,zz+depth/2,spruce);
+      if (level !== null) protectedFloor(level, xx-width/2,zz-depth/2,xx+width/2,zz+depth/2);
+    }
+    function seat(level, xx, yy, zz, width, angle, upholstered = true) {
+      const depth = upholstered ? .94 : .66;
+      const c = Math.round(Math.cos(angle)), s = Math.round(Math.sin(angle));
+      const turnBox = (a,h0,k,f,h1,j,color) => {
+        const u = xx + a*c - k*s, v = zz + a*s + k*c, p = xx + f*c - j*s, r = zz + f*s + j*c;
+        b(Math.min(u,p), yy+h0, Math.min(v,r), Math.max(u,p), yy+h1, Math.max(v,r), color);
+      };
+      for (const dx of [-1,1]) for (const dz of [-1,1]) {
+        const a = dx*(width/2-.10), k = dz*(depth/2-.12);
+        turnBox(a-.058,0,k-.06,a+.058,.39,k+.06,frame);
+      }
+      turnBox(-width/2,.37,-depth/2,width/2,.54,depth/2,upholstered ? green : spruce);
+      turnBox(-width/2,.50,depth/2-.19,width/2,1.03,depth/2,upholstered ? [.23,.35,.29] : oak);
+      if (upholstered) for (const dx of [-1,1]) {
+        const a = dx*(width/2-.10);
+        turnBox(a-.10,.51,-depth/2,a+.10,.74,depth/2,oak);
+      }
+      if (level !== null) {
+        const rx = c ? width / 2 : depth / 2, rz = c ? depth / 2 : width / 2;
+        protectedFloor(level,xx-rx,zz-rz,xx+rx,zz+rz);
+      }
+    }
+    function sleeper(item, width, blanket) {
+      const xx = item.x-x, zz = item.z-z, y = floorLevels[item.level];
+      solid(item.level,xx-width/2,y,zz-1.12,xx+width/2,y+.27,zz+1.12,oak);
+      b(xx-width/2-.015,y+.25,zz-1.10,xx+width/2+.015,y+.43,zz+1.10,cream);
+      b(xx-width/2-.03,y+.43,zz-.48,xx+width/2+.03,y+.49,zz+1.12,blanket);
+      const pillows = width > 1.5 ? [-.44,.44] : [0];
+      for (const offset of pillows) b(xx+offset-.29,y+.425,zz-.98,xx+offset+.29,y+.56,zz-.58,[.98,.93,.81]);
+      b(xx-width/2-.06,y,zz-1.19,xx+width/2+.06,y+.79,zz-1.06,frame);
+    }
+    function flightMesh(flight) {
+      const bottomZ = flight.reversed ? flight.north : flight.south, topZ = flight.reversed ? flight.south : flight.north;
+      const bottomY = cabinFloor + floorLevels[flight.bottom], topY = cabinFloor + floorLevels[flight.top];
+      stairFlight(flight.x,flight.half,bottomZ,topZ,bottomY,topY,flight.steps,bottomY-.11,spruce,frame,flight !== cellar);
+      if (flight !== cellar) for (const edge of [-1, 1]) {
+        stairRail(flight.x + edge * (flight.half-.045),bottomZ,topZ,bottomY,topY,frame);
+      }
+      if (flight === stairs || flight === attic) {
+        fence(flight.x-x-flight.half-.055,flight.north-z,flight.x-x-flight.half-.055,flight.south-z, floorLevels[flight.top]);
+        fence(flight.x-x+flight.half+.055,flight.north-z,flight.x-x+flight.half+.055,flight.south-z, floorLevels[flight.top]);
+      }
+    }
+
+    floorAround(-w,-d,w,d,0,cellar);
+    floorAround(-w,-d,w,d,loft,stairs);
+    floorAround(-4.8,-7.1,4.8,5.35,atticFloor,attic);
+    for (const xx of [-w+.35,-5,5,w-.35]) {
+      for (const zz of [-d+.32,d-.32]) {
+        const y = ground(x+xx,z+zz)-cabinFloor;
+        b(xx-.31,y-.06,zz-.32,xx+.31,y+.085,zz+.32,stone);
+        b(xx-.20,y+.05,zz-.20,xx+.20,-.07,zz+.20,frame);
+      }
+    }
+    wall(true, d, 1, [pane(-7.42,1.38),pane(-7.42,6.43),pane(-3.66,1.38),pane(-3.66,6.43),
+      door(0,doorHalf),door(loft,1.12),pane(3.6,1.38),pane(3.6,6.43),pane(7.48,1.38),pane(7.48,6.43)]);
+    wall(true,-d,-1,[pane(-8.05,1.36),pane(-8.05,6.4,.92),pane(-5.19,1.36),pane(-5.19,6.4,.92),
+      pane(4.34,1.36),pane(4.34,6.4),pane(7.78,1.36),pane(7.78,6.4)]);
+    for (const side of [-1,1]) wall(false,side*w,side,[pane(-5.82,1.35),pane(-5.82,6.45),
+      pane(-1.82,1.35),pane(-1.82,6.45),pane(3.97,1.35),pane(3.97,6.45)]);
+    for (const xx of [-w,w]) for (const zz of [-d,d]) {
+      b(xx-.205,0,zz-.21,xx+.205,atticFloor+.19,zz+.21,frame);
+    }
+
+    // Stepped dark spruce roof and open attic windows in both gables.
+    const roofEdge = w + 2;
+    for (const side of [-1,1]) {
+      for (let row = 0; row < 15; row++) {
+        const dx0 = row*roofEdge/15, dx1 = (row+1)*roofEdge/15;
+        const y = mix(roofPeak,atticFloor-.14,dx1/roofEdge);
+        const tint = row%3*.015;
+        const shingle = [.23+tint,.222+tint,.184+tint];
+        const lo = Math.min(side*dx0,side*dx1), hi = Math.max(side*dx0,side*dx1);
+        b(lo,y-.41,-d-2,hi,y+.17,d+2,shingle);
+        b(lo,y+.15,-d-2,hi,y+.20,-d-1.80,frame);
+      }
+    }
+    b(-.29,roofPeak-.32,-d-2.13,.29,roofPeak-.08,d+2.13,frame);
+    for (const face of [-d,d]) {
+      triangle([x-w,cabinFloor+atticFloor,z+face],[x-1.15,cabinFloor+atticFloor,z+face],[x-1.15,cabinFloor+roofPeak-.62,z+face],oak);
+      triangle([x+1.15,cabinFloor+atticFloor,z+face],[x+w,cabinFloor+atticFloor,z+face],[x+1.15,cabinFloor+roofPeak-.62,z+face],oak);
+      q([-1.15,atticFloor,face],[1.15,atticFloor,face],[1.15,atticFloor+1.63,face],[-1.15,atticFloor+1.63,face],oak);
+      q([-1.15,atticFloor+3.23,face],[1.15,atticFloor+3.23,face],[1.15,roofPeak-.62,face],[-1.15,roofPeak-.62,face],oak);
+      triangle([x-1.15,cabinFloor+roofPeak-.62,z+face],[x+1.15,cabinFloor+roofPeak-.62,z+face],[x,cabinFloor+roofPeak-.03,z+face],oak);
+      for (const edge of [-1.10,1.10]) b(edge-.085,atticFloor+1.60,face-.15,edge+.085,atticFloor+3.27,face+.15,frame);
+      for (const edge of [1.64,3.20]) b(-1.16,atticFloor+edge-.07,face-.15,1.16,atticFloor+edge+.07,face+.15,frame);
+      b(-.06,atticFloor+1.64,face-.05,.06,atticFloor+3.20,face+.05,frame);
+      glassPanes.push([[-1.05,1.72],[1.05,1.72],[1.05,3.13],[-1.05,3.13]].map(([xx,h]) => [x+xx,cabinFloor+atticFloor+h,z+face]));
+    }
+    for (const zz of [-d+.32,-d*.35,d*.35,d-.32]) b(-w,atticFloor-.03,zz-.12,w,atticFloor+.24,zz+.12,frame);
+
+    // Front porch, side walks, upper balcony, and their lights.
+    planked(-w-1.35,d,w+1.35,d+3,0);
+    planked(-w-1.35,-d,w*-1,d,0);
+    planked(w,-d,w+1.35,d,0);
+    porch.ground = Math.min(cabinFloor-.15,ground(doorX,porch.bottom));
+    porch.steps = Math.ceil((cabinFloor-porch.ground)/.17);
+    stairFlight(doorX,porch.half,porch.bottom,porch.landing,porch.ground,cabinFloor,porch.steps,porch.ground-.085,spruce,frame);
+    for (const side of [-1,1]) {
+      const xx = side*(w+1.35);
+      fence(xx,-d,xx,d+3,0);
+      fence(xx,d+3,side*porch.half,d+3,0);
+      stairRail(doorX+side*(porch.half-.085),porch.bottom,porch.landing,porch.ground,cabinFloor,frame);
+      for (const postX of [side*2.2,side*6.28,side*10.75]) {
+        b(postX-.12,0,d+2.76,postX+.12,loft+.32,d+2.99,frame);
+        lantern(postX,2.75,d+2.65,true);
+      }
+    }
+    b(-w-1.38,loft+.09,d+2.55,w+1.38,loft+.28,d+2.97,frame);
+    for (const xx of [-8.5,-6.95,7.05,8.6]) seat(0,xx,0,d+1.65,.68,Math.PI,false);
+    table(0,7.83,0,d+1.91,.58,.49,.67);
+    for (const xx of [-2.35,2.35]) pot(xx,0,d+2.24,red);
+    b(-1.47,3.02,d+.20,1.47,3.81,d+.37,frame);
+    const letters = ['101/101/111/111/101','111/100/110/100/111','100/100/100/100/111','111/100/100/100/111','111/101/101/101/111','101/111/111/101/101','111/100/110/100/111'];
+    for (const [column, letter] of letters.entries()) {
+      for (const [row, pixels] of letter.split('/').entries()) {
+        for (const [pixel, ink] of [...pixels].entries()) {
+          if (ink === '0') continue;
+          const xx = -1.04+(column*4+pixel)*.078, yy = 3.57-row*.091;
+          b(xx,yy,d+.368,xx+.073,yy+.084,d+.389,gold);
+        }
+      }
+    }
+    planked(-balcony.half,d,balcony.half,d+3,loft);
+    for (const side of [-1,1]) {
+      fence(side*balcony.half,d,side*balcony.half,d+3,loft);
+      lantern(side*6.1,loft+.82,d+2.66,true);
+      seat(1,side*2.7,loft,d+1.65,.66,Math.PI,false);
+    }
+    fence(-balcony.half,d+3,balcony.half,d+3,loft);
+    table(1,3.9,loft,d+1.65,.9,.71,.72);
+
+    // Stone hearth, furnished sitting room, kitchen, and dining area.
+    b(-2.52,.0,-d+.02,2.52,.17,-6.6,stone);
+    const brick = [.45,.455,.42];
+    for (let row = 0; row < 13; row++) {
+      const yy = .17+row*.287;
+      for (let column = 0; column < 10; column++) {
+        const xx = -2.50 + column*.502;
+        if (row < 6 && xx > -1.54 && xx < 1.03) continue;
+        const tone = ((row+column*3)%5-2)*.027;
+        b(xx,yy,-d+.03,xx+.477,yy+.277,-7.08,brick.map(c=>c+tone));
+      }
+    }
+    b(-1.58,.17,-d+.029,1.51,1.92,-d+.24,[.15,.15,.13]);
+    flames(x-.52,cabinFloor+.20,z-7.52,.78);
+    flames(x+.43,cabinFloor+.20,z-7.48,.90);
+    b(-2.60,2.11,-d+.025,2.60,2.32,-6.91,frame);
+    for (const xx of [-1.89,1.89]) pot(xx,2.32,-7.57,xx < 0 ? red : cream);
+    for (const xx of [-.67,.74,.99]) {
+      b(xx-.049,2.32,-7.55,xx+.049,2.56,-7.45,cream);
+      b(xx-.025,2.56,-7.525,xx+.025,2.61,-7.475,gold);
+    }
+    b(-.46,2.77,-7.13,.46,3.58,-6.97,frame);
+    b(-.36,2.84,-6.96,.36,3.50,-6.925,cream);
+    b(-.025,3.15,-6.924,.025,3.40,-6.89,frame);
+    b(0,3.14,-6.924,.18,3.19,-6.89,frame);
+    for (const xx of [-2.94,2.94]) lantern(xx,1.43,-7.50);
+    protectedFloor(0,-2.52,-d,2.52,-6.68);
+
+    const chimneyX = .34, chimneyZ = -d+.82;
+    b(chimneyX-.7,3.84,chimneyZ-.61,chimneyX+.68,roofPeak+1.22,chimneyZ+.59,stone);
+    for (let h = atticFloor+2.2; h < roofPeak+1.1; h += .45) {
+      b(chimneyX-.723,h,chimneyZ-.632,chimneyX+.702,h+.061,chimneyZ+.612,[.53,.52,.47]);
+    }
+    b(chimneyX-.84,roofPeak+1.09,chimneyZ-.76,chimneyX+.82,roofPeak+1.32,chimneyZ+.75,frame);
+    smokeSources.push([x+chimneyX,cabinFloor+roofPeak+1.32,z+chimneyZ]);
+
+    b(-3.96,.001,-6.68,3.91,.013,-.85,[.37,.255,.16]);
+    rug(0,.014,-3.84,4.25,3.10,red);
+    rug(3.42,0,-.83,1.5,1.46,[.47,.324,.24]);
+    seat(0,-2.91,0,-3.22,2.05,-Math.PI/2);
+    seat(0,2.91,0,-3.22,2.05,Math.PI/2);
+    seat(0,-2.37,0,-5.72,.78,0);
+    seat(0,2.37,0,-5.72,.78,0);
+    seat(0,2.69,0,-.85,.82,0);
+    table(0,0,0,-3.50,1.47,.83,.52);
+    table(0,4.50,0,-3.05,.68,.67,.74);
+    pot(4.50,.74,-3.04,red);
+    cabinShelf(5.10,0,-6.62,1.66);
+    protectedFloor(0,4.26,-6.97,5.94,-6.25);
+    lantern(-3.55,3.83,-2.77,true);
+    lantern(3.55,3.83,-2.77,true);
+
+    // 7 x 6 kitchen in the back-left with a separate dining table.
+    solid(0,-10.13,0,-8.23,-3.60,.96,-7.18,oak);
+    b(-10.20,.95,-8.29,-3.54,1.09,-7.10,spruce);
+    solid(0,-10.13,0,-7.20,-9.17,.96,-3.08,oak);
+    b(-10.18,.95,-7.26,-9.10,1.09,-3.03,spruce);
+    function oven(level,xx,y,zz) {
+      solid(level,xx-.48,y,zz-.41,xx+.48,y+.91,zz+.41,stone);
+      b(xx-.36,y+.19,zz+.414,xx+.36,y+.56,zz+.442,frame);
+      b(xx-.23,y+.25,zz+.443,xx+.23,y+.41,zz+.454,[.49,.29,.18]);
+      b(xx-.34,y+.63,zz+.414,xx+.34,y+.70,zz+.48,iron);
+    }
+    function workbench(level,xx,y,zz) {
+      table(level,xx,y,zz,1.02,.86,.91);
+      b(xx-.49,y+.89,zz-.40,xx+.49,y+.96,zz+.40,[.56,.32,.21]);
+      for (const offset of [-.24,0,.24]) {
+        b(xx+offset-.022,y+.96,zz-.37,xx+offset+.022,y+.97,zz+.37,frame);
+        b(xx-.46,y+.96,zz+offset-.02,xx+.46,y+.97,zz+offset+.02,frame);
+      }
+    }
+    oven(0,-8.86,0,-7.0);
+    oven(0,-7.82,0,-7.0);
+    workbench(0,-9.58,0,-4.65);
+    solid(0,-4.89,0,-8.07,-3.79,2.22,-6.92,[.68,.70,.66]);
+    b(-4.82,.08,-6.911,-3.86,1.69,-6.876,[.78,.79,.73]);
+    b(-4.82,1.74,-6.91,-3.86,2.15,-6.875,[.76,.78,.75]);
+    b(-4.71,1.12,-6.885,-4.64,1.49,-6.79,iron);
+    b(-4.71,1.80,-6.885,-4.64,1.98,-6.79,iron);
+    b(-6.95,1.084,-7.96,-6.13,1.145,-7.32,iron);
+    b(-6.81,1.144,-7.82,-6.27,1.153,-7.45,[.25,.44,.47]);
+    b(-6.60,1.11,-7.96,-6.49,1.47,-7.83,iron);
+    b(-6.60,1.41,-7.86,-6.49,1.47,-7.59,iron);
+    for (const xx of [-8.57,-7.70,-6.85,-6.02,-5.21]) barrel(null,xx,2.14,-8.12,.92);
+    for (const y of [1.88,2.89]) b(-9.78,y,-8.26,-5.03,y+.11,-7.66,frame);
+    for (const [xx,zz,c] of [[-9.7,-7.46,red],[-9.49,-7.58,[.84,.46,.14]],[-8.8,-7.54,[.83,.63,.31]],
+      [-7.58,-7.57,[.65,.43,.22]],[-5.71,-7.41,[.94,.84,.65]],[-5.39,-7.5,[.85,.39,.11]]]) {
+      b(xx-.11,1.09,zz-.12,xx+.11,1.24,zz+.12,c);
+    }
+    lantern(-8.84,3.89,-6.61,true);
+    lantern(-5.60,3.89,-6.61,true);
+    table(0,-6.92,0,-2.63,4.66,2.73);
+    for (const [xx,zz,angle] of [[-8.14,-4.3,Math.PI],[-5.72,-4.3,Math.PI],[-8.14,-.90,0],[-5.72,-.90,0]]) seat(0,xx,0,zz,.66,angle,false);
+    pot(-6.92,.83,-2.63,[.93,.69,.23]);
+    for (const xx of [-8.1,-7.3,-6.4,-5.69]) b(xx-.22,.833,-3.16,xx+.22,.864,-2.83,cream);
+
+    // Two small indoor shelters, room for supplies, and the right-wall staircase.
+    for (const item of beds.slice(3)) {
+      const xx = item.x-x, zz = item.z-z;
+      const a = xx-1.94, c = xx+1.94, back = zz-2.04, front = zz+1.96;
+      q([a,0,front],[xx,2.60,front],[xx,2.60,back],[a,0,back],cream);
+      q([xx,2.60,front],[c,0,front],[c,0,back],[xx,2.60,back],[.71,.61,.45]);
+      triangle([x+c,cabinFloor,z+back],[x+a,cabinFloor,z+back],[x+xx,cabinFloor+2.60,z+back],[.65,.56,.43]);
+      for (const tip of [a,c]) b(tip-.061,0,front-.09,tip+.061,.91,front+.10,frame);
+      rug(xx,0,zz,3.12,3.41,[.53,.42,.30]);
+      sleeper(item,.94,red);
+      chest(0,xx+.99,0,zz-.83,.65);
+      lantern(xx,2.07,front-.19,true);
+    }
+    flightMesh(stairs);
+    b(8.05,0,-5.94,10.10,2.28,-5.71,frame);
+    for (const zz of [-4.94,-3.88,-2.82]) chest(0,9.63,0,zz,.69);
+    barrel(0,9.62,0,-1.73);
+    barrel(0,9.61,0,-.84);
+    workbench(0,7.96,0,-4.75);
+    table(0,5.46,0,3.6,1.67,.90,1.04);
+    cabinShelf(5.92,0,7.83,1.80);
+    protectedFloor(0,4.95,7.47,6.86,8.20);
+    for (const xx of [5.62,6.19,6.76]) log(false,5.24,6.23,xx,.60,.19,green);
+    table(0,6.25,0,5.72,1.58,.84,.49);
+
+    // Upstairs bedroom, reading nook, and visitor beds.
+    const partition = (level,x0,z0,x1,z1) => solid(level,x0,floorLevels[level],z0,x1,floorLevels[level]+3.44,z1,oak);
+    partition(1,-2.52,-d,-2.34,-1.48);
+    partition(1,-w,-1.55,-6.29,-1.36);
+    partition(1,-4.47,-1.55,-2.34,-1.36);
+    b(-6.29,loft+2.42,-1.60,-4.47,loft+3.44,-1.31,frame);
+    rug(-6.85,loft,-5.34,4.33,3.86,[.47,.325,.22]);
+    sleeper(bed,2.02,green);
+    for (const xx of [-8.38,-5.29]) {
+      table(1,xx,loft,-6.31,.65,.62,.74);
+      lantern(xx,loft+.74,-6.38);
+    }
+    chest(1,-8.8,loft,-3.15,1.22);
+    pot(-5.29,loft+.744,-6.05,red);
+
+    rug(4.57,loft,-5.77,3.65,2.91,[.35,.43,.30]);
+    seat(1,3.03,loft,-6.22,.81,-Math.PI/2);
+    seat(1,5.95,loft,-6.22,.81,Math.PI/2);
+    table(1,4.54,loft,-6.19,.91,.79,.68);
+    b(4.23,loft+.681,-6.44,4.71,loft+.753,-6.21,red);
+    cabinShelf(4.85,loft,-7.92,2.51);
+    protectedFloor(1,3.59,-8.27,6.12,-7.56);
+    lantern(2.46,loft+2.90,-6.77,true);
+    lantern(6.43,loft+2.90,-6.77,true);
+
+    rug(-2.65,loft,5.85,4.25,3.78,[.57,.32,.25]);
+    for (const item of beds.slice(1,3)) sleeper(item,.96,red);
+    table(1,-2.67,loft,7.15,.92,.56,.68);
+    lantern(-2.67,loft+.68,7.14);
+    lantern(-4.83,loft+2.90,6.65,true);
+    chest(1,-4.68,loft,7.84,1.10);
+
+    // Crafting props and storage line the east side.
+    for (const zz of [-.42,1.17]) workbench(1,5.68,loft,zz);
+    oven(1,5.66,loft,2.78);
+    table(1,5.71,loft,4.10,1.02,.70,.48);
+    b(5.27,loft+.48,3.91,6.13,loft+.66,4.30,iron);
+    b(5.47,loft+.64,3.97,5.97,loft+.93,4.23,iron);
+    b(5.14,loft+.89,3.94,6.26,loft+1.06,4.26,iron);
+    for (const zz of [5.31,6.27,7.23]) chest(1,5.64,loft,zz,.83);
+    for (const xx of [3.8,4.54]) barrel(1,xx,loft,7.64);
+    cabinShelf(4.70,loft,7.94,1.33);
+    protectedFloor(1,4.03,7.58,5.37,8.30);
+    for (const zz of [1.55,2.66,3.76]) {
+      b(6.38,loft+1.40,zz-.28,6.47,loft+2.07,zz+.28,frame);
+      b(6.375,loft+1.49,zz-.20,6.498,loft+1.98,zz+.20,[.68,.50,.29]);
+      b(6.36,loft+1.61,zz-.035,6.374,loft+1.93,zz+.035,iron);
+    }
+
+    // The movable shelf reveals a small room.
+    partition(1,-5.91,1.36,-5.71,2.67);
+    partition(1,-5.91,4.13,-5.71,7.22);
+    partition(1,-w,1.36,-5.91,1.53);
+    partition(1,-w,7.08,-5.91,7.23);
+    b(-5.95,loft+2.35,2.67,-5.66,loft+3.44,4.13,frame);
+    rug(-8.09,loft,4.20,2.68,2.78,green);
+    chest(1,-9.30,loft,2.12,1.22);
+    barrel(1,-9.38,loft,6.20);
+    lantern(-8.62,loft+2.38,3.95,true);
+
+    // The attic, excavated cellar, and trim around both stair entries.
+    flightMesh(attic);
+    for (const [xx,zz] of [[-2.77,-5.27],[-2.38,4.05],[3.50,-5.34]]) barrel(2,xx,atticFloor,zz,1.08);
+    chest(2,-3.47,atticFloor,-3.98,1.26);
+    chest(2,2.14,atticFloor,-6.17,1.15);
+    lantern(-.84,atticFloor+2.21,-5.68,true);
+    b(basement.left,lower-.22,basement.back,basement.right,lower,basement.front,stone);
+    for (const xx of [basement.left,basement.right-.21]) b(xx,lower,basement.back,xx+.21,-.14,basement.front,stone);
+    for (const zz of [basement.back,basement.front-.21]) b(basement.left,lower,zz,basement.right,-.14,zz+.21,stone);
+    for (let row=0;row<7;row++) {
+      const h=lower+row*.39;
+      for (const zz of [basement.back+.21,basement.front-.225]) b(basement.left+.20,h,zz,basement.right-.20,h+.042,zz+.034,[.48,.47,.42]);
+    }
+    flightMesh(cellar);
+    for (const xx of [-3.8,-2.19,1.83,3.80]) chest(-1,xx,lower,-5.05,1.0);
+    for (const zz of [-3.24,-2.12,2.70]) barrel(-1,3.92,lower,zz,.99);
+    cabinShelf(-3.76,lower,3.98,1.40,1.90);
+    protectedFloor(-1,-4.46,3.63,-3.06,4.36);
+    lantern(-3.46,lower+1.96,-3.58,true);
+    lantern(3.38,lower+1.96,-4.49,true);
+
+    // Rear storage, a small fenced animal area, and an outdoor fire circle.
+    const outside = (xx,zz) => ground(x+xx,z+zz)-cabinFloor;
+    const rearY = outside(2,-11);
+    for (const [xx,zz] of [[-.6,-10.3],[.63,-10.4],[1.88,-10.45]]) chest(null,xx,rearY,zz,.87);
+    for (const [xx,zz] of [[3.11,-10.2],[3.85,-10.3],[4.65,-10.17]]) barrel(null,xx,rearY,zz);
+    for (const xx of [-1.24,5.28]) b(xx-.076,rearY,-12.13,xx+.076,rearY+2.37,-11.99,frame);
+    b(-1.43,rearY+2.31,-12.35,5.47,rearY+2.48,-8.64,oak);
+    const pileY = outside(-12.4,-5.78);
+    for (let row = 0; row < 4; row++) {
+      for (let logIndex = 0; logIndex < 5-row; logIndex++) {
+        log(false,-7.00,-5.38,-13.64+logIndex*.42+row*.21,pileY+.21+row*.33,.192,oak);
+      }
+    }
+    const penY = outside(-16,-10);
+    fence(-20,-14,-13,-14,penY);
+    fence(-20,-14,-20,-7.5,penY);
+    fence(-13,-14,-13,-7.5,penY);
+    fence(-20,-7.5,-17.2,-7.5,penY);
+    fence(-15.7,-7.5,-13,-7.5,penY);
+
+    const fireX = -15.2, fireZ = 5.95, fireY = outside(fireX,fireZ);
+    for (let i = 0; i < 12; i++) {
+      const angle = i*Math.PI/6, xx = fireX+Math.cos(angle)*1.04, zz = fireZ+Math.sin(angle)*1.04;
+      b(xx-.22,fireY-.075,zz-.22,xx+.22,fireY+.22,zz+.22,stone);
+    }
+    log(true,fireX-.59,fireX+.56,fireZ,fireY+.12,.145,frame);
+    log(false,fireZ-.57,fireZ+.52,fireX,fireY+.15,.145,frame);
+    flames(x+fireX,cabinFloor+fireY+.16,z+fireZ,1.03);
+    smokeSources.push([x+fireX,cabinFloor+fireY+.66,z+fireZ]);
+    for (const side of [-1,1]) {
+      log(true,fireX-1.2,fireX+1.2,fireZ+side*2.6,fireY+.29,.30,oak);
+      log(false,fireZ-1.14,fireZ+1.14,fireX+side*2.6,fireY+.29,.30,oak);
+    }
+
+    // The small lookout shares the camp area and has a walkable deck.
+    const towerX=tower.x-x, towerBack=tower.north-z-4.2, towerFront=tower.north-z;
+    const deck=floorLevels[3];
+    planked(towerX-2.15,towerBack,towerX+2.15,towerFront,deck);
+    for (const xx of [towerX-2.03,towerX+2.03]) for (const zz of [towerBack+.13,towerFront-.12]) {
+      b(xx-.14,outside(xx,zz)-.11,zz-.14,xx+.14,deck+2.39,zz+.14,frame);
+    }
+    b(towerX-2.32,deck+2.38,towerBack-.22,towerX+2.32,deck+2.58,towerFront+.20,oak);
+    fence(towerX-2.15,towerBack,towerX+2.15,towerBack,deck);
+    fence(towerX-2.15,towerBack,towerX-2.15,towerFront,deck);
+    fence(towerX+2.15,towerBack,towerX+2.15,towerFront,deck);
+    fence(towerX-2.15,towerFront,towerX-tower.half,towerFront,deck);
+    fence(towerX+tower.half,towerFront,towerX+2.15,towerFront,deck);
+    flightMesh(tower);
+    lantern(towerX+.14,deck+1.54,towerBack+.63,true);
+  }
+
+  placeScenery(camp.cabinX, camp.cabinZ, buildCabin);
+  const placePine = (x, z, height, islandPine) => placeScenery(x, z, () => pine(x, z, height, islandPine));
+  const placeRock = (x, z, size) => placeScenery(x, z, () => rock(x, z, size));
+  placePine(camp.x - 12, camp.cabinZ + 4, 7.3);
+  placePine(camp.cabinX + 25, camp.cabinZ - 5, 6.4);
+  placePine(camp.cabinX - 22, camp.cabinZ - 12, 9.4);
+  placePine(camp.cabinX + 13, camp.cabinZ - 16, 8.0);
+  placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
+  function makeTreeStand(x, z, tree, origin) {
+    const base = ground(x, z);
+    const stand = {
+      x: x + 1.84, z, left: x + .40, right: x + 3.27, back: z - 1.28, front: z + 1.36,
+      floor: base + 5.05, ladderX: x + 1.97, ladderZ: z + 1.53,
+      trunkX: x, trunkRadius: tree?.bark ?? 0, origin
+    };
+    stand.mesh = buildProp(() => {
+      const { left, right, back, front, floor, ladderX, ladderZ } = stand;
+      const planks = [.53, .364, .222], dark = [.31, .22, .144], trim = [.60, .44, .275];
+      if (tree) {
+        box(x - .46, floor - .24, z - .65, left + .82, floor + .02, z + .65, trim);
+      } else {
+        for (const postX of [left + .17, right - .17]) {
+          for (const postZ of [back + .17, front - .17]) {
+            box(postX - .12, ground(postX, postZ) - .10, postZ - .12,
+              postX + .12, floor - .14, postZ + .12, dark);
+          }
+        }
+      }
+      for (let edge = left; edge < right; edge += .27) {
+        const tint = Math.floor((edge - left) / .27) % 3 * .036;
+        box(edge, floor - .14, back, Math.min(edge + .261, right), floor, front, planks.map(channel => channel + tint));
+      }
+      for (const end of [back, front]) {
+        box(left - .07, floor - .35, end - .11, right + .08, floor - .14, end + .11, dark);
+        for (const x0 of [left, right]) box(x0 - .06, floor - .15, end - .06, x0 + .06, floor + 1.03, end + .06, dark);
+      }
+      for (const x0 of [left, right]) {
+        box(x0 - .045, floor + .80, back, x0 + .045, floor + .94, front, trim);
+        box(x0 - .035, floor + .40, back, x0 + .035, floor + .49, front, dark);
+      }
+      box(left, floor + .80, back - .05, right, floor + .94, back + .05, trim);
+      box(left, floor + .80, front - .054, ladderX - .46, floor + .94, front + .053, trim);
+      box(ladderX + .46, floor + .80, front - .054, right, floor + .94, front + .053, trim);
+      const ladderBase = ground(ladderX, ladderZ);
+      for (const side of [-1, 1]) {
+        const railX = ladderX + side * .41;
+        box(railX - .06, ladderBase - .06, ladderZ - .07, railX + .06, floor + .88, ladderZ + .07, dark);
+      }
+      for (let y = ladderBase + .27; y < floor + .06; y += .31) {
+        box(ladderX - .38, y, ladderZ - .105, ladderX + .38, y + .088, ladderZ + .05, trim);
+      }
+      for (const end of [back + .24, front - .24]) {
+        const upper = [right - .23, floor - .25, end], lower = [left - .10, floor - 2.45, end];
+        const a = [lower[0], lower[1], end - .10], b = [upper[0], upper[1], end - .10];
+        const c = [upper[0] - .27, upper[1], end - .10], d = [lower[0] - .13, lower[1] + .25, end - .10];
+        triangle(a,b,c,dark);
+        triangle(a,c,d,dark);
+        triangle([a[0],a[1],end + .10],[c[0],c[1],end + .10],[b[0],b[1],end + .10],dark);
+        triangle([a[0],a[1],end + .10],[d[0],d[1],end + .10],[c[0],c[1],end + .10],dark);
+      }
+    });
+    return stand;
+  }
+
+  placePine(camp.cabinX - 27, camp.cabinZ + 9, 22.6, true);
+  placePine(camp.cabinX + 29, camp.cabinZ + 15, 24.3, true);
+  for (let i = 0; i < 760; i++) {
+    const x = (random() - .5) * (mapSpan - 4);
+    const z = (random() - .5) * (mapSpan - 4);
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24) continue;
+    const bank = shoreline(x, z, lake);
+    if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
+    if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
+    if (random() < (ground(x, z) > 25 ? .38 : .68)) placePine(x, z, 3.5 + random() * 6);
+    else placeRock(x, z, .55 + random() * 1.6);
+  }
+
+  for (const tree of islandTrees) placePine(tree.x, tree.z, tree.height, true);
+  for (let z = mountainEdge + 18; z < mapEdge - 18; z += 34) {
+    for (let x = -mapEdge + 19; x < mapEdge - 19; x += 34) {
+      if (patchNoise(x, z) < .43) continue;
+      const px = x + (patchNoise(z, x) - .5) * 24;
+      const pz = z + (patchNoise(-x, z) - .5) * 24;
+      if (shoreline(px, pz, lake) < 5 || Math.abs(px - trail(pz)) < 7 ||
+          Math.hypot(px - camp.cabinX, pz - camp.cabinZ) < 35 || shoreline(px, pz, grassField) < 1 ||
+          obstacles.some(other => Math.hypot(px - other.x, pz - other.z) < 5)) continue;
+      placePine(px, pz, 9.3 + patchNoise(px, pz) * 7.1);
+    }
+  }
+
+  function grass(x, z, size, blades, sample = random) {
+    const y = ground(x, z) - .025;
+    for (let blade = 0; blade < blades; blade++) {
+      const light = sample();
+      const angle = sample() * Math.PI * 2;
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const spread = .13 + .18 * sample();
+      const width = size * (.041 + .024 * light);
+      const bx = x + dx * spread, bz = z + dz * spread;
+      const color = [.29 + light * .25, .40 + light * .25, .14 + light * .14];
+      triangle([bx - dz * width, y, bz + dx * width],
+        [bx + dx * size * .29, y + size * (.58 + light * .43), bz + dz * size * .29],
+        [bx + dz * width, y, bz - dx * width], color);
+    }
+  }
+  for (let z = mountainEdge + 1; z < mapEdge - 2; z += 5.6) {
+    for (let x = -mapEdge + 2; x < mapEdge - 2; x += 5.6) {
+      const gx = x + (patchNoise(x, z) - .5) * 5.1;
+      const gz = z + (patchNoise(z, x) - .5) * 5.1;
+      if (shoreline(gx, gz, lake) < .3 || Math.abs(gx - trail(gz)) < 4.8 ||
+          Math.hypot(gx - camp.cabinX, gz - camp.cabinZ) < 13 || shoreline(gx, gz, grassField) < 0) continue;
+      if (patchNoise(gx, gz) > .48) placeScenery(gx, gz, () => grass(gx, gz, .22 + .23 * random(), 3));
+    }
+  }
+  for (let z = grassField.z - grassField.radiusZ - 1; z <= grassField.z + grassField.radiusZ + 1; z += .96) {
+    for (let x = grassField.x - grassField.radiusX - 1; x <= grassField.x + grassField.radiusX + 1; x += .96) {
+      const gx = x + (patchNoise(x, z) - .5) * .92;
+      const gz = z + (patchNoise(z, x) - .5) * .92;
+      if (shoreline(gx, gz, grassField) < 0 && shoreline(gx, gz, lake) > .3) {
+        placeScenery(gx, gz, () => grass(gx, gz, .88 + .11 * random(), 5));
+      }
+    }
+  }
+
+  const worldSections = [...sectors.values()];
+  const worldData = new Float32Array(worldSections.reduce((length, section) => length + section.data.length, 0));
+  let sectionOffset = 0;
+  for (const section of worldSections) {
+    const { data } = section;
+    section.start = sectionOffset / 6;
+    section.count = data.length / 6;
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < data.length; i += 6) {
+      for (let axis = 0; axis < 3; axis++) {
+        low[axis] = Math.min(low[axis], data[i + axis]);
+        high[axis] = Math.max(high[axis], data[i + axis]);
+      }
+    }
+    section.center = low.map((value, axis) => (value + high[axis]) / 2);
+    section.radius = Math.hypot(...high.map((value, axis) => (value - low[axis]) / 2));
+    worldData.set(data, sectionOffset);
+    sectionOffset += data.length;
+    delete section.data;
+  }
+  sectors.clear();
+  const worldBuffer = upload(worldData);
+  const waterGrid = 8;
+  for (let z = lake.z - lake.radiusZ - waterGrid; z < lake.z + lake.radiusZ + waterGrid; z += waterGrid) {
+    for (let x = lake.x - lake.radiusX - waterGrid; x < lake.x + lake.radiusX + waterGrid; x += waterGrid) {
+      const midX = x + waterGrid / 2, midZ = z + waterGrid / 2;
+      if (shoreline(midX, midZ, lake) > waterGrid * .85 || shoreline(midX, midZ, island) < -waterGrid * .92) continue;
+      const a = [x, lake.level, z], b = [x, lake.level, z + waterGrid];
+      const c = [x + waterGrid, lake.level, z], d = [x + waterGrid, lake.level, z + waterGrid];
+      const shallow = clamp(1 - (lake.level - elevation(midX, midZ)) / 3.1, 0, 1);
       const color = [.12 + shallow * .14, .36 + shallow * .17, .48 + shallow * .10];
       triangle(a, b, c, color);
       triangle(c, b, d, color);
@@ -586,6 +1605,151 @@ function start() {
   const waterBuffer = upload(vertices);
   vertices.length = 0;
   modelMesh = true;
+
+  const doors = [false, true].map(open => buildProp(() => {
+    for (const side of [-1,1]) {
+      for (let plank = 0; plank < 5; plank++) {
+        const width = (doorHalf - .04) / 5;
+        const offset = .018 + plank * width;
+        const wood = [.43 + plank % 2 * .045,.25,.143];
+        if (open) {
+          const hinge = doorX + side * (doorHalf - .06);
+          box(hinge-.077,cabinFloor+.04,doorZ-offset-width,camp.cabinX+side*(doorHalf-.06)+.077,cabinFloor+2.59,doorZ-offset,wood);
+        } else {
+          const x0 = doorX+side*offset, x1 = doorX+side*(offset+width-.012);
+          box(Math.min(x0,x1),cabinFloor+.04,doorZ+.023,Math.max(x0,x1),cabinFloor+2.59,doorZ+.162,wood);
+        }
+      }
+    }
+    if (!open) {
+      for (const y of [.42,1.94]) box(doorX-doorHalf,cabinFloor+y,doorZ+.151,doorX+doorHalf,cabinFloor+y+.13,doorZ+.21,cabinColors.frame);
+      for (const side of [-1,1]) box(doorX+side*.14-.055,cabinFloor+1.06,doorZ+.15,doorX+side*.14+.055,cabinFloor+1.19,doorZ+.265,cabinColors.gold);
+    }
+  }));
+  const cellarCover = buildProp(() => {
+    const a = cellar.x - camp.cabinX - cellar.half, b = cellar.x - camp.cabinX + cellar.half;
+    const low = cellar.north-camp.cabinZ, high = cellar.south-camp.cabinZ;
+    cabinBox(a,-.16,low,b,0,high,cabinColors.spruce);
+    cabinBox(a-.09,.006,low-.09,b+.09,.025,high+.09,cabinColors.frame);
+    cabinBox(a+.065,.022,low+.09,b-.065,.036,high-.09,cabinColors.red);
+    for (const z of [low+.28,high-.27]) cabinBox(a+.09,.032,z-.045,b-.09,.045,z+.045,[.74,.49,.30]);
+  });
+  const cellarRim = buildProp(() => {
+    const a = cellar.x-camp.cabinX-cellar.half;
+    const b = cellar.x-camp.cabinX+cellar.half;
+    const low = cellar.north-camp.cabinZ, high = cellar.south-camp.cabinZ;
+    cabinBox(a-.12,0,low,a+.04,.09,high,cabinColors.frame);
+    cabinBox(b-.04,0,low,b+.12,.09,high,cabinColors.frame);
+  });
+  const shelfDoor = [false,true].map(open => buildProp(() => {
+    const xx = secretShelf.x-camp.cabinX, zz = secretShelf.z-camp.cabinZ;
+    if (open) cabinShelf(xx-.34,loftHeight,zz-1.49,1.42,2.35,true);
+    else cabinShelf(xx-.34,loftHeight,zz,1.42,2.35,true);
+  }));
+  const cabinGlass = buildProp(() => {
+    for (const [a,b,c,d] of glassPanes) {
+      triangle(a,b,c,[.56,.79,.80]);
+      triangle(a,c,d,[.56,.79,.80]);
+    }
+  });
+  const cabinSmoke = buildProp(() => {
+    const bottom = ring(0,-.29,0,.27,7,.2,.14);
+    const middle = ring(0,.02,0,.48,7,.2,.14);
+    const top = ring(.08,.33,0,.29,7,.64,.17);
+    sides(bottom,middle,[.58,.62,.61]);
+    sides(middle,top,[.67,.70,.68]);
+    cap(top,[.08,.42,0],[.71,.73,.70]);
+  });
+
+  const meadowTileSize = 24;
+  const meadowTiles = new Map();
+  let meadowCenter = '';
+  let meadowQueue = [];
+
+  function inMeadow(x, z) {
+    return z >= mountainEdge && Math.abs(x) < mapEdge - 1 && z < mapEdge - 1 &&
+      shoreline(x, z, lake) > 1.4 && Math.abs(x - trail(z)) > 4.7 &&
+      (Math.abs(x - camp.cabinX) > 15 || Math.abs(z - camp.cabinZ) > 16);
+  }
+
+  function meadowTile(col, row) {
+    const x = col * meadowTileSize, z = row * meadowTileSize;
+    const count = 19, space = meadowTileSize / count;
+    const center = [x + meadowTileSize / 2, ground(x + meadowTileSize / 2, z + meadowTileSize / 2) + .5, z + meadowTileSize / 2];
+    if (z + meadowTileSize < mountainEdge || shoreline(center[0], center[2], lake) < -20) {
+      return { buffer: null, count: 0, center };
+    }
+    const mesh = buildProp(() => {
+      for (let iz = 0; iz < count; iz++) {
+        for (let ix = 0; ix < count; ix++) {
+          const sx = x + (ix + .5) * space, sz = z + (iz + .5) * space;
+          const gx = sx + (patchNoise(sx, sz) - .5) * .83;
+          const gz = sz + (patchNoise(sz, -sx) - .5) * .83;
+          if (!inMeadow(gx, gz) || shoreline(gx, gz, grassField) < 0 || patchNoise(-gx, gz) < .16) continue;
+          let salt = 0;
+          const sample = () => patchNoise(gx + ++salt * .38, gz + salt * .59);
+          grass(gx, gz, .87 + .11 * sample(), 4, sample);
+        }
+      }
+    });
+    return { ...mesh, center };
+  }
+
+  function updateMeadowTiles(x, z) {
+    const col = Math.floor(x / meadowTileSize), row = Math.floor(z / meadowTileSize);
+    const center = `${col},${row}`;
+    if (meadowCenter !== center) {
+      meadowCenter = center;
+      const nearby = [];
+      for (let iz = -2; iz <= 2; iz++) {
+        for (let ix = -2; ix <= 2; ix++) {
+          nearby.push({ key: `${col + ix},${row + iz}`, col: col + ix, row: row + iz, priority: ix * ix + iz * iz });
+        }
+      }
+      const retained = new Set(nearby.map(tile => tile.key));
+      for (const [key, tile] of meadowTiles) {
+        if (retained.has(key)) continue;
+        if (tile.buffer) gl.deleteBuffer(tile.buffer);
+        meadowTiles.delete(key);
+      }
+      meadowQueue = nearby.filter(tile => !meadowTiles.has(tile.key)).sort((a, b) => a.priority - b.priority);
+    }
+    for (let budget = 0; budget < 2 && meadowQueue.length; budget++) {
+      const next = meadowQueue.shift();
+      meadowTiles.set(next.key, meadowTile(next.col, next.row));
+    }
+  }
+
+  function buildCampsite(x, z) {
+    const y = ground(x, z) + .06;
+    const fireX = x + 2.08, fireZ = z + .45;
+    const fireY = ground(fireX, fireZ);
+    const mesh = buildProp(() => {
+      const l = [x - 1.25, y, z + 1.36], r = [x + 1.25, y, z + 1.36], tip = [x, y + 1.58, z + 1.36];
+      const lb = [x - 1.14, y, z - 1.40], rb = [x + 1.14, y, z - 1.40], top = [x, y + 1.44, z - 1.40];
+      const cloth = [.31, .48, .30], shade = [.22, .35, .23];
+      triangle(l, tip, top, cloth);
+      triangle(l, top, lb, cloth);
+      triangle(tip, r, rb, shade);
+      triangle(tip, rb, top, shade);
+      triangle(rb, lb, top, shade);
+      triangle(l, [x - .60, y, z + 1.4], tip, cloth);
+      triangle([x + .59, y, z + 1.4], r, tip, shade);
+      box(x - .76, y, z - 1.25, x + .76, y + .08, z + 1.02, [.62, .43, .27]);
+      box(x - .61, y + .08, z - 1.20, x + .49, y + .20, z + .45, [.55, .31, .20]);
+      for (let stone = 0; stone < 9; stone++) {
+        const angle = stone * Math.PI * 2 / 9;
+        const sx = fireX + Math.cos(angle) * .49, sz = fireZ + Math.sin(angle) * .49;
+        const sy = ground(sx, sz);
+        box(sx - .13, sy - .04, sz - .13, sx + .13, sy + .14, sz + .13, [.40, .37, .32]);
+      }
+      box(fireX - .31, fireY + .02, fireZ - .08, fireX + .31, fireY + .13, fireZ + .08, [.31, .18, .09]);
+      box(fireX - .07, fireY + .05, fireZ - .31, fireX + .07, fireY + .16, fireZ + .31, [.31, .18, .09]);
+      flames(fireX, fireY + .14, fireZ, .63);
+      box(x - 1.42, y, z + 1.12, x - 1.02, y + .34, z + 1.50, [.47, .30, .17]);
+    });
+    return { x, z, mesh, light: [fireX, fireY + .67, fireZ] };
+  }
 
   const mapSize = terrainMap.width;
   const mapX = x => (x / mapSpan + .5) * mapSize;
@@ -612,6 +1776,10 @@ function start() {
           ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
           : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
         if (shoreline(x, z, island) < -1) rgb = [76, 108, 66];
+        if (shoreline(x, z, grassField) < 0) {
+          const grain = patchNoise(col, row) * 12;
+          rgb = [137 + grain, 149 + grain, 69 + grain * .6];
+        }
         if (!wet && Math.min(Math.abs(shore), Math.abs(shoreline(x, z, island))) < 1.2) rgb = [156, 145, 102];
         if (wet) rgb = [51 - depth * 24, 112 - depth * 29, 120 - depth * 13];
         if (!wet) rgb = rgb.map(channel => channel + light - (contour ? 13 : 0));
@@ -630,7 +1798,7 @@ function start() {
 
     context.beginPath();
     let onDryTrail = false;
-    for (let z = -mapEdge; z <= mapEdge; z++) {
+    for (let z = -mapEdge; z <= camp.z + 2; z++) {
       const x = trail(z);
       const dry = shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level;
       if (dry && onDryTrail) context.lineTo(mapX(x), mapZ(z));
@@ -647,7 +1815,7 @@ function start() {
     context.setLineDash([]);
 
     for (const tree of trees) {
-      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height * .54;
+      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / mapSpan * mapSize * .27;
       context.fillStyle = '#253f30';
       context.beginPath();
       context.arc(x + 1, z + 1, size, 0, Math.PI * 2);
@@ -669,10 +1837,14 @@ function start() {
       context.fillText(text, mapX(x), mapZ(z));
     }
     label('Wooded island', island.x, island.z);
-    label('Lake', 15, 21);
-    label('Lakeside plains', 42, 55);
-    label('Mountains', 33, -54);
-    label('N ↑', 96, -97);
+    label('Lake', 42, 197);
+    label('Lakeside plains', 230, 283);
+    label('Tall grass', grassField.x, grassField.z);
+    label('Mountains', 102, -301);
+    label('N ↑', mapEdge - 32, -mapEdge + 34);
+    context.fillStyle = '#ffcf67';
+    context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
+    label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
     return artwork;
   }
 
@@ -783,7 +1955,7 @@ function start() {
     cap(top, [ankle + size * .072, size * 1.26, z], color);
   }
 
-  function deer() {
+  function deer(points = 6) {
     const coat = 0xac7146, legs = 0x905637;
     part(-.17, 1.55, 0, 1.13, .53, .44, coat);
     part(-.05, 1.35, 0, .83, .30, .34, ivory);
@@ -817,6 +1989,9 @@ function start() {
       branch(upper, [.52, 3.55, side * .53], .041, .012, ivory);
       branch(fork, [1.16, 3.22, side * .31], .037, .010, ivory);
       branch(upper, [.78, 3.52, side * .37], .035, .009, ivory);
+      if (Math.floor((points + Number(side === 1)) / 2) === 4) {
+        branch(upper, [.61, 3.43, side * .68], .033, .009, ivory);
+      }
     }
   }
 
@@ -892,7 +2067,7 @@ function start() {
     eyes(.87, .90, .385, .073);
   }
 
-  function elk() {
+  function elk(points = 8) {
     const coat = 0xa97751, mane = 0x553628, lowerLeg = 0x5c4739, antler = 0xdac3a2;
     part(-.20, 1.77, 0, 1.31, .64, .55, coat);
     part(-1.23, 1.71, 0, .27, .37, .40, 0xdec499);
@@ -923,7 +2098,9 @@ function start() {
       for (let i = 0; i < rack.length - 1; i++) branch(rack[i], rack[i + 1], radii[i], radii[i + 1], antler);
       branch(rack[1], [1.35, 3.59, .45 * side], .055, .010, antler);
       branch(rack[2], [.73, 3.98, .76 * side], .047, .009, antler);
-      branch(rack[3], [.13, 4.21, 1.01 * side], .030, .008, antler);
+      const tines = Math.floor((points + Number(side === 1)) / 2);
+      if (tines >= 4) branch(rack[3], [.13, 4.21, 1.01 * side], .030, .008, antler);
+      if (tines >= 5) branch(rack[3], [-.04, 4.04, 1.24 * side], .028, .008, antler);
     }
   }
 
@@ -1044,41 +2221,53 @@ function start() {
     lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
   };
   const animals = [
-    { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.lakeIsland, points: 110, sizeCoins: 160, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.lakeIsland, points: 100, sizeCoins: 130, antlerPoints: 8, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
-    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 150, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
-    { name: 'Wolf', points: 70, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
-    { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
-    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
-    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
-  ];
+    { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
+    { name: 'Moose', habitat: habitats.lakeIsland, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, fieldScale: .73, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, fieldScale: .48, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, antlerRange: [6, 8], health: 70, speed: 64, alertness: 86, build: deer, fieldScale: .60, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
+    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, fieldScale: .33, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, fieldScale: .35, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
+  ].sort((a, b) => b.points - a.points);
   const coinsPerAntlerPoint = 8;
-  const animalCoins = animal => animal.sizeCoins + (animal.antlerPoints ?? 0) * coinsPerAntlerPoint;
+  const animalCoins = (animal, points = animal.antlerPoints ?? 0) =>
+    animal.sizeCoins + (animal.rarityCoins ?? 0) + points * coinsPerAntlerPoint;
   const gear = [
-    ['Winchester Model 70', '.243 Win / .308 Win'],
-    ['Remington 700', '.243 Win / .308 Win'],
-    ['Marlin 336', '.30-30 Win'],
-    ['Winchester Model 94', '.30-30 Win'],
-    ['AR-15', '.223 Rem / 6.5 Grendel'],
-    ['Browning X-Bolt', '.30-06 Springfield / .300 Win Mag'],
-    ['Tikka T3x', '.30-06 Springfield / .300 Win Mag'],
-    ['Marlin 1895', '.45-70 Government'],
-    ['Remington 870', '12-Gauge with Buckshot / Slugs'],
-    ['Mossberg 500', '12-Gauge with Buckshot / Slugs'],
-    ['CVA Accura', '.50 Cal Muzzleloader'],
-    ['Compound Bow'],
-    ['Crossbow']
+    { name: 'Winchester Model 70', variant: '.243 Win / .308 Win', focus: 60, bonus: 25, noise: 64, perk: 'Highlights the next trail marker in gold.' },
+    { name: 'Remington 700', variant: '.243 Win / .308 Win', focus: 76, bonus: 31, noise: 76, perk: 'Keeps discovered tracks visible a little longer.' },
+    { name: 'Marlin 336', variant: '.30-30 Win', focus: 54, bonus: 47, noise: 70, perk: 'Adds bonus coins for completing a lakeside track set.' },
+    { name: 'Winchester Model 94', variant: '.30-30 Win', focus: 61, bonus: 56, noise: 58, perk: 'Adds a bonus for discovering a new trail.' },
+    { name: 'AR-15', variant: '.223 Rem / 6.5 Grendel', focus: 68, bonus: 47, noise: 82, perk: 'Adds a waypoint for the last tracks you found.' },
+    { name: 'Browning X-Bolt', variant: '.30-06 Springfield / .300 Win Mag', focus: 81, bonus: 58, noise: 84, perk: 'Makes trail markers glow softly through fog.' },
+    { name: 'Tikka T3x', variant: '.30-06 Springfield / .300 Win Mag', focus: 89, bonus: 48, noise: 61, perk: 'Extends the time to finish a tracking challenge.' },
+    { name: 'Marlin 1895', variant: '.45-70 Government', focus: 65, bonus: 75, noise: 92, perk: 'Adds a coin bonus for finishing a mountain trail.' },
+    { name: 'Remington 870', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 58, bonus: 77, noise: 94, perk: 'Awards bonus coins for finding tracks in different habitats.' },
+    { name: 'Mossberg 500', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 70, bonus: 69, noise: 88, perk: 'Marks the last explored lakeside route on your map.' },
+    { name: 'CVA Accura', kind: 'muzzleloader', variant: '.50 Cal Muzzleloader', focus: 78, bonus: 84, noise: 100, perk: 'Adds a bonus for completing a full track collection.' },
+    { name: 'Compound Bow', kind: 'bow', focus: 84, bonus: 81, noise: 24, perk: 'Boosts your bonus as you complete a trail streak.' },
+    { name: 'Crossbow', kind: 'crossbow', focus: 93, bonus: 88, noise: 34, perk: 'Keeps a trail streak active for extra time.' }
   ];
-  const animalValues = animals.map(animalCoins);
+  const gearByName = new Map(gear.map(item => [item.name, item]));
+  const starterGear = gear[0].name;
+  const equipment = {
+    rifle: { supply: 'ammo', unit: 'rounds', cooldown: .34 },
+    shotgun: { supply: 'ammo', unit: 'rounds', cooldown: .46 },
+    muzzleloader: { supply: 'ammo', unit: 'rounds', cooldown: .61 },
+    bow: { supply: 'arrows', unit: 'arrows', cooldown: .48 },
+    crossbow: { supply: 'bolts', unit: 'bolts', cooldown: .51 }
+  };
+  const animalValues = animals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
-  document.querySelector('#gun-pricing').textContent =
-    `Gear prices scale with animal values. Each antler point adds ${coinsPerAntlerPoint} coins.`;
-  for (const [index, [name, variant]] of gear.entries()) {
+  const gearOffers = [];
+  document.querySelector('#gun-pricing').textContent = 'All 13 are included. Lower Noise means a quieter shot in the game. The perks are previews.';
+  for (const [index, {name, variant, focus, bonus, noise, perk}] of gear.entries()) {
     const price = Math.round(mix(minPrice, maxPrice, index / (gear.length - 1)) / 5) * 5;
     const item = document.createElement('li');
+    const heading = document.createElement('div');
+    heading.className = 'gun-card-heading';
     const details = document.createElement('div');
     const title = document.createElement('strong');
     title.textContent = name;
@@ -1090,8 +2279,25 @@ function start() {
     }
     const cost = document.createElement('span');
     cost.className = 'gun-price';
-    cost.textContent = `${price} coins`;
-    item.append(details, cost);
+    cost.textContent = `Value ${price} coins`;
+    heading.append(details, cost);
+    const description = document.createElement('p');
+    description.className = 'gun-description';
+    description.textContent = perk;
+    const ratings = document.createElement('div');
+    ratings.className = 'gun-stats';
+    for (const [label, value] of [['Focus', focus], ['Bonus', bonus], ['Noise', noise]]) {
+      const stat = document.createElement('div');
+      stat.innerHTML = `<div class="stat-label"><span>${label}</span><strong>${value}</strong></div>
+        <div class="stat-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span class="stat-fill" style="width:${value}%"></span></div>`;
+      ratings.append(stat);
+    }
+    const equip = document.createElement('button');
+    equip.type = 'button';
+    equip.className = 'gear-buy';
+    equip.addEventListener('click', () => equipGear(name));
+    gearOffers.push({ name, button: equip });
+    item.append(heading, description, ratings, equip);
     gunList.append(item);
   }
   for (const animal of animals) {
@@ -1107,10 +2313,63 @@ function start() {
     animal.build();
     animal.buffer = upload(vertices);
     animal.vertexCount = vertices.length / 9;
+    animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
+    animal.hitRadius = 0;
+    for (let i = 0; i < animal.mesh.length; i += 9) {
+      animal.hitRadius = Math.max(animal.hitRadius, Math.hypot(animal.mesh[i], animal.mesh[i + 1] - 1, animal.mesh[i + 2]));
+    }
+    animal.hitRadius += .20;
     vertices.length = 0;
   }
 
-  const player = { x: trail(52), z: 52, yaw: -.48, pitch: -.015 };
+  const campStart = {
+    x: doorX - .35, z: camp.z,
+    yaw: Math.atan2(.35, camp.z - doorZ),
+    pitch: 0, level: 0, stairs: null, stand: null
+  };
+  const player = { ...campStart };
+  const antlerMeshes = new Map();
+  const packs = [{ x: 157, z: 259, phase: .25 }, { x: -138, z: 258, phase: 3.2 }];
+  const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
+    makeWildlife(wolf, pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
+  ));
+  for (const [build, x, z] of [
+    [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
+    [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
+    [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273]
+  ]) wildlife.push(makeWildlife(build, x, z, 0, null));
+
+  function makeWildlife(build, x, z, slot, pack) {
+    const animal = animals.find(entry => entry.build === build);
+    const creature = {
+      animal, x, z, homeX: x, homeZ: z, strength: build === bear || build === wolf ? 1 : animal.health,
+      endurance: build === bear || build === wolf ? 1 : animal.health, slot, pack,
+      yaw: slot + .4, gait: 0, strike: 0, respawn: 0,
+      rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12, moving: false
+    };
+    rollAntlers(creature);
+    return creature;
+  }
+
+  function rollAntlers(creature) {
+    const { animal } = creature;
+    const range = animal.antlerRange;
+    creature.antlerPoints = range ? range[0] + Math.floor(random() * (range[1] - range[0] + 1)) : animal.antlerPoints;
+    creature.model = animal;
+    if (!range || creature.antlerPoints === animal.antlerPoints) return;
+    const key = `${animal.name}:${creature.antlerPoints}`;
+    if (!antlerMeshes.has(key)) {
+      animal.build(creature.antlerPoints);
+      const mesh = new Float32Array(vertices);
+      let hitRadius = 0;
+      for (let i = 0; i < mesh.length; i += 9) {
+        hitRadius = Math.max(hitRadius, Math.hypot(mesh[i], mesh[i + 1] - 1, mesh[i + 2]));
+      }
+      antlerMeshes.set(key, { mesh, hitRadius: hitRadius + .20, buffer: upload(mesh), stageVertices: 0, vertexCount: mesh.length / 9 });
+      vertices.length = 0;
+    }
+    creature.model = antlerMeshes.get(key);
+  }
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
@@ -1136,42 +2395,263 @@ function start() {
     stat.fill = entry.querySelector('.stat-fill');
     statList.append(entry);
   }
-  const forestControls = document.querySelectorAll('.desktop, .touch, #pause');
+  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .crosshair, .trail-actions, .sound-tracker');
+  const shopButton = document.querySelector('#ammo-shop');
+  const tentButton = document.querySelector('#grab-tent');
+  const cabinDoor = document.querySelector('#cabin-door');
+  const cabinSecret = document.querySelector('#cabin-secret');
+  const standButton = document.querySelector('#tree-stand');
+  const gearShop = document.querySelector('#gear-shop');
+  const sleepButton = document.querySelector('#sleep');
+  const scopeMask = document.querySelector('.scope-mask');
+  const scopeButton = document.querySelector('#scope');
+  const nightButton = document.querySelector('#change-light');
+  const callButton = document.querySelector('#animal-call');
+  const callMenu = document.querySelector('#call-menu');
+  const pitchButton = document.querySelector('#pitch-tent');
+  const movementModes = {
+    crawl: { key: 'KeyC', speed: 1.42, height: .56, button: document.querySelector('#crawl') },
+    crouch: { key: 'KeyV', speed: 2.55, height: 1.02, button: document.querySelector('#crouch') },
+    sprint: { key: 'KeyX', speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
+  };
+  const crosshair = document.querySelector('.crosshair');
+  const heldGear = document.querySelector('.held-gear');
+  const fieldMessage = document.querySelector('.field-message');
+  const sleepShade = document.querySelector('.sleep-shade');
+  const condition = document.querySelector('#player-condition');
+  const buyButton = document.querySelector('#ammo-buy');
+  const quiverButton = document.querySelector('#quiver-buy');
+  const shopMessage = document.querySelector('#ammo-message');
+  const fieldStock = document.querySelector('#field-stock');
+  const equippedLabel = document.querySelector('#equipped-gear');
+  const shopStock = document.querySelector('#ammo-stock');
+  const ammoPack = { rounds: 500, cost: 50 };
+  const quiverPack = { arrows: 100, bolts: 100, cost: 50 };
+  buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
+  quiverButton.textContent = `100 arrows + 100 bolts · ${quiverPack.cost} coins`;
+  const suppliesKey = 'hunting-camp-supplies';
+  const maxTents = 10;
+  let starterKitAdded = true;
+  let movedCamps = false;
+  const supplies = {
+    coins: ammoPack.cost, ammo: ammoPack.rounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
+    tents: 0, points: 0, equipped: starterGear, camps: [], starterKit: true
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(suppliesKey));
+    if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
+      starterKitAdded = saved.starterKit !== true;
+      Object.assign(supplies, {
+        coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, ammoPack.rounds) : saved.ammo,
+        arrows: Number.isSafeInteger(saved.arrows) && saved.arrows >= 0 ? saved.arrows : quiverPack.arrows,
+        bolts: Number.isSafeInteger(saved.bolts) && saved.bolts >= 0 ? saved.bolts : quiverPack.bolts,
+        tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
+        points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
+        equipped: gearByName.has(saved.equipped) ? saved.equipped : starterGear,
+        camps: []
+      });
+      for (const site of Array.isArray(saved.camps) ? saved.camps : []) {
+        if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z) ||
+            Math.abs(site.x) >= mapEdge - 4 || Math.abs(site.z) >= mapEdge - 4) continue;
+        const fits = (x, z) => Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23
+          && Math.abs(x) < mapEdge - 4 && Math.abs(z) < mapEdge - 4
+          && (shoreline(x, z, lake) > 2 || shoreline(x, z, island) < -3)
+          && supplies.camps.every(other => Math.hypot(x - other.x, z - other.z) > 4.8);
+        if (fits(site.x, site.z)) supplies.camps.push({ x: site.x, z: site.z });
+        else {
+          movedCamps = true;
+          let restored = false;
+          for (let radius = 3; radius <= 52 && !restored; radius += 2) {
+            for (let direction = 0; direction < 18; direction++) {
+              const turn = direction * Math.PI / 9;
+              const x = site.x + Math.cos(turn) * radius, z = site.z + Math.sin(turn) * radius;
+              if (!fits(x, z)) continue;
+              supplies.camps.push({ x, z });
+              restored = true;
+              break;
+            }
+          }
+          if (!restored) supplies.tents = Math.min(maxTents, supplies.tents + 1);
+        }
+      }
+    }
+  } catch {}
+  const campsites = supplies.camps.map(site => buildCampsite(site.x, site.z));
   let selectedAnimal = animals[0];
   let showingAnimals = true;
   let showingMap = false;
   let lakeTime = 0;
+  let wildlifeTime = 0;
+  let health = 100;
+  let restTime = 0;
+  let messageTime = 0;
+  let hitTime = 0;
+  let shotCooldown = 0;
+  let shotFlash = 0;
+  let doorOpen = false;
+  let trapOpen = false;
+  let shelfOpen = false;
+  let scoped = false;
+  let stance = '';
+  let eyeHeight = 1.66;
+  let jumpHeight = 0;
+  let jumpVelocity = 0;
+  let noiseLevel = 0;
+  let footDistance = 0;
+  let noiseRefresh = 0;
+  let heardTime = 0;
+  let heardDirection = '';
+  let heardMessage = '';
+  let heardReply = false;
+  let ownSound = '';
+  let ownSoundTime = 0;
+  const soundMeter = document.querySelector('.sound-meter');
+  const ownSoundStatus = document.querySelector('#own-sound');
+  const soundStatus = document.querySelector('#sound-status');
+  let daylight = .20;
+  let activeCall = null;
+  let relockAfterCall = false;
+  const calls = [
+    { name: 'Elk', tones: [290, 535, 420] },
+    { name: 'Deer', tones: [210, 265, 195] },
+    { name: 'Moose', tones: [118, 170, 106] },
+    { name: 'Wolf', tones: [200, 354, 275, 210] },
+    { name: 'Bear', tones: [135, 112, 98] },
+    { name: 'Fox', tones: [470, 630, 340] },
+    { name: 'Raccoon', tones: [275, 432, 302, 385] },
+    { name: 'Mountain lion', tones: [310, 221, 120] }
+  ];
+  let callAudio;
+  let soundSample;
+  const desktopHint = document.querySelector('.desktop');
+  const joystick = document.querySelector('#joystick');
+  const stick = { pointerId: null, x: 0, y: 0 };
+  let mouseLookUnavailable = !canvas.requestPointerLock;
+  let mouseLookPending = false;
+  let mouseWasLocked = false;
+  let mouseUnlockedAt = -Infinity;
+  let lastMouse = null;
   const keys = new Set();
-  const touches = new Map();
   let drag = null;
   let lookX = 0;
   let lookY = 0;
   let paused = false;
-  const touchMode = matchMedia('(pointer: coarse)');
+  const touchMode = matchMedia('(any-pointer: coarse), (pointer: coarse)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const updateTouchMode = () => { document.body.dataset.touch = touchMode.matches; };
+  const updateTouchMode = () => {
+    document.body.dataset.touch = touchMode.matches;
+    if (!touchMode.matches) resetJoystick();
+    tentButton.textContent = touchMode.matches ? 'Grab tent' : 'Grab tent (G)';
+    sleepButton.textContent = touchMode.matches ? 'Sleep' : 'Sleep (R)';
+    callButton.textContent = touchMode.matches ? 'Call animals' : 'Call animals (H)';
+    pitchButton.textContent = touchMode.matches ? 'Pitch tent' : 'Pitch tent (Y)';
+    syncStandButton();
+    syncDoorLabel();
+  };
   updateTouchMode();
   touchMode.addEventListener('change', updateTouchMode);
 
   function clearInput() {
     keys.clear();
-    touches.clear();
+    resetJoystick();
     drag = null;
     lookX = 0;
     lookY = 0;
+    lastMouse = null;
   }
+
+  function updateMouseHint() {
+    const locked = document.pointerLockElement === canvas;
+    canvas.dataset.aiming = locked;
+    desktopHint.textContent = locked
+      ? 'WASD or arrows move · Space jumps · Esc frees mouse'
+      : mouseLookUnavailable
+        ? (window.self !== window.top
+          ? 'Open ⛶ Full screen in the studio to lock the mouse'
+          : 'Mouse lock unavailable · IJKL to look')
+        : 'Click the game to lock the mouse · Esc frees it';
+  }
+
+  function mouseLookDenied() {
+    mouseLookPending = false;
+    mouseLookUnavailable = true;
+    updateMouseHint();
+  }
+
+  function captureMouse() {
+    if (!inField() || touchMode.matches || mouseLookUnavailable || document.pointerLockElement === canvas) return false;
+    if (mouseLookPending) return true;
+    mouseLookPending = true;
+    try {
+      canvas.requestPointerLock()?.catch(mouseLookDenied);
+      return true;
+    } catch {
+      mouseLookDenied();
+      return true;
+    }
+  }
+
+  function freeMouse() {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
+  document.addEventListener('pointerlockchange', () => {
+    mouseLookPending = false;
+    lastMouse = null;
+    lookX = 0;
+    lookY = 0;
+    const locked = document.pointerLockElement === canvas;
+    if (mouseWasLocked && !locked) mouseUnlockedAt = performance.now();
+    mouseWasLocked = locked;
+    if (locked) mouseLookUnavailable = false;
+    if (!inField()) freeMouse();
+    updateMouseHint();
+  });
+  document.addEventListener('pointerlockerror', mouseLookDenied);
 
   function syncView() {
     clearInput();
+    if (showingMap || showingAnimals) freeMouse();
+    restTime = 0;
+    sleepShade.hidden = true;
+    fieldMessage.hidden = true;
+    scoped = false;
+    syncScope();
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
+    syncCampButtons();
+    syncStandButton();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
     if (showingMap) drawMap();
+    else if (!showingAnimals) canvas.focus?.({ preventScroll: true });
+    updateMouseHint();
   }
+
+  playButton.addEventListener('click', () => {
+    removeStand();
+    Object.assign(player, campStart);
+    stance = '';
+    eyeHeight = 1.66;
+    jumpHeight = 0;
+    jumpVelocity = 0;
+    noiseLevel = 0;
+    footDistance = 0;
+    heardTime = 0;
+    ownSoundTime = 0;
+    activeCall = null;
+    callButton.disabled = false;
+    refreshSound();
+    syncStance();
+    showingAnimals = false;
+    showingMap = false;
+    syncView();
+    captureMouse();
+    startFieldAudio();
+  });
 
   viewButton.addEventListener('click', () => {
     showingAnimals = !showingAnimals;
@@ -1186,11 +2666,486 @@ function start() {
 
   mapButton.addEventListener('click', toggleMap);
 
-  gunsButton.addEventListener('click', () => {
+  function syncGear() {
+    for (const offer of gearOffers) {
+      const active = supplies.equipped === offer.name;
+      offer.button.disabled = active;
+      offer.button.textContent = active ? 'Equipped' : 'Equip';
+    }
+  }
+
+  function openGear() {
+    freeMouse();
     clearInput();
+    syncGear();
     gunsMenu.showModal();
-  });
+  }
+  function equipGear(name) {
+    if (!gunsMenu.open || !gearByName.has(name) || supplies.equipped === name) return;
+    supplies.equipped = name;
+    saveSupplies();
+    syncGear();
+  }
+  gunsButton.addEventListener('click', openGear);
+  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(); });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+
+  function nearCabin() {
+    return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 20;
+  }
+
+  function near(item) {
+    return (item.level === undefined || (player.level === item.level && !player.stairs))
+      && Math.hypot(player.x - item.x, player.z - item.z) < 1.65;
+  }
+
+  function atDoor() {
+    return player.level === 0 && Math.hypot(player.x - doorX, player.z - doorZ) < 2.0;
+  }
+
+  function atSecret() {
+    if (near(trapdoor)) return 'cellar';
+    if (near(secretShelf)) return 'shelf';
+    return '';
+  }
+
+  function inField() {
+    return !paused && !showingAnimals && !showingMap && !gunsMenu.open && !ammoMenu.open && !callMenu.open && restTime === 0;
+  }
+
+  function syncStandButton() {
+    const action = player.stand ? 'Remove stand' : 'Tree stand';
+    standButton.textContent = touchMode.matches ? action : `${action} (T)`;
+    standButton.setAttribute('aria-pressed', Boolean(player.stand));
+  }
+
+  function syncCampButtons() {
+    shopButton.hidden = !nearCabin();
+    tentButton.hidden = !near(tentRack);
+    sleepButton.hidden = !beds.some(near) && !campsites.some(near);
+    cabinDoor.hidden = !atDoor();
+    gearShop.hidden = !near(gearDesk);
+    const secret = atSecret();
+    cabinSecret.hidden = !secret;
+    if (secret) {
+      const action = secret === 'cellar' ? (trapOpen ? 'Cover hatch' : 'Check rug') : (shelfOpen ? 'Close shelf' : 'Check bookshelf');
+      const label = touchMode.matches ? action : `${action} (G)`;
+      if (cabinSecret.textContent !== label) cabinSecret.textContent = label;
+    }
+  }
+
+  function syncDoorLabel() {
+    const action = doorOpen ? 'Close door' : 'Open door';
+    cabinDoor.textContent = touchMode.matches ? action : `${action} (G)`;
+  }
+
+  function toggleDoor() {
+    if (!inField() || !atDoor()) return;
+    if (doorOpen && Math.abs(player.x - doorX) < doorHalf + .12 && Math.abs(player.z - doorZ) < .48) {
+      tellPlayer('Step away from the doorway first.');
+      return;
+    }
+    doorOpen = !doorOpen;
+    syncDoorLabel();
+  }
+
+  function toggleSecret() {
+    if (!inField()) return;
+    const secret = atSecret();
+    if (secret === 'cellar') {
+      if (insideFlight(cellar, player.x, player.z)) {
+        tellPlayer('Step back from the rug first.');
+        return;
+      }
+      trapOpen = !trapOpen;
+      tellPlayer(trapOpen ? 'The rug hid a basement hatch!' : 'The hatch is covered.');
+    } else if (secret === 'shelf') {
+      if (shelfOpen && Math.abs(player.x - secretShelf.x) < .49) {
+        tellPlayer('Step away from the shelf first.');
+        return;
+      }
+      shelfOpen = !shelfOpen;
+      if (shelfOpen) tellPlayer('The bookshelf slid aside.');
+    }
+    syncCampButtons();
+  }
+  cabinSecret.addEventListener('click', toggleSecret);
+  function removeStand() {
+    if (!player.stand) return;
+    const { origin, mesh } = player.stand;
+    player.stand = null;
+    player.x = origin.x;
+    player.z = origin.z;
+    gl.deleteBuffer(mesh.buffer);
+    syncStandButton();
+  }
+
+  function toggleStand() {
+    if (!inField()) return;
+    if (player.stand) {
+      removeStand();
+      syncCampButtons();
+      return;
+    }
+    if (player.level !== 0 || player.stairs || swimming() ||
+        (shoreline(player.x, player.z, lake) < 0 && ground(player.x, player.z) < lake.level + .05) ||
+        Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 17 ||
+        Math.hypot(player.x - tower.x, player.z - tower.north) < 6) {
+      tellPlayer('Place your stand on dry ground outside.');
+      return;
+    }
+    const origin = { x: player.x, z: player.z };
+    let tree = null, distance = 3.6;
+    for (const candidate of trees) {
+      if (candidate.height < 10.5) continue;
+      const gap = Math.hypot(candidate.x - origin.x, candidate.z - origin.z);
+      if (gap >= distance) continue;
+      distance = gap;
+      tree = candidate;
+    }
+    let x = tree?.x ?? origin.x - 1.84, z = tree?.z ?? origin.z;
+    if (tree && !canWalk(x + 1.97, z + .88)) {
+      tree = null;
+      x = origin.x - 1.84;
+      z = origin.z;
+    }
+    const stand = makeTreeStand(x, z, tree, origin);
+    player.stand = stand;
+    player.x = stand.x;
+    player.z = stand.front - .48;
+    jumpHeight = 0;
+    jumpVelocity = 0;
+    syncStandButton();
+    syncCampButtons();
+  }
+  standButton.addEventListener('click', toggleStand);
+
+  function syncScope() {
+    scopeMask.hidden = !scoped || showingMap || showingAnimals;
+    heldGear.hidden = scoped || showingMap || showingAnimals;
+    scopeButton.setAttribute('aria-pressed', scoped);
+  }
+
+  function toggleScope() {
+    if (!inField()) return;
+    scoped = !scoped;
+    syncScope();
+  }
+
+  function syncStance() {
+    for (const [name, mode] of Object.entries(movementModes)) mode.button.setAttribute('aria-pressed', stance === name);
+  }
+
+  function changeStance(name) {
+    if (!inField()) return;
+    stance = stance === name ? '' : name;
+    syncStance();
+  }
+
+  function jump() {
+    if (!inField() || player.stand || jumpHeight > 0 || jumpVelocity !== 0 || swimming()) return;
+    if (stance === 'crawl' || stance === 'crouch') {
+      stance = '';
+      syncStance();
+    }
+    jumpVelocity = 4.7;
+  }
+
+  function startFieldAudio() {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return;
+      callAudio ??= new AudioContext();
+      if (callAudio.state === 'suspended') callAudio.resume().catch(() => {});
+    } catch {}
+  }
+
+  function playRustle(volume, pan, leafy) {
+    if (callAudio?.state !== 'running') return;
+    if (!soundSample) {
+      soundSample = callAudio.createBuffer(1, Math.ceil(callAudio.sampleRate * .19), callAudio.sampleRate);
+      const samples = soundSample.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) samples[i] = patchNoise(i, 11) * 2 - 1;
+    }
+    const now = callAudio.currentTime;
+    const source = callAudio.createBufferSource(), texture = callAudio.createBiquadFilter(), gain = callAudio.createGain();
+    source.buffer = soundSample;
+    texture.type = 'bandpass';
+    texture.frequency.value = leafy ? 1240 : 420;
+    texture.Q.value = .8;
+    gain.gain.setValueAtTime(.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + .021);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .16);
+    source.connect(texture).connect(gain);
+    if (callAudio.createStereoPanner) {
+      const stereo = callAudio.createStereoPanner();
+      stereo.pan.value = pan;
+      gain.connect(stereo).connect(callAudio.destination);
+    } else gain.connect(callAudio.destination);
+    source.start(now);
+  }
+
+  function refreshSound() {
+    soundMeter.value = Math.round(noiseLevel);
+    const own = ownSoundTime > 0 ? ownSound : 'Quiet';
+    const nearby = heardTime > 0 ? heardMessage : '';
+    if (ownSoundStatus.textContent !== own) ownSoundStatus.textContent = own;
+    if (soundStatus.textContent !== nearby) soundStatus.textContent = nearby;
+    soundStatus.hidden = !nearby;
+    soundStatus.dataset.reply = heardTime > 0 && heardReply;
+  }
+
+  function markOwnSound(message, duration) {
+    ownSound = message;
+    ownSoundTime = duration;
+    refreshSound();
+  }
+
+  function soundLocation(dx, dz) {
+    const front = Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz;
+    const side = Math.cos(player.yaw) * dx + Math.sin(player.yaw) * dz;
+    const direction = Math.abs(side) > Math.abs(front) * .62 ? (side > 0 ? 'right' : 'left') : (front > 0 ? 'ahead' : 'behind');
+    return { direction, pan: clamp(side / Math.max(1, Math.hypot(dx, dz)), -.9, .9) };
+  }
+
+  function hearAnimal(dx, dz, distance) {
+    const { direction, pan } = soundLocation(dx, dz);
+    if ((heardReply && heardTime > 0) || activeCall?.replyIn > 0) return;
+    if (heardTime < 1.25 || direction === heardDirection) {
+      heardDirection = direction;
+      heardMessage = `Rustle ${direction}`;
+      heardReply = false;
+      heardTime = 1.8;
+      playRustle(.10 - distance * .0028, pan, true);
+    }
+  }
+
+  function nightAmount() {
+    return clamp((daylight - .49) / .15, 0, 1) * clamp((1 - daylight) / .11, 0, 1);
+  }
+
+  function toggleDaylight() {
+    if (!inField()) return;
+    const wasNight = nightAmount() > .5;
+    daylight = wasNight ? .20 : .72;
+    syncDaylight();
+    tellPlayer(wasNight ? 'Daybreak.' : 'Night fell. Wolves notice you from farther away.');
+  }
+
+  function syncDaylight() {
+    const label = nightAmount() > .5 ? 'Wait for day' : 'Wait for night';
+    if (nightButton.textContent !== label) nightButton.textContent = label;
+  }
+
+  function playCall(call, strength, pan, reply = false) {
+    if (!callAudio) return;
+    try {
+      const note = callAudio.createOscillator(), volume = callAudio.createGain();
+      const now = callAudio.currentTime;
+      const beat = reply ? .19 : .16;
+      const end = now + call.tones.length * beat;
+      note.type = 'sine';
+      note.frequency.setValueAtTime(call.tones[0] * (reply ? .92 : 1), now);
+      for (const [index, frequency] of call.tones.entries()) {
+        if (index) note.frequency.exponentialRampToValueAtTime(frequency * (reply ? .92 : 1), now + index * beat);
+      }
+      volume.gain.setValueAtTime(.0001, now);
+      volume.gain.exponentialRampToValueAtTime(strength, now + .055);
+      volume.gain.setValueAtTime(strength, end - .13);
+      volume.gain.exponentialRampToValueAtTime(.0001, end);
+      note.connect(volume);
+      if (pan && callAudio.createStereoPanner) {
+        const stereo = callAudio.createStereoPanner();
+        stereo.pan.value = pan;
+        volume.connect(stereo).connect(callAudio.destination);
+      } else volume.connect(callAudio.destination);
+      note.start(now);
+      note.stop(end + .02);
+    } catch {}
+  }
+
+  function openCallMenu() {
+    if (!inField() || activeCall?.replyIn > 0) return;
+    relockAfterCall = document.pointerLockElement === canvas;
+    freeMouse();
+    clearInput();
+    callMenu.showModal();
+  }
+
+  function sendCall(call) {
+    if (!callMenu.open) return;
+    callMenu.close();
+    const x = player.x, z = player.z;
+    let animal = null, nearest = 54;
+    for (const creature of wildlife) {
+      if (creature.respawn > 0 || creature.animal.name !== call.name) continue;
+      const distance = Math.hypot(x - creature.x, z - creature.z);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      animal = creature;
+    }
+    activeCall = { call, x, z, animal, replyIn: animal ? 1.18 + nearest * .017 : 2.25, remaining: 8 };
+    callButton.disabled = true;
+    heardTime = 2.35;
+    heardMessage = 'Listening for a reply…';
+    heardReply = false;
+    noiseLevel = Math.max(noiseLevel, 58);
+    markOwnSound(`Your ${call.name.toLowerCase()} call`, 2.55);
+    startFieldAudio();
+    playCall(call, .124, 0);
+    if (relockAfterCall) captureMouse();
+  }
+
+  function updateCall(step) {
+    if (!activeCall) return;
+    activeCall.remaining -= step;
+    if (activeCall.remaining <= 0) {
+      activeCall = null;
+      return;
+    }
+    if (activeCall.replyIn <= 0) return;
+    activeCall.replyIn -= step;
+    if (activeCall.replyIn > 0) return;
+    callButton.disabled = false;
+    const { call, animal } = activeCall;
+    const distance = animal ? Math.hypot(animal.x - player.x, animal.z - player.z) : Infinity;
+    heardTime = 3.8;
+    heardReply = false;
+    heardMessage = 'No reply heard';
+    if (animal && animal.respawn === 0 && distance < 63) {
+      const { direction, pan } = soundLocation(animal.x - player.x, animal.z - player.z);
+      heardReply = true;
+      heardMessage = `${call.name} called back · ${direction}`;
+      playCall(call, .102 - distance * .00108, pan, true);
+    }
+    refreshSound();
+  }
+
+  function pitchTent() {
+    if (!inField() || player.stand) return;
+    if (supplies.tents === 0) {
+      tellPlayer('Grab a tent from the cabin first.');
+      return;
+    }
+    const x = player.x + Math.sin(player.yaw) * 4.5, z = player.z - Math.cos(player.yaw) * 4.5;
+    const y = ground(x, z);
+    const clear = [[-1.38, -1.45], [1.35, -1.45], [-1.38, 1.45], [1.35, 1.45], [2.65, .75]].every(([dx, dz]) =>
+      canWalk(x + dx, z + dz) && Math.abs(ground(x + dx, z + dz) - y) < .67 &&
+      (shoreline(x + dx, z + dz, lake) > 0 || ground(x + dx, z + dz) > lake.level + .3));
+    if (!clear || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 23 || campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
+      tellPlayer('Find a clear, flat patch away from the cabin.');
+      return;
+    }
+    const site = buildCampsite(x, z);
+    campsites.push(site);
+    supplies.camps.push({ x, z });
+    supplies.tents--;
+    saveSupplies();
+    tellPlayer('Tent pitched. The campfire is lit.');
+  }
+
+  cabinDoor.addEventListener('click', toggleDoor);
+  scopeButton.addEventListener('click', toggleScope);
+  document.querySelector('#touch-shoot').addEventListener('click', () => {
+    if (!inField()) return;
+    startFieldAudio();
+    shoot();
+  });
+  document.querySelector('#jump').addEventListener('click', jump);
+  nightButton.addEventListener('click', toggleDaylight);
+  callButton.addEventListener('click', openCallMenu);
+  document.querySelector('#call-close').addEventListener('click', () => callMenu.close());
+  const callOptions = document.querySelector('#call-options');
+  for (const call of calls) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${call.name} call`;
+    button.addEventListener('click', () => sendCall(call));
+    callOptions.append(button);
+  }
+  pitchButton.addEventListener('click', pitchTent);
+  for (const [name, mode] of Object.entries(movementModes)) mode.button.addEventListener('click', () => changeStance(name));
+
+  function tellPlayer(message) {
+    fieldMessage.textContent = message;
+    fieldMessage.hidden = false;
+    messageTime = 2.5;
+  }
+
+  function equipmentKind() {
+    return gearByName.get(supplies.equipped).kind ?? 'rifle';
+  }
+
+  function showSupplies() {
+    const kind = equipmentKind();
+    const { supply, unit } = equipment[kind];
+    heldGear.dataset.kind = kind;
+    equippedLabel.textContent = supplies.equipped;
+    fieldStock.textContent = `${supplies.coins} coins · ${supplies[supply]} ${unit}`;
+    shopStock.textContent = `${supplies.coins} coins · ${supplies.ammo} rounds · ${supplies.arrows} arrows · ${supplies.bolts} bolts`;
+    condition.textContent = `${health} HP · ${supplies.tents}/${maxTents} tents · ${supplies.points} pts`;
+    buyButton.disabled = supplies.coins < ammoPack.cost;
+    quiverButton.disabled = supplies.coins < quiverPack.cost;
+  }
+
+  function saveSupplies() {
+    try {
+      localStorage.setItem(suppliesKey, JSON.stringify(supplies));
+    } catch {}
+    showSupplies();
+  }
+
+  function grabTent() {
+    if (!inField() || !near(tentRack)) return;
+    if (supplies.tents === maxTents) {
+      tellPlayer('Your pack holds 10 tents.');
+      return;
+    }
+    supplies.tents++;
+    saveSupplies();
+    tellPlayer(`Picked up a tent · ${supplies.tents}/${maxTents}`);
+  }
+
+  function sleep() {
+    if (!inField() || (!beds.some(near) && !campsites.some(near))) return;
+    freeMouse();
+    clearInput();
+    restTime = 1.1;
+    sleepShade.hidden = false;
+    health = 100;
+    showSupplies();
+  }
+
+  tentButton.addEventListener('click', grabTent);
+  sleepButton.addEventListener('click', sleep);
+  function openAmmoShop() {
+    if (!inField() || !nearCabin()) return;
+    freeMouse();
+    clearInput();
+    showSupplies();
+    shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
+    ammoMenu.showModal();
+  }
+
+  shopButton.addEventListener('click', openAmmoShop);
+  document.querySelector('#ammo-close').addEventListener('click', () => ammoMenu.close());
+  buyButton.addEventListener('click', () => {
+    if (!ammoMenu.open || supplies.coins < ammoPack.cost) return;
+    supplies.coins -= ammoPack.cost;
+    supplies.ammo += ammoPack.rounds;
+    saveSupplies();
+    shopMessage.textContent = `Added ${ammoPack.rounds} rounds to your supplies.`;
+  });
+  quiverButton.addEventListener('click', () => {
+    if (!ammoMenu.open || supplies.coins < quiverPack.cost) return;
+    supplies.coins -= quiverPack.cost;
+    supplies.arrows += quiverPack.arrows;
+    supplies.bolts += quiverPack.bolts;
+    saveSupplies();
+    shopMessage.textContent = `Added ${quiverPack.arrows} arrows and ${quiverPack.bolts} bolts.`;
+  });
+  if (starterKitAdded || movedCamps) saveSupplies();
+  else showSupplies();
 
   function selectAnimal(animal) {
     selectedAnimal = animal;
@@ -1200,9 +3155,11 @@ function start() {
     animalRarity.textContent = rarity;
     animalRarity.dataset.tier = rarity.toLowerCase();
     animalHabitat.textContent = animal.habitat?.label ?? 'Undecided';
-    coinValue.textContent = `${animalCoins(animal)} coins`;
+    const range = animal.antlerRange;
+    coinValue.textContent = range
+      ? `${animalCoins(animal, range[0])}–${animalCoins(animal, range[1])} coins` : `${animalCoins(animal)} coins`;
     antlerStat.hidden = !animal.antlerPoints;
-    antlerPoints.textContent = animal.antlerPoints ?? '';
+    antlerPoints.textContent = range ? range.join('–') : animal.antlerPoints ?? '';
     for (const stat of stats) {
       const value = animal[stat.key];
       stat.value.textContent = value + stat.unit;
@@ -1234,6 +3191,7 @@ function start() {
 
   function setPaused(value) {
     paused = value;
+    if (paused) freeMouse();
     clearInput();
     if (paused) menu.showModal();
     else menu.close();
@@ -1246,9 +3204,40 @@ function start() {
     setPaused(false);
   });
 
-  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+    'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
-    if (gunsMenu.open) return;
+    if (gunsMenu.open || ammoMenu.open || callMenu.open) return;
+    if (event.code === 'Escape' && (document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
+      event.preventDefault();
+      freeMouse();
+      return;
+    }
+    const mode = Object.keys(movementModes).find(name => movementModes[name].key === event.code);
+    if (inField() && (mode || ['KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'Enter', 'Space'].includes(event.code))) {
+      if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (mode) changeStance(mode);
+      if (event.code === 'KeyG') {
+        if (near(tentRack)) grabTent();
+        else if (atSecret()) toggleSecret();
+        else toggleDoor();
+      }
+      if (event.code === 'KeyR') sleep();
+      if (event.code === 'KeyT') toggleStand();
+      if (event.code === 'KeyY') pitchTent();
+      if (event.code === 'KeyH') openCallMenu();
+      if (event.code === 'KeyN') toggleDaylight();
+      if (event.code === 'Enter') toggleScope();
+      if (event.code === 'Space') jump();
+      return;
+    }
+    if (event.code === 'KeyE' && !paused && !showingAnimals && !showingMap && nearCabin()) {
+      event.preventDefault();
+      if (!event.repeat) openAmmoShop();
+      return;
+    }
     if (!paused && (event.code === 'KeyM' || (event.code === 'Escape' && showingMap))) {
       event.preventDefault();
       if (!event.repeat) toggleMap();
@@ -1266,55 +3255,424 @@ function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', clearInput);
 
+  document.addEventListener('mousemove', event => {
+    if (document.pointerLockElement !== canvas || !inField()) return;
+    lookX += event.movementX;
+    lookY += event.movementY;
+  });
+
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
+    if (inField()) startFieldAudio();
+    if (inField() && event.pointerType === 'mouse') {
+      if (!captureMouse()) shoot();
+      return;
+    }
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   });
   canvas.addEventListener('pointermove', event => {
+    if (inField() && event.pointerType === 'mouse') {
+      if (document.pointerLockElement === canvas) return;
+      if (!mouseLookUnavailable && !touchMode.matches) return;
+      if (lastMouse) {
+        lookX += event.clientX - lastMouse.x;
+        lookY += event.clientY - lastMouse.y;
+      }
+      lastMouse = { x: event.clientX, y: event.clientY };
+      return;
+    }
     if (drag?.id !== event.pointerId) return;
-    lookX += event.clientX - drag.x;
-    lookY += event.clientY - drag.y;
-    drag.travel += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    drag.travel += Math.abs(dx) + Math.abs(dy);
+    if (drag.travel >= 6) {
+      lookX += dx;
+      lookY += dy;
+    }
     drag.x = event.clientX;
     drag.y = event.clientY;
   });
   canvas.addEventListener('pointerup', event => {
-    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) {
+    if (drag?.id !== event.pointerId || drag.travel >= 6) return;
+    if (showingAnimals) {
       preview.reveal = 0;
       preview.turnSpeed = 0;
+    } else if (inField()) {
+      shoot();
     }
   });
+  canvas.addEventListener('pointerleave', () => { lastMouse = null; });
   canvas.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId) drag = null;
   });
 
-  for (const button of document.querySelectorAll('.movement button')) {
-    button.addEventListener('pointerdown', event => {
-      if (paused) return;
-      button.setPointerCapture(event.pointerId);
-      touches.set(event.pointerId, button.dataset.key);
+  function resetJoystick() {
+    const pointerId = stick.pointerId;
+    stick.pointerId = null;
+    stick.x = 0;
+    stick.y = 0;
+    joystick.dataset.active = 'false';
+    joystick.style.setProperty('--stick-x', '0px');
+    joystick.style.setProperty('--stick-y', '0px');
+    if (pointerId !== null && joystick.hasPointerCapture?.(pointerId)) {
+      joystick.releasePointerCapture(pointerId);
+    }
+  }
+
+  function steerJoystick(event) {
+    const rect = joystick.getBoundingClientRect();
+    const reach = Math.min(rect.width, rect.height) * .30;
+    if (reach <= 0) return;
+    const dx = event.clientX - rect.left - rect.width / 2;
+    const dy = event.clientY - rect.top - rect.height / 2;
+    const distance = Math.hypot(dx, dy);
+    const travel = Math.min(distance, reach);
+    const ux = distance ? dx / distance : 0;
+    const uy = distance ? dy / distance : 0;
+    const strength = clamp((travel / reach - .13) / .87, 0, 1);
+    stick.x = strength ? ux * strength : 0;
+    stick.y = strength ? uy * strength : 0;
+    joystick.style.setProperty('--stick-x', `${ux * travel}px`);
+    joystick.style.setProperty('--stick-y', `${uy * travel}px`);
+  }
+
+  joystick.addEventListener('pointerdown', event => {
+    if (!inField() || stick.pointerId !== null || event.button !== 0) return;
+    stick.pointerId = event.pointerId;
+    joystick.setPointerCapture(event.pointerId);
+    joystick.dataset.active = 'true';
+    startFieldAudio();
+    steerJoystick(event);
+  });
+  joystick.addEventListener('pointermove', event => {
+    if (event.pointerId === stick.pointerId) steerJoystick(event);
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    joystick.addEventListener(event, input => {
+      if (input.pointerId === stick.pointerId) resetJoystick();
     });
-    button.addEventListener('lostpointercapture', event => touches.delete(event.pointerId));
   }
 
-  function pressed(key) {
-    return Number(keys.has(key) || Array.from(touches.values()).includes(key));
+  function pressed(...codes) {
+    return Number(codes.some(code => keys.has(code)));
   }
 
-  function canWalk(x, z) {
+  function flightEnds(flight) {
+    return flight.reversed ? [flight.north, flight.south] : [flight.south, flight.north];
+  }
+
+  function insideFlight(flight, x, z) {
+    return Math.abs(x - flight.x) < flight.half - .16 && z > flight.north && z < flight.south;
+  }
+
+  function connectedFlight(x, z) {
+    return flights.find(flight => {
+      if ((flight === cellar && !trapOpen) || !insideFlight(flight, x, z)) return false;
+      const [bottom, top] = flightEnds(flight);
+      return (player.level === flight.bottom && Math.abs(z - bottom) < .48)
+        || (player.level === flight.top && Math.abs(z - top) < .48);
+    });
+  }
+
+  function canWalk(x, z, fieldObject = false) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
-    return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
+    if (!fieldObject && player.stand) {
+      const { left, right, back, front, trunkX, trunkRadius, z: treeZ } = player.stand;
+      return x >= left + .17 && x <= right - .17 && z >= back + .17 && z <= front - .17
+        && Math.hypot(x - trunkX, z - treeZ) > trunkRadius + .16;
+    }
+    const lx = x - camp.cabinX, dx = Math.abs(lx), dz = z - camp.cabinZ;
+    const inside = dx < camp.halfWidth + .35 && Math.abs(dz) < camp.halfDepth + .35;
+    if (fieldObject) {
+      if (inside) return false;
+    } else {
+      const lane = connectedFlight(x,z);
+      const climbing = player.stairs;
+      if (climbing && z > climbing.north && z < climbing.south && !insideFlight(climbing,x,z)) return false;
+      if (!climbing && !lane) {
+        for (const flight of flights) {
+          if (!insideFlight(flight,x,z) || (flight === cellar && !trapOpen)) continue;
+          if (player.level === flight.top) return false;
+          const [bottom,top] = flightEnds(flight);
+          const overhead = flight !== cellar && (z - bottom) / (top - bottom) > .51;
+          if (player.level === flight.bottom && !overhead) return false;
+        }
+      }
+      if (player.level === -1 || (climbing === cellar && !inside)) {
+        if (dx > 4.83 || dz < -6.33 || dz > 4.87) return false;
+      }
+      if (player.level === 2 && !climbing && !lane && (dx > 4.63 || dz < -6.93 || dz > 5.16)) return false;
+      if (player.level === 3 && !climbing && !lane
+          && (Math.abs(x-tower.x) > 1.97 || z < tower.north-4.02 || z > tower.north-.13)) return false;
+      const onBalcony = dx < balcony.half - .17 && z > doorZ-.38 && z < balcony.front-.17;
+      if (player.level === 1 && !climbing && !lane && !inside && !onBalcony) return false;
+      if ((player.level === 0 || player.level === 1) && inside) {
+        if (dx > camp.halfWidth-.35 || dz < -camp.halfDepth+.35) return false;
+        if (dz > camp.halfDepth-.35) {
+          const width = player.level === 0 && doorOpen ? doorHalf - .13 : player.level === 1 ? .96 : 0;
+          if (Math.abs(x-doorX) >= width) return false;
+        }
+      }
+      if (player.level === 0 && !climbing && !lane) {
+        const rim = camp.halfWidth + 1.35;
+        if (Math.abs(dx-rim) < .22 && dz > -camp.halfDepth+.15 && z < porch.landing+.21) return false;
+        if (Math.abs(z-porch.landing) < .20 && dx > porch.half-.16 && dx < rim+.19) return false;
+      }
+      if (!climbing && !lane) {
+        if (player.level === 1 && !shelfOpen && Math.abs(x-secretShelf.x) < .32 && Math.abs(z-secretShelf.z) < .79) return false;
+        if (furnishings.some(item => item.level === player.level && x > item.x0-.15 && x < item.x1+.15 &&
+            z > item.z0-.15 && z < item.z1+.15)) return false;
+      }
+    }
+    const cellX = Math.floor(x / 8), cellZ = Math.floor(z / 8);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const cell = obstacleCells.get(`${cellX + dx},${cellZ + dz}`);
+        if (cell?.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2)) return false;
+      }
+    }
+    return true;
   }
 
   function swimming() {
     return shoreline(player.x, player.z, lake) < 2 && ground(player.x, player.z) < lake.level - .8;
   }
 
+  function fieldEye() {
+    let floor = ground(player.x, player.z);
+    const dx = Math.abs(player.x - camp.cabinX), dz = player.z - camp.cabinZ;
+    const inside = dx < camp.halfWidth && Math.abs(dz) < camp.halfDepth + .40;
+    const onPorch = dx < camp.halfWidth + 1.35 && (player.z >= doorZ && player.z <= porch.landing
+      || dx >= camp.halfWidth && Math.abs(dz) <= camp.halfDepth);
+    if (player.stand) {
+      floor = player.stand.floor;
+    } else if (player.stairs) {
+      const flight = player.stairs;
+      const [bottom,top] = flightEnds(flight);
+      floor = cabinFloor + mix(floorLevels[flight.bottom],floorLevels[flight.top],clamp((player.z-bottom)/(top-bottom),0,1));
+    } else if (player.level !== 0 || inside || onPorch) {
+      floor = cabinFloor + floorLevels[player.level];
+    }
+    if (Math.abs(player.x - porch.x) < porch.half && player.z >= doorZ && player.z <= porch.bottom) {
+      const rise = clamp((porch.bottom - player.z) / (porch.bottom - porch.landing), 0, 1);
+      floor = Math.max(ground(player.x, player.z), mix(porch.ground, cabinFloor, rise));
+    }
+    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
+    return [player.x, Math.max(floor + eyeHeight + jumpHeight, waterEye), player.z];
+  }
+
+  function aimLens() {
+    return (scoped ? 2.45 : 1) / Math.tan(Math.PI / 5.5);
+  }
+
+  function cameraAim() {
+    const pitchCos = Math.cos(player.pitch);
+    return [Math.sin(player.yaw) * pitchCos, Math.sin(player.pitch), -Math.cos(player.yaw) * pitchCos];
+  }
+
+  function inHabitat(creature, x, z) {
+    if (creature.animal.habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
+    if (creature.animal.habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
+      && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
+  }
+
+  function updateWildlife(step) {
+    for (const creature of wildlife) {
+      if (creature.respawn > 0) {
+        creature.respawn = Math.max(0, creature.respawn - step);
+        if (creature.respawn === 0) rollAntlers(creature);
+        continue;
+      }
+      creature.strike = Math.max(0, creature.strike - step);
+      const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
+      creature.moving = false;
+      if (distance > 73) continue;
+      const pack = creature.pack;
+      const defensive = pack || creature.animal.build === bear;
+      const stealth = stance === 'crawl' ? .55 : stance === 'crouch' ? .76 : stance === 'sprint' ? 1.20 : 1;
+      const grassCover = (stance === 'crawl' || stance === 'crouch') && !player.stand && inMeadow(player.x, player.z) ? .57 : 1;
+      const notice = (pack ? 12 + nightAmount() * 10 : 10) * stealth * grassCover + noiseLevel * .055;
+      const alerted = distance < notice || (pack && wildlife.some(other =>
+        other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
+      const chasing = defensive && alerted && !player.stand && inHabitat(creature, player.x, player.z)
+        && !campsites.some(site => Math.hypot(player.x - site.light[0], player.z - site.light[2]) < 2.3);
+      if (chasing && distance < (pack ? 1.95 : 2.3) && creature.strike === 0) {
+        health = Math.max(0, health - (pack ? 14 : 30));
+        creature.strike = 1.25;
+        if (health === 0) {
+          Object.assign(player, campStart);
+          health = 100;
+          jumpHeight = 0;
+          jumpVelocity = 0;
+          syncCampButtons();
+          tellPlayer('You made it back to camp.');
+        } else {
+          tellPlayer(pack ? 'A wolf lunged!' : 'The bear charged!');
+        }
+        showSupplies();
+        continue;
+      }
+      const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
+      const heard = activeCall && activeCall.call.name === creature.animal.name &&
+        Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < 54;
+      const called = heard && inHabitat(creature, activeCall.x, activeCall.z);
+      const evading = !defensive && alerted && distance < 5;
+      const cycle = pack ? 11 : 15;
+      creature.activity = (creature.activity + step) % cycle;
+      if (!chasing && !called && !evading && creature.activity > (pack ? 5 : 2.7)) continue;
+      let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
+      if (evading) {
+        goalX = creature.x + (creature.x - player.x);
+        goalZ = creature.z + (creature.z - player.z);
+      }
+      if (creature.animal.habitat === habitats.mountainPath) goalX = trail(goalZ);
+      const dx = goalX - creature.x, dz = goalZ - creature.z;
+      if (Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
+      const yaw = Math.atan2(dz, dx);
+      const speed = chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
+      const x = creature.x + Math.cos(yaw) * speed * step;
+      const z = creature.z + Math.sin(yaw) * speed * step;
+      const oldX = creature.x, oldZ = creature.z;
+      if (inHabitat(creature, x, creature.z) && canWalk(x, creature.z, true)) creature.x = x;
+      if (inHabitat(creature, creature.x, z) && canWalk(creature.x, z, true)) creature.z = z;
+      const turn = Math.atan2(Math.sin(yaw - creature.yaw), Math.cos(yaw - creature.yaw));
+      creature.yaw += clamp(turn, -step * 7, step * 7);
+      creature.moving = Math.hypot(creature.x - oldX, creature.z - oldZ) > .008;
+      if (creature.moving) {
+        creature.gait = (creature.gait + step * speed * 4.3) % (2 * Math.PI);
+        creature.rustle -= step;
+        if (creature.rustle <= 0) {
+          creature.rustle = speed > 3 ? .49 : .83;
+          if (distance < 22) hearAnimal(creature.x - player.x, creature.z - player.z, distance);
+        }
+      }
+    }
+  }
+
+  function shoot() {
+    if (!inField() || shotCooldown > 0) return;
+    const { kind = 'rifle', noise } = gearByName.get(supplies.equipped);
+    const { supply, unit, cooldown } = equipment[kind];
+    if (supplies[supply] === 0) {
+      tellPlayer(`Out of ${unit}. The cabin shop can restock you.`);
+      return;
+    }
+    shotCooldown = cooldown;
+    shotFlash = .09;
+    heldGear.dataset.fired = 'true';
+    supplies[supply]--;
+    noiseLevel = Math.max(noiseLevel, noise);
+    markOwnSound(supply === 'ammo' ? 'Your shot' : 'Your bow release', 2.4);
+    playRustle(noise * .0024, 0, supply !== 'ammo');
+    const eye = fieldEye(), aim = cameraAim();
+    let nearest = 65;
+    let target = null;
+    for (const creature of wildlife) {
+      if (creature.respawn > 0) continue;
+      const hit = hitAnimal(eye, aim, creature, nearest);
+      if (hit < nearest) {
+        nearest = hit;
+        target = creature;
+      }
+    }
+    if (target && clearView(eye, aim, nearest)) {
+      target.endurance -= 55;
+      hitTime = .18;
+      crosshair.dataset.hit = 'true';
+      if (target.endurance > 0) {
+        tellPlayer(`${target.animal.name} hit`);
+        saveSupplies();
+        return;
+      }
+      const coins = animalCoins(target.animal, target.antlerPoints);
+      supplies.coins += coins;
+      supplies.points += target.animal.points;
+      target.respawn = 35;
+      target.x = target.homeX;
+      target.z = target.homeZ;
+      target.strike = 0;
+      target.endurance = target.strength;
+      const rack = target.antlerPoints ? ` · ${target.antlerPoints} antler pts` : '';
+      tellPlayer(`${target.animal.name}${rack} · +${coins} coins · +${target.animal.points} pts`);
+    } else {
+      tellPlayer('Missed');
+    }
+    saveSupplies();
+  }
+
+  function clearView(eye, aim, distance) {
+    for (let t = .32; t < distance - .18; t += .30) {
+      const x = eye[0] + aim[0] * t, y = eye[1] + aim[1] * t, z = eye[2] + aim[2] * t;
+      const terrain = ground(x, z);
+      if (y < terrain || (y < terrain + 2.4 && !canWalk(x, z, true))) return false;
+    }
+    return true;
+  }
+
+  function hitAnimal(eye, aim, creature, limit) {
+    const floor = ground(creature.x, creature.z);
+    const scale = creature.animal.fieldScale;
+    const center = [creature.x - eye[0], floor + scale - eye[1], creature.z - eye[2]];
+    const along = center.reduce((total, value, index) => total + value * aim[index], 0);
+    const radius = creature.model.hitRadius * scale;
+    if (along < -radius || along > limit + radius || Math.hypot(...center.map((value, i) => value - along * aim[i])) > radius) return Infinity;
+    const cosine = Math.cos(creature.yaw), sine = Math.sin(creature.yaw);
+    const x = eye[0] - creature.x, z = eye[2] - creature.z;
+    const start = [(x * cosine + z * sine) / scale, (eye[1] - floor) / scale, (-x * sine + z * cosine) / scale];
+    const direction = [aim[0] * cosine + aim[2] * sine, aim[1], -aim[0] * sine + aim[2] * cosine];
+    const mesh = creature.model.mesh;
+    let nearest = Infinity;
+    const vertex = index => {
+      const vx = mesh[index], vy = mesh[index + 1], vz = mesh[index + 2];
+      const phase = creature.gait + (vx * vz > 0 ? 0 : Math.PI);
+      const p = clamp((vy - .10) / .77, 0, 1);
+      const leg = reducedMotion.matches || !creature.moving ? 0 : 1 - p * p * (3 - 2 * p);
+      return [vx + Math.sin(phase) * leg * .14, vy + Math.max(0, Math.cos(phase)) * leg * .12, vz];
+    };
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (let i = 0; i < mesh.length; i += 27) {
+      const a = vertex(i);
+      const edgeA = vertex(i + 9).map((value, j) => value - a[j]);
+      const edgeB = vertex(i + 18).map((value, j) => value - a[j]);
+      const side = cross(direction, edgeB);
+      const determinant = dot(edgeA, side);
+      if (Math.abs(determinant) < .000001) continue;
+      const offset = start.map((value, j) => value - a[j]);
+      const u = dot(offset, side) / determinant;
+      if (u < 0 || u > 1) continue;
+      const opposite = cross(offset, edgeA);
+      const v = dot(direction, opposite) / determinant;
+      if (v < 0 || u + v > 1) continue;
+      const distance = dot(edgeB, opposite) / determinant;
+      if (distance > .05 && distance < nearest) nearest = distance;
+    }
+    return nearest * scale;
+  }
+
   function update(step) {
-    if (paused || showingMap || gunsMenu.open) return;
-    const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
-    const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
+    if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open) return;
+    if (restTime > 0) {
+      restTime = Math.max(0, restTime - step);
+      if (restTime === 0) {
+        sleepShade.hidden = true;
+        if (nightAmount() > .5) {
+          daylight = .20;
+          syncDaylight();
+          tellPlayer('You slept until morning. Health restored.');
+        } else {
+          tellPlayer('You rested. Health restored.');
+        }
+      }
+      return;
+    }
+    const lookRight = showingAnimals ? pressed('KeyL', 'ArrowRight') : pressed('KeyL');
+    const lookLeft = showingAnimals ? pressed('KeyJ', 'ArrowLeft') : pressed('KeyJ');
+    const lookUp = showingAnimals ? pressed('KeyI', 'ArrowUp') : pressed('KeyI');
+    const lookDown = showingAnimals ? pressed('KeyK', 'ArrowDown') : pressed('KeyK');
+    const horizontal = lookX * .004 + (lookRight - lookLeft) * step * 1.7;
+    const vertical = -lookY * .004 + (lookUp - lookDown) * step * 1.4;
     lookX = 0;
     lookY = 0;
     if (showingAnimals) {
@@ -1335,27 +3693,89 @@ function start() {
       return;
     }
     lakeTime = (lakeTime + step) % 120;
-    player.yaw += horizontal;
-    player.pitch = clamp(player.pitch + vertical, -1.25, 1.25);
-    const forward = pressed('KeyW') - pressed('KeyS');
-    const strafe = pressed('KeyD') - pressed('KeyA');
-    if (!forward && !strafe) return;
-    const distance = step * (swimming() ? 2.9 : 5) / Math.hypot(forward, strafe);
+    wildlifeTime = (wildlifeTime + step) % 10000;
+    daylight = (daylight + step / 200) % 1;
+    syncDaylight();
+    shotCooldown = Math.max(0, shotCooldown - step);
+    heardTime = Math.max(0, heardTime - step);
+    ownSoundTime = Math.max(0, ownSoundTime - step);
+    noiseLevel = Math.max(0, noiseLevel - step * 42);
+    noiseRefresh -= step;
+    if (noiseRefresh <= 0) {
+      refreshSound();
+      noiseRefresh = .10;
+    }
+    if (jumpVelocity !== 0 || jumpHeight > 0) {
+      jumpHeight += jumpVelocity * step;
+      jumpVelocity -= 13.7 * step;
+      if (jumpHeight <= 0) {
+        jumpHeight = 0;
+        jumpVelocity = 0;
+        noiseLevel = Math.max(noiseLevel, 62);
+        markOwnSound('Your landing', 1.15);
+        playRustle(.10, 0, false);
+      }
+    }
+    if (shotFlash > 0) {
+      shotFlash = Math.max(0, shotFlash - step);
+      if (shotFlash === 0) heldGear.dataset.fired = 'false';
+    }
+    eyeHeight = mix(eyeHeight, movementModes[stance]?.height ?? 1.66, Math.min(1, step * 10));
+    if (messageTime > 0) {
+      messageTime = Math.max(0, messageTime - step);
+      if (messageTime === 0) fieldMessage.hidden = true;
+    }
+    if (hitTime > 0) {
+      hitTime = Math.max(0, hitTime - step);
+      if (hitTime === 0) crosshair.dataset.hit = 'false';
+    }
+    const sensitivity = scoped ? .44 : 1;
+    player.yaw += horizontal * sensitivity;
+    player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
+    updateCall(step);
+    updateWildlife(step);
+    const forward = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') - stick.y;
+    const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
+    const movement = Math.hypot(forward, strafe);
+    if (!movement) return;
+    const distance = step * (swimming() ? 2.9 : movementModes[stance]?.speed ?? 5) / Math.max(1, movement);
     const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
     const x = player.x + (forward * sine + strafe * cosine) * distance;
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
+    const lastX = player.x, lastZ = player.z;
     if (canWalk(x, player.z)) player.x = x;
     if (canWalk(player.x, z)) player.z = z;
+    const moved = Math.hypot(player.x - lastX, player.z - lastZ);
+    if (moved > 0 && jumpHeight === 0) {
+      const movingNoise = stance === 'crawl' ? 15 : stance === 'crouch' ? 29 : stance === 'sprint' ? 90 : 53;
+      noiseLevel = Math.max(noiseLevel, movingNoise);
+      footDistance += moved;
+      if (footDistance > (stance === 'crawl' ? .67 : 1.6)) {
+        footDistance = 0;
+        if (!ownSoundTime || ownSound === 'Your footsteps') markOwnSound('Your footsteps', .85);
+        playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || stance === 'crawl');
+      }
+    }
+    if (player.stairs && !insideFlight(player.stairs, player.x, player.z)) {
+      const [bottom,top] = flightEnds(player.stairs);
+      player.level = Math.abs(player.z-top) < Math.abs(player.z-bottom) ? player.stairs.top : player.stairs.bottom;
+      player.stairs = null;
+    } else if (!player.stairs) player.stairs = connectedFlight(player.x, player.z) ?? null;
+    syncCampButtons();
   }
 
   function draw() {
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
-    const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+    lastWidth = canvas.clientWidth;
+    lastHeight = canvas.clientHeight;
+    const area = Math.max(1, lastWidth * lastHeight);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25, Math.sqrt((showingAnimals ? 890000 : 1500000) / area));
+    const width = Math.max(1, Math.round(lastWidth * pixelRatio));
+    const height = Math.max(1, Math.round(lastHeight * pixelRatio));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
+    if (!showingAnimals) updateMeadowTiles(player.x, player.z);
     gl.viewport(0, 0, width, height);
     const cameraAngle = showingAnimals ? preview : player;
     const sy = Math.sin(cameraAngle.yaw), cy = Math.cos(cameraAngle.yaw);
@@ -1363,15 +3783,18 @@ function start() {
     const right = [cy, 0, sy];
     const up = [-sy * sp, cp, cy * sp];
     const forward = [sy * cp, sp, -cy * cp];
-    const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+    const verticalLens = aimLens();
+    const horizontalLens = verticalLens * height / width;
+    const horizontalPlane = Math.hypot(horizontalLens, 1);
+    const verticalPlane = Math.hypot(verticalLens, 1);
     const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
-    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
     const eye = showingAnimals
       ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
-      : [player.x, Math.max(ground(player.x, player.z) + 1.66, waterEye), player.z];
+      : fieldEye();
     const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
     const flashPhase = stormTime % 12 - 8.2;
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
+    const night = showingAnimals ? 0 : nightAmount();
 
     function camera(shader) {
       gl.useProgram(shader);
@@ -1380,11 +3803,22 @@ function start() {
       gl.uniform3fv(uniforms.uUp, up);
       gl.uniform3fv(uniforms.uForward, forward);
       gl.uniform3fv(uniforms.uEye, eye);
-      gl.uniform2f(uniforms.uLens, verticalLens * height / width, verticalLens);
+      gl.uniform2f(uniforms.uLens, horizontalLens, verticalLens);
       gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
       gl.uniform1f(uniforms.uTime, stormTime);
       gl.uniform1f(uniforms.uFlash, flash);
+      gl.uniform1f(uniforms.uNight, night);
       return { uniforms, position, color, normal };
+    }
+
+    function visible(x, y, z, radius, range) {
+      const dx = x - eye[0], dy = y - eye[1], dz = z - eye[2];
+      const depth = dx * forward[0] + dy * forward[1] + dz * forward[2];
+      if (depth < -radius || dx * dx + dy * dy + dz * dz > (range + radius) ** 2) return false;
+      const across = dx * right[0] + dz * right[2];
+      const higher = dx * up[0] + dy * up[1] + dz * up[2];
+      return Math.abs(across) * horizontalLens - depth <= radius * horizontalPlane
+        && Math.abs(higher) * verticalLens - depth <= radius * verticalPlane;
     }
 
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -1414,6 +3848,10 @@ function start() {
     gl.uniform1f(scene.uniforms.uLift, 0);
     gl.uniform1f(scene.uniforms.uBreath, 0);
     gl.uniform1f(scene.uniforms.uWater, 0);
+    gl.uniform1f(scene.uniforms.uWildlife, 0);
+    gl.uniform1f(scene.uniforms.uWildlifeShade, 0);
+    gl.uniform1f(scene.uniforms.uOpacity, 1);
+    gl.uniform3f(scene.uniforms.uSceneryOffset, 0, 0, 0);
     if (showingAnimals) {
       const { stageVertices, vertexCount } = selectedAnimal;
       const progress = reducedMotion.matches ? 1 : preview.reveal;
@@ -1431,13 +3869,99 @@ function start() {
       gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
       gl.disableVertexAttribArray(scene.normal);
     } else {
-      gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+      const { uniforms, position, color } = scene;
+      let closest = Infinity, litCamp = [0, -110, 0];
+      for (const campsite of campsites) {
+        const distance = Math.hypot(campsite.x - player.x, campsite.z - player.z);
+        if (distance < closest) {
+          closest = distance;
+          litCamp = campsite.light;
+        }
+      }
+      let nearestLamp = Infinity, cabinLamp = [0, -110, 0];
+      const nearLodge = visible(camp.cabinX, cabinFloor + 5, camp.cabinZ, 28, 164);
+      if (nearLodge) {
+        for (const lamp of cabinLights) {
+          const gap = (lamp[0]-eye[0])**2 + (lamp[1]-eye[1])**2 + (lamp[2]-eye[2])**2;
+          if (gap >= nearestLamp) continue;
+          nearestLamp = gap;
+          cabinLamp = lamp;
+        }
+      }
+      gl.uniform3fv(uniforms.uCabinLight, cabinFire);
+      gl.uniform3fv(uniforms.uBedroomLight, cabinLamp);
+      gl.uniform3fv(uniforms.uCampLight, litCamp);
+      gl.uniform1f(uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
+      for (const section of worldSections) {
+        if (visible(...section.center, section.radius, 174)) gl.drawArrays(gl.TRIANGLES, section.start, section.count);
+      }
+      for (const tile of meadowTiles.values()) {
+        if (!tile.count || !visible(...tile.center, 19, 36)) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, tile.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+        gl.drawArrays(gl.TRIANGLES, 0, tile.count);
+      }
+      const lodgeProps = nearLodge ? [doors[Number(doorOpen)], trapOpen ? cellarRim : cellarCover, shelfDoor[Number(shelfOpen)]] : [];
+      const standProps = player.stand ? [player.stand.mesh] : [];
+      for (const prop of [...lodgeProps, ...campsites.map(site => site.mesh), ...standProps]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, prop.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+        gl.drawArrays(gl.TRIANGLES, 0, prop.count);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, waterBuffer);
       gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
       gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, stride, 12);
       gl.uniform1f(scene.uniforms.uWater, 1);
-      gl.uniform1f(scene.uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
       gl.drawArrays(gl.TRIANGLES, 0, waterCount);
+      gl.uniform1f(scene.uniforms.uWater, 0);
+      gl.uniform1f(scene.uniforms.uWildlife, 1);
+      gl.uniform1f(scene.uniforms.uWildlifeShade, 1);
+      gl.enableVertexAttribArray(scene.normal);
+      for (const creature of wildlife) {
+        if (creature.respawn > 0) continue;
+        const scale = creature.animal.fieldScale;
+        const floor = ground(creature.x, creature.z);
+        if (!visible(creature.x, floor + scale, creature.z, creature.model.hitRadius * scale, 78)) continue;
+        const { buffer, stageVertices, vertexCount } = creature.model;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 36, 0);
+        gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 36, 12);
+        gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, 36, 24);
+        gl.uniform3f(scene.uniforms.uAnimalPosition, creature.x, floor, creature.z);
+        gl.uniform1f(scene.uniforms.uAnimalScale, scale);
+        gl.uniform1f(scene.uniforms.uGait, reducedMotion.matches || !creature.moving ? -1 : creature.gait);
+        gl.uniform1f(scene.uniforms.uTurn, creature.yaw);
+        gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+      }
+      gl.disableVertexAttribArray(scene.normal);
+      if (nearLodge) {
+        gl.uniform1f(uniforms.uWildlife, 0);
+        gl.uniform1f(uniforms.uWildlifeShade, 0);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cabinGlass.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+        gl.uniform1f(uniforms.uOpacity, .21);
+        gl.drawArrays(gl.TRIANGLES, 0, cabinGlass.count);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cabinSmoke.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+        const driftTime = reducedMotion.matches ? 0 : lakeTime;
+        for (const source of smokeSources) {
+          for (let i = 4; i >= 0; i--) {
+            const rise = (driftTime * .44 + i * .83) % 4.15;
+            gl.uniform1f(uniforms.uOpacity, .25 * Math.sin(rise / 4.15 * Math.PI));
+            gl.uniform3f(uniforms.uSceneryOffset, source[0]+rise*.43,source[1]+rise,source[2]+Math.sin(rise)*.20);
+            gl.drawArrays(gl.TRIANGLES, 0, cabinSmoke.count);
+          }
+        }
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
     }
     gl.disableVertexAttribArray(scene.position);
     gl.disableVertexAttribArray(scene.color);
@@ -1446,15 +3970,30 @@ function start() {
   const step = 1 / 60;
   let previous = performance.now();
   let accumulated = 0;
+  let lastWidth = 0, lastHeight = 0;
   function frame(now) {
     accumulated += Math.min((now - previous) / 1000, .1);
     previous = now;
+    const needsFrame = accumulated >= step || canvas.clientWidth !== lastWidth || canvas.clientHeight !== lastHeight;
     while (accumulated >= step) {
       update(step);
       accumulated -= step;
     }
-    if (!showingMap) draw();
+    if (!showingMap && needsFrame) draw();
     requestAnimationFrame(frame);
+  }
+  for (const creature of wildlife) {
+    if (canWalk(creature.x, creature.z) && inHabitat(creature, creature.x, creature.z)) continue;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const angle = attempt * Math.PI * .38;
+      const radius = .5 + attempt * .14;
+      const x = creature.homeX + Math.cos(angle) * radius;
+      const z = creature.homeZ + Math.sin(angle) * radius;
+      if (!canWalk(x, z) || !inHabitat(creature, x, z)) continue;
+      creature.x = creature.homeX = x;
+      creature.z = creature.homeZ = z;
+      break;
+    }
   }
   draw();
   requestAnimationFrame(frame);
@@ -1467,6 +4006,7 @@ try {
   pauseButton.hidden = true;
   viewButton.hidden = true;
   mapButton.hidden = true;
+  playButton.disabled = true;
   gunsButton.hidden = true;
   gallery.hidden = true;
   document.querySelector('.touch').hidden = true;
