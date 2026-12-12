@@ -212,6 +212,7 @@
     <p id="player-condition"></p>
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
   <button id="cabin-door" type="button">Open door (G)</button>
+  <button id="cabin-secret" type="button" hidden>Inspect (G)</button>
   <button id="gear-shop" type="button">Gear rack</button>
   <button id="grab-tent" type="button">Grab tent (G)</button>
   <button id="sleep" type="button">Sleep (R)</button>
@@ -379,14 +380,14 @@ function start() {
     uniform vec2 uLens;
     uniform mediump float uStorm, uTime;
     uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale;
-    uniform vec3 uAnimalPosition;
+    uniform vec3 uAnimalPosition, uSceneryOffset;
     varying mediump vec3 vColor;
     varying mediump vec3 vOffset;
     varying mediump vec3 vNormal;
     varying mediump float vRadius;
     varying mediump vec3 vGrainPosition;
     void main() {
-      vec3 position = aPosition;
+      vec3 position = aPosition + uSceneryOffset;
       vNormal = aNormal;
       if (uStorm > .5) {
         float s = sin(uTurn), c = cos(uTurn);
@@ -409,7 +410,7 @@ function start() {
         position = position * uAnimalScale + uAnimalPosition;
       }
       vRadius = length(position.xz);
-      vGrainPosition = uWildlife > .5 ? position : aPosition;
+      vGrainPosition = uStorm > .5 ? aPosition : position;
       vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
@@ -419,7 +420,7 @@ function start() {
   `, `
     precision mediump float;
     uniform vec3 uEye;
-    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime, uNight;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime, uNight, uOpacity;
     uniform vec3 uCabinLight, uBedroomLight, uCampLight;
     varying vec3 vColor;
     varying vec3 vOffset;
@@ -492,7 +493,7 @@ function start() {
       float bedside = bedsideDistance < 120. ? exp(-sqrt(bedsideDistance) * .75) * .65 : 0.;
       float campsite = campsiteDistance < 195. ? exp(-sqrt(campsiteDistance) * .58) : 0.;
       color += vec3(.56, .30, .12) * ((hearth + campsite) * (.84 + .08 * sin(uLakeTime * 14.) + .08 * sin(uLakeTime * 29.)) + bedside);
-      gl_FragColor = vec4(mix(color, mix(vec3(.77, .81, .74), vec3(.14, .20, .29), uNight), fog), 1.);
+      gl_FragColor = vec4(mix(color, mix(vec3(.77, .81, .74), vec3(.14, .20, .29), uNight), fog), uOpacity);
     }
   `);
 
@@ -506,7 +507,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uNight', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uNight', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -531,20 +532,37 @@ function start() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
-  const camp = { x: trail(360), z: 360, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 5.9, halfDepth: 5.0, padHeight: .86 };
-  const doorX = camp.cabinX - .67;
+  const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
+  const doorX = camp.cabinX;
   const doorZ = camp.cabinZ + camp.halfDepth;
-  const loftHeight = 2.9;
-  const stairs = { x: camp.cabinX - 3.94, south: camp.cabinZ + 2.95, north: camp.cabinZ - 2.95, half: .87, steps: 15 };
-  const porch = { x: doorX, landing: doorZ + .68, bottom: doorZ + 2.95, half: 1.35, steps: 0, ground: 0 };
-  const bed = { x: camp.cabinX + 2.76, z: camp.cabinZ - 2.55, level: 1 };
-  const tentRack = { x: camp.cabinX + 1.28, z: camp.cabinZ - 3.92, level: 0 };
-  const gearDesk = { x: camp.cabinX + 3.85, z: camp.cabinZ + 3.32, level: 0 };
-  const cabinFire = [camp.cabinX - 1.66, 0, camp.cabinZ - 4.22];
-  const bedroomLight = [camp.cabinX + 4.02, 0, camp.cabinZ - 3.66];
+  const doorHalf = .94;
+  const loftHeight = 5;
+  const cabinFloor = camp.padHeight + .30;
+  const floorLevels = { [-1]: -2.85, 0: 0, 1: loftHeight, 2: loftHeight * 2, 3: 3.55 };
+  const local = (x, z, level) => ({ x: camp.cabinX + x, z: camp.cabinZ + z, level });
+  const stairs = { x: camp.cabinX + 8.68, south: camp.cabinZ + 6.25, north: camp.cabinZ - 5.85, half: 1.50, bottom: 0, top: 1, steps: 24 };
+  const cellar = { x: camp.cabinX + .15, south: camp.cabinZ + 4.2, north: camp.cabinZ - .45, half: .78, bottom: -1, top: 0, reversed: true, steps: 14 };
+  const attic = { x: camp.cabinX + 1.9, south: camp.cabinZ + 4.7, north: camp.cabinZ - 3.4, half: .76, bottom: 1, top: 2, steps: 24 };
+  const tower = { x: camp.cabinX + 18.0, south: camp.cabinZ + 1.1, north: camp.cabinZ - 6.4, half: .82, bottom: 0, top: 3, steps: 17 };
+  const flights = [stairs, cellar, attic, tower];
+  const porch = { x: doorX, landing: doorZ + 3, bottom: doorZ + 5.65, half: 1.85, steps: 0, ground: 0 };
+  const balcony = { half: 6.5, front: doorZ + 3.0 };
+  const bed = local(-6.85, -5.45, 1);
+  const beds = [bed, local(-3.8, 6.2, 1), local(-1.55, 6.2, 1), local(-8.3, 5.58, 0), local(-4.1, 5.58, 0)];
+  const tentRack = local(6.25, 5.72, 0);
+  const gearDesk = local(5.46, 3.6, 0);
+  const trapdoor = local(.15, 4.42, 0);
+  const secretShelf = local(-5.83, 3.4, 1);
+  const cabinFire = [camp.cabinX, cabinFloor + .95, camp.cabinZ - 7.30];
+  const cabinLights = [];
+  const glassPanes = [];
+  const smokeSources = [];
   const furnishings = [];
-  let cabinFloor = 0;
   const grid = 4;
+  const cellarOpening = {
+    left: Math.floor((camp.cabinX - 5.05) / grid) * grid, right: Math.ceil((camp.cabinX + 5.05) / grid) * grid,
+    back: Math.floor((camp.cabinZ - 6.55) / grid) * grid, front: Math.ceil((camp.cabinZ + 5.1) / grid) * grid
+  };
   const gridWidth = mapSpan / grid + 1;
   const elevations = new Float32Array(gridWidth * gridWidth).fill(NaN);
   const sectorSize = 48;
@@ -709,6 +727,7 @@ function start() {
 
   for (let z = -mapEdge; z < mapEdge; z += grid) {
     for (let x = -mapEdge; x < mapEdge; x += grid) {
+      if (x >= cellarOpening.left && x < cellarOpening.right && z >= cellarOpening.back && z < cellarOpening.front) continue;
       const a = [x, gridHeight(x, z), z];
       const b = [x, gridHeight(x, z + grid), z + grid];
       const c = [x + grid, gridHeight(x + grid, z), z];
@@ -794,12 +813,12 @@ function start() {
     cap(top, [(x0 + x1) / 2, y1, (z0 + z1) / 2], color);
   }
 
-  function stairFlight(x, half, bottomZ, topZ, bottomY, topY, steps, foundation, tread, trim) {
+  function stairFlight(x, half, bottomZ, topZ, bottomY, topY, steps, foundation, tread, trim, open = false) {
     for (let i = 0; i < steps; i++) {
       const a = mix(bottomZ, topZ, i / steps);
       const b = mix(bottomZ, topZ, (i + 1) / steps);
       const floor = mix(bottomY, topY, (i + 1) / steps);
-      box(x - half, foundation, Math.min(a, b), x + half, floor - .085, Math.max(a, b), trim);
+      box(x - half, open ? Math.max(foundation, floor - .30) : foundation, Math.min(a, b), x + half, floor - .085, Math.max(a, b), trim);
       box(x - half - .035, floor - .085, Math.min(a, b), x + half + .035, floor, Math.max(a, b), tread);
     }
   }
@@ -842,188 +861,581 @@ function start() {
     furnishings.push({ level, x0, z0, x1, z1 });
   }
 
+  const cabinColors = {
+    oak: [.36, .235, .145], frame: [.25, .16, .105], spruce: [.59, .40, .25],
+    stone: [.38, .40, .39], iron: [.41, .45, .45], cream: [.83, .77, .62],
+    red: [.62, .245, .175], green: [.29, .43, .34], gold: [1, .75, .31]
+  };
+
+  function cabinBox(x0, y0, z0, x1, y1, z1, color) {
+    const { cabinX: x, cabinZ: z } = camp;
+    box(x + x0, cabinFloor + y0, z + z0, x + x1, cabinFloor + y1, z + z1, color);
+  }
+
+  function cabinShelf(x, y, z, width, tall = 2, sideFacing = false) {
+    const b = sideFacing
+      ? (a, bottom, low, c, top, high, color) => {
+        cabinBox(x + low - z, bottom, z + x - c, x + high - z, top, z + x - a, color);
+      }
+      : cabinBox;
+    const { frame, spruce, red, green, cream } = cabinColors;
+    b(x - width / 2, y, z - .35, x + width / 2, y + tall, z - .27, frame);
+    for (const edge of [x - width / 2, x + width / 2 - .12]) {
+      b(edge, y, z - .33, edge + .12, y + tall, z + .36, frame);
+    }
+    const books = [red, green, [.24, .35, .42], [.69, .43, .21], cream];
+    for (let row = 0; row < 4; row++) {
+      const base = y + row * tall / 3;
+      b(x - width / 2, base, z - .34, x + width / 2, base + .085, z + .38, spruce);
+      if (row === 3) continue;
+      for (let i = 0; i < Math.floor(width / .23) - 1; i++) {
+        const xx = x - width / 2 + .16 + i * .23;
+        b(xx, base + .085, z - .18, xx + .18, base + .38 + .06 * ((i + row) % 3), z + .24, books[(i * 3 + row) % books.length]);
+      }
+    }
+  }
+
   function buildCabin() {
-    const { cabinX: x, cabinZ: z, halfWidth, halfDepth } = camp;
-    const left = x - halfWidth, right = x + halfWidth;
-    const back = z - halfDepth, front = z + halfDepth;
-    const base = camp.padHeight + .14;
-    cabinFloor = base + .16;
-    cabinFire[1] = cabinFloor + .72;
-    const eave = base + 6.15;
-    const peak = eave + 2.28;
-    const stone = [.34, .34, .31], timber = [.46, .29, .16], trim = [.30, .18, .105];
-    box(left - .055, base + .035, back - .055, right + .055, cabinFloor, front + .055, trim);
-    for (const footX of [left + .28, x, right - .28]) {
-      for (const footZ of [back + .28, z, front - .28]) {
-        const footing = ground(footX, footZ);
-        box(footX - .21, footing - .055, footZ - .21, footX + .21, footing + .058, footZ + .21, stone);
-        box(footX - .13, footing + .04, footZ - .13, footX + .13, base + .058, footZ + .13, timber);
+    const { cabinX: x, cabinZ: z, halfWidth: w, halfDepth: d } = camp;
+    const { oak, frame, spruce, stone, iron, cream, red, green, gold } = cabinColors;
+    const b = cabinBox;
+    const loft = floorLevels[1], atticFloor = floorLevels[2], lower = floorLevels[-1], roofPeak = atticFloor + 6.45;
+    const basement = { left: -5.08, back: -6.60, right: 5.08, front: 5.15 };
+    const protectedFloor = (level, x0, z0, x1, z1) => furniture(level, x + x0, z + z0, x + x1, z + z1);
+    const solid = (level, x0, y0, z0, x1, y1, z1, color) => {
+      b(x0, y0, z0, x1, y1, z1, color);
+      protectedFloor(level, x0, z0, x1, z1);
+    };
+    function planked(x0, z0, x1, z1, height) {
+      for (let xx = x0, index = 0; xx < x1 - .03; xx += .52, index++) {
+        const tone = (index % 4 - 1.5) * .019;
+        b(xx, height - .18, z0, Math.min(x1, xx + .511), height, z1, spruce.map(channel => channel + tone));
       }
     }
-
-    function log(lengthwise, start, end, cross, y, color) {
-      const radius = .202;
-      const endGrain = [.60, .41, .24];
-      const edge = at => Array.from({ length: 10 }, (_, i) => {
-        const angle = i * Math.PI / 5;
-        const height = y + Math.sin(angle) * radius;
-        const radial = cross + Math.cos(angle) * radius;
-        return lengthwise ? [at, height, radial] : [radial, height, at];
+    function floorAround(x0, z0, x1, z1, height, flight) {
+      const a = flight.x - x - flight.half, c = flight.x - x + flight.half;
+      const back = flight.north - z, front = flight.south - z;
+      planked(x0, z0, a, z1, height);
+      planked(c, z0, x1, z1, height);
+      planked(a, z0, c, back, height);
+      planked(a, front, c, z1, height);
+    }
+    function log(alongX, start, end, cross, y, radius, color) {
+      const level = cabinFloor + y;
+      const edge = at => Array.from({length: 8}, (_, i) => {
+        const angle = i * Math.PI / 4;
+        const h = level + Math.sin(angle) * radius;
+        const r = cross + Math.cos(angle) * radius;
+        return alongX ? [x + at, h, z + r] : [x + r, h, z + at];
       });
-      const a = edge(start), b = edge(end);
-      if (!lengthwise) {
-        a.reverse();
-        b.reverse();
+      const a = edge(start), c = edge(end);
+      if (!alongX) { a.reverse(); c.reverse(); }
+      sides(a, c, color);
+      cap(a, alongX ? [x + start, level, z + cross] : [x + cross, level, z + start], spruce, true);
+      cap(c, alongX ? [x + end, level, z + cross] : [x + cross, level, z + end], spruce);
+    }
+    function q(a, c, e, f, color) {
+      const place = ([xx, yy, zz]) => [x + xx, cabinFloor + yy, z + zz];
+      const [p0, p1, p2, p3] = [a, c, e, f].map(place);
+      triangle(p0, p1, p2, color);
+      triangle(p0, p2, p3, color);
+    }
+    function wall(alongX, cross, edge, openings) {
+      const length = alongX ? w : d;
+      const coordBox = (a, bottom, low, c, top, high, color) => {
+        if (alongX) b(a, bottom, low, c, top, high, color);
+        else b(low, bottom, a, high, top, c, color);
+      };
+      for (let row = 0; row < 25; row++) {
+        const y = .20 + row * .4;
+        const tint = (row % 4 - 1.5) * .026;
+        const color = oak.map(channel => channel + tint);
+        let start = -length - .19;
+        for (const item of openings) {
+          if (item.door ? y + .21 <= item.bottom || y - .21 >= item.top
+            : y <= item.bottom + .03 || y >= item.top - .03) continue;
+          log(alongX, start, item.at - item.half, cross, y, .226, color);
+          start = item.at + item.half;
+        }
+        log(alongX, start, length + .19, cross, y, .226, color);
       }
-      sides(a, b, color);
-      cap(a, lengthwise ? [start, y, cross] : [cross, y, start], endGrain, true);
-      cap(b, lengthwise ? [end, y, cross] : [cross, y, end], endGrain);
-    }
-
-    for (let row = 0; row < 19; row++) {
-      const y = base + .24 + row * .318;
-      const tint = row % 3 * .035;
-      const color = timber.map(channel => channel + tint);
-      log(true, left - .23, right + .23, back, y, color);
-      if (row < 7) {
-        log(true, left - .23, doorX - .73, front, y, color);
-        log(true, doorX + .73, right + .23, front, y, color);
-      } else {
-        log(true, left - .23, right + .23, front, y, color);
+      for (const item of openings) {
+        const a = item.at - item.half, c = item.at + item.half;
+        const bottom = item.bottom, top = item.top;
+        const outside = cross + edge * .27;
+        const low = Math.min(outside, cross - edge * .24), high = Math.max(outside, cross - edge * .24);
+        coordBox(a - .10, bottom, low, a + .10, top + .08, high, frame);
+        coordBox(c - .10, bottom, low, c + .10, top + .08, high, frame);
+        coordBox(a - .10, top - .09, low, c + .10, top + .10, high, frame);
+        if (item.door) continue;
+        const middle = (bottom + top) / 2;
+        coordBox(a - .16, bottom - .10, low - .04, c + .16, bottom + .10, high + .04, spruce);
+        coordBox(item.at - .035, bottom + .04, cross - .052, item.at + .035, top - .07, cross + .052, frame);
+        coordBox(a, middle - .032, cross - .052, c, middle + .032, cross + .052, frame);
+        const pane = (along, y) => alongX ? [x + along, cabinFloor + y, z + cross] : [x + cross, cabinFloor + y, z + along];
+        glassPanes.push([pane(a, bottom), pane(c, bottom), pane(c, top), pane(a, top)]);
       }
-      for (const edge of [left, right]) log(false, back - .23, front + .23, edge, y, color);
     }
-    triangle([left, eave, front], [right, eave, front], [x, peak, front], timber);
-    triangle([right, eave, back], [left, eave, back], [x, peak, back], timber);
-
-    const roofWidth = halfWidth + .57;
-    for (let panel = 0; panel < 14; panel++) {
-      const roofBack = back - .48 + panel * ((front - back + .96) / 14);
-      const roofFront = roofBack + (front - back + .96) / 14;
-      const tint = panel % 3 * .024;
-      const slate = [.20 + tint, .26 + tint, .23 + tint];
-      const l = [x - roofWidth, eave - .17, roofFront], r = [x + roofWidth, eave - .17, roofFront];
-      const lb = [x - roofWidth, eave - .17, roofBack], rb = [x + roofWidth, eave - .17, roofBack];
-      const top = [x, peak, roofFront], topBack = [x, peak, roofBack];
-      triangle(l, top, topBack, slate);
-      triangle(l, topBack, lb, slate);
-      triangle(top, r, rb, slate);
-      triangle(top, rb, topBack, slate);
-    }
-    box(cabinFire[0] - .48, eave - .3, back + .28, cabinFire[0] + .48, peak + .38, back + 1.17, stone);
-    box(cabinFire[0] - .57, peak + .30, back + .20, cabinFire[0] + .57, peak + .53, back + 1.25, [.28, .27, .25]);
-
-    for (const side of [-1, 1]) {
-      const postX = doorX + side * .75;
-      box(postX - .075, base + .12, front - .18, postX + .075, base + 2.34, front + .29, trim);
-    }
-    box(doorX - .82, base + 2.24, front - .18, doorX + .82, base + 2.40, front + .29, trim);
-
-    const windowX = x + 1.35;
-    box(windowX - .69, base + .96, front + .12, windowX + .69, base + 2.07, front + .30, trim);
-    box(windowX - .57, base + 1.07, front + .24, windowX + .57, base + 1.95, front + .32, [.99, .71, .28]);
-    box(windowX - .04, base + 1.07, front + .31, windowX + .04, base + 1.95, front + .36, trim);
-    box(windowX - .57, base + 1.47, front + .31, windowX + .57, base + 1.55, front + .36, trim);
-    box(windowX - .69, cabinFloor + 3.79, front + .12, windowX + .69, cabinFloor + 4.9, front + .30, trim);
-    box(windowX - .57, cabinFloor + 3.9, front + .24, windowX + .57, cabinFloor + 4.78, front + .32, [.96, .65, .25]);
-    box(windowX - .04, cabinFloor + 3.9, front + .31, windowX + .04, cabinFloor + 4.78, front + .36, trim);
-
-    porch.ground = Math.min(cabinFloor - .15, ground(doorX, porch.bottom));
-    porch.steps = Math.ceil((cabinFloor - porch.ground) / .17);
-    box(doorX - porch.half, cabinFloor - .16, front, doorX + porch.half, cabinFloor, porch.landing, timber);
-    stairFlight(doorX, porch.half, porch.bottom, porch.landing, porch.ground, cabinFloor, porch.steps,
-      porch.ground - .085, timber, trim);
-    for (const side of [-1, 1]) {
-      const x = doorX + side * (porch.half - .085);
-      stairRail(x, porch.bottom - .09, porch.landing, porch.ground, cabinFloor, trim);
-      box(x - .07, cabinFloor, front + .08, x + .07, cabinFloor + .84, front + .22, trim);
-    }
-    const loft = cabinFloor + loftHeight;
-    bedroomLight[1] = loft + .92;
-    for (const [x0, z0, x1, z1] of [
-      [left, back, stairs.x - stairs.half, front], [stairs.x + stairs.half, back, right, front],
-      [stairs.x - stairs.half, back, stairs.x + stairs.half, stairs.north],
-      [stairs.x - stairs.half, stairs.south, stairs.x + stairs.half, front]
-    ]) box(x0, loft - .18, z0, x1, loft, z1, timber);
-    stairFlight(stairs.x, stairs.half, stairs.south, stairs.north, cabinFloor, loft, stairs.steps,
-      cabinFloor - .12, timber, trim);
-    for (const railX of [stairs.x - stairs.half, stairs.x + stairs.half]) {
-      stairRail(railX, stairs.south - .09, stairs.north + .07, cabinFloor, loft, trim);
-      const guardX = railX + Math.sign(railX - stairs.x) * .16;
-      for (let i = 0; i < 6; i++) {
-        const zz = stairs.north + i * .92;
-        box(guardX - .046, loft, zz, guardX + .046, loft + .73, zz + .085, trim);
+    const pane = (at, bottom, half = 1.13) => ({ at, half, bottom, top: bottom + 1.58 });
+    const door = (bottom, half) => ({ at: 0, half, bottom, top: bottom + 2.70, door: true });
+    function fence(x0, z0, x1, z1, y, height = 1.03) {
+      const length = Math.hypot(x1 - x0, z1 - z0);
+      const posts = Math.ceil(length / .92);
+      for (let i = 0; i <= posts; i++) {
+        const xx = mix(x0, x1, i / posts), zz = mix(z0, z1, i / posts);
+        b(xx - .07, y, zz - .07, xx + .07, y + height, zz + .07, frame);
       }
-      box(guardX - .065, loft + .69, stairs.north, guardX + .065, loft + .78, stairs.south, trim);
+      for (const rail of [.38, .78]) b(Math.min(x0,x1)-.045, y+rail, Math.min(z0,z1)-.045,
+        Math.max(x0,x1)+.045, y+rail+.105, Math.max(z0,z1)+.045, oak);
     }
-    box(bed.x - .75, loft, bed.z - 1.17, bed.x + .75, loft + .27, bed.z + 1.17, timber);
-    box(bed.x - .76, loft + .25, bed.z - 1.15, bed.x + .76, loft + .41, bed.z + 1.15, [.80, .76, .62]);
-    box(bed.x - .77, loft + .41, bed.z - .48, bed.x + .77, loft + .50, bed.z + 1.16, [.26, .47, .48]);
-    box(bed.x - .57, loft + .41, bed.z - 1.07, bed.x + .57, loft + .52, bed.z - .64, [.93, .87, .72]);
-    box(bed.x - .80, loft, bed.z - 1.20, bed.x + .80, loft + .74, bed.z - 1.07, trim);
-    furniture(1, bed.x - .79, bed.z - 1.2, bed.x + .79, bed.z + 1.17);
-    for (const [from, to] of [[back, z - .92], [z + .88, front]]) {
-      box(x + .87, loft, from, x + 1.03, loft + 2.75, to, timber);
-      furniture(1, x + .87, from, x + 1.03, to);
+    function lantern(xx, yy, zz, hanging = false) {
+      b(xx - .113, yy, zz - .113, xx + .113, yy + .072, zz + .113, frame);
+      b(xx - .083, yy + .07, zz - .083, xx + .083, yy + .28, zz + .083, gold);
+      b(xx - .115, yy + .276, zz - .115, xx + .115, yy + .34, zz + .115, iron);
+      for (const dx of [-.085,.085]) for (const dz of [-.085,.085]) {
+        b(xx + dx - .013, yy + .055, zz + dz - .013, xx + dx + .013, yy + .29, zz + dz + .013, frame);
+      }
+      if (hanging) b(xx - .019, yy + .33, zz - .019, xx + .019, yy + .84, zz + .019, iron);
+      cabinLights.push([x + xx, cabinFloor + yy + .15, z + zz]);
     }
-    box(x + .84, loft + 2.12, z - .92, x + 1.06, loft + 2.75, z + .88, trim);
-    const [lampX, , lampZ] = bedroomLight;
-    box(lampX - .31, loft, lampZ - .28, lampX + .31, loft + .65, lampZ + .28, trim);
-    box(lampX - .086, loft + .65, lampZ - .086, lampX + .086, loft + .83, lampZ + .086, stone);
-    cap(ring(lampX, loft + .82, lampZ, .24, 8, .32), [lampX, loft + 1.13, lampZ], [.93, .70, .35]);
-    furniture(1, lampX - .31, lampZ - .28, lampX + .31, lampZ + .28);
-    box(tentRack.x - .75, cabinFloor, tentRack.z - .43, tentRack.x + .75, cabinFloor + .47, tentRack.z + .43, timber);
-    for (const offset of [-.38, 0, .38]) {
-      log(false, tentRack.z - .42, tentRack.z + .42, tentRack.x + offset, cabinFloor + .64, [.26, .42, .28]);
+    function pot(xx, yy, zz, hue = red) {
+      b(xx - .13, yy, zz - .13, xx + .13, yy + .18, zz + .13, [.58,.33,.21]);
+      b(xx - .155, yy + .14, zz - .155, xx + .155, yy + .21, zz + .155, [.66,.39,.26]);
+      for (const [dx,dz] of [[-.09,.08],[.10,.055],[.015,-.095]]) {
+        b(xx + dx - .016, yy + .20, zz + dz - .016, xx + dx + .016, yy + .39, zz + dz + .016, green);
+        b(xx + dx - .046, yy + .36, zz + dz - .05, xx + dx + .046, yy + .43, zz + dz + .05, hue);
+      }
     }
-    furniture(0, tentRack.x - .75, tentRack.z - .43, tentRack.x + .75, tentRack.z + .43);
+    function chest(level, xx, yy, zz, width = .91) {
+      solid(level, xx - width / 2, yy, zz - .34, xx + width / 2, yy + .41, zz + .34, spruce);
+      b(xx - width / 2 - .02, yy + .34, zz - .36, xx + width / 2 + .02, yy + .47, zz + .36, oak);
+      for (const edge of [-1,1]) b(xx + edge * (width/2-.115)-.04, yy + .02, zz+.335, xx + edge * (width/2-.115)+.04, yy+.46, zz+.365, frame);
+      b(xx - .06, yy + .24, zz + .353, xx + .06, yy + .39, zz + .397, gold);
+    }
+    function barrel(level, xx, yy, zz, scale = 1) {
+      const X = x + xx, Z = z + zz, Y = cabinFloor + yy;
+      const color = spruce;
+      sides(ring(X,Y,Z,.28*scale,8,.2), ring(X,Y+.35*scale,Z,.34*scale,8,.2), color);
+      const top = ring(X,Y+.69*scale,Z,.28*scale,8,.2);
+      sides(ring(X,Y+.35*scale,Z,.34*scale,8,.2), top, color);
+      cap(top,[X,Y+.69*scale,Z],oak);
+      for (const h of [.16,.52]) sides(ring(X,Y+h*scale,Z,.324*scale,8,.2),
+        ring(X,Y+(h+.053)*scale,Z,.324*scale,8,.2),iron);
+      if (level !== null) protectedFloor(level, xx-.32*scale, zz-.32*scale, xx+.32*scale, zz+.32*scale);
+    }
+    function rug(xx, yy, zz, width, depth, main) {
+      b(xx-width/2,yy+.008,zz-depth/2,xx+width/2,yy+.024,zz+depth/2,frame);
+      b(xx-width/2+.12,yy+.023,zz-depth/2+.12,xx+width/2-.12,yy+.034,zz+depth/2-.12,main);
+      for (const edge of [-1,1]) {
+        const border = zz + edge * (depth/2-.26);
+        b(xx-width/2+.23,yy+.034,border-.045,xx+width/2-.23,yy+.042,border+.045,[.77,.54,.33]);
+      }
+    }
+    function table(level, xx, yy, zz, width, depth, height = .83) {
+      for (const dx of [-1,1]) for (const dz of [-1,1]) {
+        const legX = xx+dx*(width/2-.18), legZ = zz+dz*(depth/2-.17);
+        b(legX-.08,yy,legZ-.08,legX+.08,yy+height,legZ+.08,frame);
+      }
+      b(xx-width/2,yy+height-.14,zz-depth/2,xx+width/2,yy+height,zz+depth/2,spruce);
+      if (level !== null) protectedFloor(level, xx-width/2,zz-depth/2,xx+width/2,zz+depth/2);
+    }
+    function seat(level, xx, yy, zz, width, angle, upholstered = true) {
+      const depth = upholstered ? .94 : .66;
+      const c = Math.round(Math.cos(angle)), s = Math.round(Math.sin(angle));
+      const turnBox = (a,h0,k,f,h1,j,color) => {
+        const u = xx + a*c - k*s, v = zz + a*s + k*c, p = xx + f*c - j*s, r = zz + f*s + j*c;
+        b(Math.min(u,p), yy+h0, Math.min(v,r), Math.max(u,p), yy+h1, Math.max(v,r), color);
+      };
+      for (const dx of [-1,1]) for (const dz of [-1,1]) {
+        const a = dx*(width/2-.10), k = dz*(depth/2-.12);
+        turnBox(a-.058,0,k-.06,a+.058,.39,k+.06,frame);
+      }
+      turnBox(-width/2,.37,-depth/2,width/2,.54,depth/2,upholstered ? green : spruce);
+      turnBox(-width/2,.50,depth/2-.19,width/2,1.03,depth/2,upholstered ? [.23,.35,.29] : oak);
+      if (upholstered) for (const dx of [-1,1]) {
+        const a = dx*(width/2-.10);
+        turnBox(a-.10,.51,-depth/2,a+.10,.74,depth/2,oak);
+      }
+      if (level !== null) {
+        const rx = c ? width / 2 : depth / 2, rz = c ? depth / 2 : width / 2;
+        protectedFloor(level,xx-rx,zz-rz,xx+rx,zz+rz);
+      }
+    }
+    function sleeper(item, width, blanket) {
+      const xx = item.x-x, zz = item.z-z, y = floorLevels[item.level];
+      solid(item.level,xx-width/2,y,zz-1.12,xx+width/2,y+.27,zz+1.12,oak);
+      b(xx-width/2-.015,y+.25,zz-1.10,xx+width/2+.015,y+.43,zz+1.10,cream);
+      b(xx-width/2-.03,y+.43,zz-.48,xx+width/2+.03,y+.49,zz+1.12,blanket);
+      const pillows = width > 1.5 ? [-.44,.44] : [0];
+      for (const offset of pillows) b(xx+offset-.29,y+.425,zz-.98,xx+offset+.29,y+.56,zz-.58,[.98,.93,.81]);
+      b(xx-width/2-.06,y,zz-1.19,xx+width/2+.06,y+.79,zz-1.06,frame);
+    }
+    function flightMesh(flight) {
+      const bottomZ = flight.reversed ? flight.north : flight.south, topZ = flight.reversed ? flight.south : flight.north;
+      const bottomY = cabinFloor + floorLevels[flight.bottom], topY = cabinFloor + floorLevels[flight.top];
+      stairFlight(flight.x,flight.half,bottomZ,topZ,bottomY,topY,flight.steps,bottomY-.11,spruce,frame,flight !== cellar);
+      if (flight !== cellar) for (const edge of [-1, 1]) {
+        stairRail(flight.x + edge * (flight.half-.045),bottomZ,topZ,bottomY,topY,frame);
+      }
+      if (flight === stairs || flight === attic) {
+        fence(flight.x-x-flight.half-.055,flight.north-z,flight.x-x-flight.half-.055,flight.south-z, floorLevels[flight.top]);
+        fence(flight.x-x+flight.half+.055,flight.north-z,flight.x-x+flight.half+.055,flight.south-z, floorLevels[flight.top]);
+      }
+    }
 
-    const fx = cabinFire[0], fz = cabinFire[2];
-    box(fx - 1.05, cabinFloor, back + .13, fx + 1.05, cabinFloor + .14, fz + .80, stone);
-    for (const side of [-1, 1]) {
-      const edge = fx + side * .78;
-      box(edge - .21, cabinFloor, back + .12, edge + .21, cabinFloor + 1.23, fz + .39, stone);
+    floorAround(-w,-d,w,d,0,cellar);
+    floorAround(-w,-d,w,d,loft,stairs);
+    floorAround(-4.8,-7.1,4.8,5.35,atticFloor,attic);
+    for (const xx of [-w+.35,-5,5,w-.35]) {
+      for (const zz of [-d+.32,d-.32]) {
+        const y = ground(x+xx,z+zz)-cabinFloor;
+        b(xx-.31,y-.06,zz-.32,xx+.31,y+.085,zz+.32,stone);
+        b(xx-.20,y+.05,zz-.20,xx+.20,-.07,zz+.20,frame);
+      }
     }
-    box(fx - .98, cabinFloor + 1.12, back + .12, fx + .98, cabinFloor + 1.46, fz + .44, stone);
-    box(fx - 1.09, cabinFloor + 1.45, back + .10, fx + 1.09, cabinFloor + 1.60, fz + .48, trim);
-    box(fx - .64, cabinFloor + 1.60, back + .16, fx + .64, loft, fz + .05, stone);
-    flames(fx, cabinFloor + .16, fz, .67);
-    furniture(0, fx - 1.05, back, fx + 1.05, fz + .45);
-    const sofa = [.34, .47, .36], sofaEdge = [.26, .35, .26];
-    box(x - 2.32, cabinFloor, z + .94, x + .24, cabinFloor + .51, z + 1.9, sofa);
-    box(x - 2.32, cabinFloor + .50, z + 1.67, x + .24, cabinFloor + 1.07, z + 1.9, sofaEdge);
-    for (const edge of [x - 2.27, x + .16]) box(edge - .10, cabinFloor + .44, z + .92, edge + .10, cabinFloor + .75, z + 1.89, sofaEdge);
-    furniture(0, x - 2.38, z + .94, x + .26, z + 1.9);
-    box(x - 2.42, cabinFloor + .01, z - 1.85, x + .53, cabinFloor + .028, z + .64, [.63, .30, .19]);
-    box(x - 2.22, cabinFloor + .021, z - 1.65, x + .33, cabinFloor + .034, z + .45, [.76, .49, .29]);
-    for (let stripe = 0; stripe < 7; stripe++) {
-      const line = x - 2.15 + stripe * .38;
-      box(line, cabinFloor + .030, z - 1.52, line + .07, cabinFloor + .039, z + .30, [.54, .24, .16]);
+    wall(true, d, 1, [pane(-7.42,1.38),pane(-7.42,6.43),pane(-3.66,1.38),pane(-3.66,6.43),
+      door(0,doorHalf),door(loft,1.12),pane(3.6,1.38),pane(3.6,6.43),pane(7.48,1.38),pane(7.48,6.43)]);
+    wall(true,-d,-1,[pane(-8.05,1.36),pane(-8.05,6.4,.92),pane(-5.19,1.36),pane(-5.19,6.4,.92),
+      pane(4.34,1.36),pane(4.34,6.4),pane(7.78,1.36),pane(7.78,6.4)]);
+    for (const side of [-1,1]) wall(false,side*w,side,[pane(-5.82,1.35),pane(-5.82,6.45),
+      pane(-1.82,1.35),pane(-1.82,6.45),pane(3.97,1.35),pane(3.97,6.45)]);
+    for (const xx of [-w,w]) for (const zz of [-d,d]) {
+      b(xx-.205,0,zz-.21,xx+.205,atticFloor+.19,zz+.21,frame);
     }
-    box(x + 2.38, cabinFloor, back + .16, right - .18, cabinFloor + .91, back + 1.09, timber);
-    box(x + 2.34, cabinFloor + .90, back + .14, right - .14, cabinFloor + 1.02, back + 1.14, [.63, .58, .48]);
-    box(x + 3.50, cabinFloor + 1.012, back + .42, x + 4.25, cabinFloor + 1.08, back + .94, [.30, .39, .42]);
-    box(x + 3.91, cabinFloor + 1.07, back + .26, x + 4.01, cabinFloor + 1.34, back + .39, [.67, .71, .67]);
-    furniture(0, x + 2.34, back + .14, right, back + 1.14);
 
-    box(x + 2.39, cabinFloor, z + 1.18, x + 2.61, cabinFloor + 2.34, front, timber);
-    furniture(0, x + 2.39, z + 1.18, x + 2.61, front);
-    box(gearDesk.x - .75, cabinFloor, gearDesk.z - .29, gearDesk.x + .80, cabinFloor + .98, gearDesk.z + .38, trim);
-    box(gearDesk.x - .80, cabinFloor + .96, gearDesk.z - .33, gearDesk.x + .84, cabinFloor + 1.08, gearDesk.z + .42, timber);
-    furniture(0, gearDesk.x - .80, gearDesk.z - .33, gearDesk.x + .84, gearDesk.z + .42);
-    for (const shelf of [1.17, 1.70, 2.23]) box(x + 3.03, cabinFloor + shelf - .07, front - .62, right - .36, cabinFloor + shelf, front - .12, trim);
+    // Stepped dark spruce roof and open attic windows in both gables.
+    const roofEdge = w + 2;
+    for (const side of [-1,1]) {
+      for (let row = 0; row < 15; row++) {
+        const dx0 = row*roofEdge/15, dx1 = (row+1)*roofEdge/15;
+        const y = mix(roofPeak,atticFloor-.14,dx1/roofEdge);
+        const tint = row%3*.015;
+        const shingle = [.23+tint,.222+tint,.184+tint];
+        const lo = Math.min(side*dx0,side*dx1), hi = Math.max(side*dx0,side*dx1);
+        b(lo,y-.41,-d-2,hi,y+.17,d+2,shingle);
+        b(lo,y+.15,-d-2,hi,y+.20,-d-1.80,frame);
+      }
+    }
+    b(-.29,roofPeak-.32,-d-2.13,.29,roofPeak-.08,d+2.13,frame);
+    for (const face of [-d,d]) {
+      triangle([x-w,cabinFloor+atticFloor,z+face],[x-1.15,cabinFloor+atticFloor,z+face],[x-1.15,cabinFloor+roofPeak-.62,z+face],oak);
+      triangle([x+1.15,cabinFloor+atticFloor,z+face],[x+w,cabinFloor+atticFloor,z+face],[x+1.15,cabinFloor+roofPeak-.62,z+face],oak);
+      q([-1.15,atticFloor,face],[1.15,atticFloor,face],[1.15,atticFloor+1.63,face],[-1.15,atticFloor+1.63,face],oak);
+      q([-1.15,atticFloor+3.23,face],[1.15,atticFloor+3.23,face],[1.15,roofPeak-.62,face],[-1.15,roofPeak-.62,face],oak);
+      triangle([x-1.15,cabinFloor+roofPeak-.62,z+face],[x+1.15,cabinFloor+roofPeak-.62,z+face],[x,cabinFloor+roofPeak-.03,z+face],oak);
+      for (const edge of [-1.10,1.10]) b(edge-.085,atticFloor+1.60,face-.15,edge+.085,atticFloor+3.27,face+.15,frame);
+      for (const edge of [1.64,3.20]) b(-1.16,atticFloor+edge-.07,face-.15,1.16,atticFloor+edge+.07,face+.15,frame);
+      b(-.06,atticFloor+1.64,face-.05,.06,atticFloor+3.20,face+.05,frame);
+      glassPanes.push([[-1.05,1.72],[1.05,1.72],[1.05,3.13],[-1.05,3.13]].map(([xx,h]) => [x+xx,cabinFloor+atticFloor+h,z+face]));
+    }
+    for (const zz of [-d+.32,-d*.35,d*.35,d-.32]) b(-w,atticFloor-.03,zz-.12,w,atticFloor+.24,zz+.12,frame);
+
+    // Front porch, side walks, upper balcony, and their lights.
+    planked(-w-1.35,d,w+1.35,d+3,0);
+    planked(-w-1.35,-d,w*-1,d,0);
+    planked(w,-d,w+1.35,d,0);
+    porch.ground = Math.min(cabinFloor-.15,ground(doorX,porch.bottom));
+    porch.steps = Math.ceil((cabinFloor-porch.ground)/.17);
+    stairFlight(doorX,porch.half,porch.bottom,porch.landing,porch.ground,cabinFloor,porch.steps,porch.ground-.085,spruce,frame);
+    for (const side of [-1,1]) {
+      const xx = side*(w+1.35);
+      fence(xx,-d,xx,d+3,0);
+      fence(xx,d+3,side*porch.half,d+3,0);
+      stairRail(doorX+side*(porch.half-.085),porch.bottom,porch.landing,porch.ground,cabinFloor,frame);
+      for (const postX of [side*2.2,side*6.28,side*10.75]) {
+        b(postX-.12,0,d+2.76,postX+.12,loft+.32,d+2.99,frame);
+        lantern(postX,2.75,d+2.65,true);
+      }
+    }
+    b(-w-1.38,loft+.09,d+2.55,w+1.38,loft+.28,d+2.97,frame);
+    for (const xx of [-8.5,-6.95,7.05,8.6]) seat(0,xx,0,d+1.65,.68,Math.PI,false);
+    table(0,7.83,0,d+1.91,.58,.49,.67);
+    for (const xx of [-2.35,2.35]) pot(xx,0,d+2.24,red);
+    b(-1.47,3.02,d+.20,1.47,3.81,d+.37,frame);
+    const letters = ['101/101/111/111/101','111/100/110/100/111','100/100/100/100/111','111/100/100/100/111','111/101/101/101/111','101/111/111/101/101','111/100/110/100/111'];
+    for (const [column, letter] of letters.entries()) {
+      for (const [row, pixels] of letter.split('/').entries()) {
+        for (const [pixel, ink] of [...pixels].entries()) {
+          if (ink === '0') continue;
+          const xx = -1.04+(column*4+pixel)*.078, yy = 3.57-row*.091;
+          b(xx,yy,d+.368,xx+.073,yy+.084,d+.389,gold);
+        }
+      }
+    }
+    planked(-balcony.half,d,balcony.half,d+3,loft);
+    for (const side of [-1,1]) {
+      fence(side*balcony.half,d,side*balcony.half,d+3,loft);
+      lantern(side*6.1,loft+.82,d+2.66,true);
+      seat(1,side*2.7,loft,d+1.65,.66,Math.PI,false);
+    }
+    fence(-balcony.half,d+3,balcony.half,d+3,loft);
+    table(1,3.9,loft,d+1.65,.9,.71,.72);
+
+    // Stone hearth, furnished sitting room, kitchen, and dining area.
+    b(-2.52,.0,-d+.02,2.52,.17,-6.6,stone);
+    const brick = [.45,.455,.42];
+    for (let row = 0; row < 13; row++) {
+      const yy = .17+row*.287;
+      for (let column = 0; column < 10; column++) {
+        const xx = -2.50 + column*.502;
+        if (row < 6 && xx > -1.54 && xx < 1.03) continue;
+        const tone = ((row+column*3)%5-2)*.027;
+        b(xx,yy,-d+.03,xx+.477,yy+.277,-7.08,brick.map(c=>c+tone));
+      }
+    }
+    b(-1.58,.17,-d+.029,1.51,1.92,-d+.24,[.15,.15,.13]);
+    flames(x-.52,cabinFloor+.20,z-7.52,.78);
+    flames(x+.43,cabinFloor+.20,z-7.48,.90);
+    b(-2.60,2.11,-d+.025,2.60,2.32,-6.91,frame);
+    for (const xx of [-1.89,1.89]) pot(xx,2.32,-7.57,xx < 0 ? red : cream);
+    for (const xx of [-.67,.74,.99]) {
+      b(xx-.049,2.32,-7.55,xx+.049,2.56,-7.45,cream);
+      b(xx-.025,2.56,-7.525,xx+.025,2.61,-7.475,gold);
+    }
+    b(-.46,2.77,-7.13,.46,3.58,-6.97,frame);
+    b(-.36,2.84,-6.96,.36,3.50,-6.925,cream);
+    b(-.025,3.15,-6.924,.025,3.40,-6.89,frame);
+    b(0,3.14,-6.924,.18,3.19,-6.89,frame);
+    for (const xx of [-2.94,2.94]) lantern(xx,1.43,-7.50);
+    protectedFloor(0,-2.52,-d,2.52,-6.68);
+
+    const chimneyX = .34, chimneyZ = -d+.82;
+    b(chimneyX-.7,3.84,chimneyZ-.61,chimneyX+.68,roofPeak+1.22,chimneyZ+.59,stone);
+    for (let h = atticFloor+2.2; h < roofPeak+1.1; h += .45) {
+      b(chimneyX-.723,h,chimneyZ-.632,chimneyX+.702,h+.061,chimneyZ+.612,[.53,.52,.47]);
+    }
+    b(chimneyX-.84,roofPeak+1.09,chimneyZ-.76,chimneyX+.82,roofPeak+1.32,chimneyZ+.75,frame);
+    smokeSources.push([x+chimneyX,cabinFloor+roofPeak+1.32,z+chimneyZ]);
+
+    b(-3.96,.001,-6.68,3.91,.013,-.85,[.37,.255,.16]);
+    rug(0,.014,-3.84,4.25,3.10,red);
+    rug(3.42,0,-.83,1.5,1.46,[.47,.324,.24]);
+    seat(0,-2.91,0,-3.22,2.05,-Math.PI/2);
+    seat(0,2.91,0,-3.22,2.05,Math.PI/2);
+    seat(0,-2.37,0,-5.72,.78,0);
+    seat(0,2.37,0,-5.72,.78,0);
+    seat(0,2.69,0,-.85,.82,0);
+    table(0,0,0,-3.50,1.47,.83,.52);
+    table(0,4.50,0,-3.05,.68,.67,.74);
+    pot(4.50,.74,-3.04,red);
+    cabinShelf(5.10,0,-6.62,1.66);
+    protectedFloor(0,4.26,-6.97,5.94,-6.25);
+    lantern(-3.55,3.83,-2.77,true);
+    lantern(3.55,3.83,-2.77,true);
+
+    // 7 x 6 kitchen in the back-left with a separate dining table.
+    solid(0,-10.13,0,-8.23,-3.60,.96,-7.18,oak);
+    b(-10.20,.95,-8.29,-3.54,1.09,-7.10,spruce);
+    solid(0,-10.13,0,-7.20,-9.17,.96,-3.08,oak);
+    b(-10.18,.95,-7.26,-9.10,1.09,-3.03,spruce);
+    function oven(level,xx,y,zz) {
+      solid(level,xx-.48,y,zz-.41,xx+.48,y+.91,zz+.41,stone);
+      b(xx-.36,y+.19,zz+.414,xx+.36,y+.56,zz+.442,frame);
+      b(xx-.23,y+.25,zz+.443,xx+.23,y+.41,zz+.454,[.49,.29,.18]);
+      b(xx-.34,y+.63,zz+.414,xx+.34,y+.70,zz+.48,iron);
+    }
+    function workbench(level,xx,y,zz) {
+      table(level,xx,y,zz,1.02,.86,.91);
+      b(xx-.49,y+.89,zz-.40,xx+.49,y+.96,zz+.40,[.56,.32,.21]);
+      for (const offset of [-.24,0,.24]) {
+        b(xx+offset-.022,y+.96,zz-.37,xx+offset+.022,y+.97,zz+.37,frame);
+        b(xx-.46,y+.96,zz+offset-.02,xx+.46,y+.97,zz+offset+.02,frame);
+      }
+    }
+    oven(0,-8.86,0,-7.0);
+    oven(0,-7.82,0,-7.0);
+    workbench(0,-9.58,0,-4.65);
+    solid(0,-4.89,0,-8.07,-3.79,2.22,-6.92,[.68,.70,.66]);
+    b(-4.82,.08,-6.911,-3.86,1.69,-6.876,[.78,.79,.73]);
+    b(-4.82,1.74,-6.91,-3.86,2.15,-6.875,[.76,.78,.75]);
+    b(-4.71,1.12,-6.885,-4.64,1.49,-6.79,iron);
+    b(-4.71,1.80,-6.885,-4.64,1.98,-6.79,iron);
+    b(-6.95,1.084,-7.96,-6.13,1.145,-7.32,iron);
+    b(-6.81,1.144,-7.82,-6.27,1.153,-7.45,[.25,.44,.47]);
+    b(-6.60,1.11,-7.96,-6.49,1.47,-7.83,iron);
+    b(-6.60,1.41,-7.86,-6.49,1.47,-7.59,iron);
+    for (const xx of [-8.57,-7.70,-6.85,-6.02,-5.21]) barrel(null,xx,2.14,-8.12,.92);
+    for (const y of [1.88,2.89]) b(-9.78,y,-8.26,-5.03,y+.11,-7.66,frame);
+    for (const [xx,zz,c] of [[-9.7,-7.46,red],[-9.49,-7.58,[.84,.46,.14]],[-8.8,-7.54,[.83,.63,.31]],
+      [-7.58,-7.57,[.65,.43,.22]],[-5.71,-7.41,[.94,.84,.65]],[-5.39,-7.5,[.85,.39,.11]]]) {
+      b(xx-.11,1.09,zz-.12,xx+.11,1.24,zz+.12,c);
+    }
+    lantern(-8.84,3.89,-6.61,true);
+    lantern(-5.60,3.89,-6.61,true);
+    table(0,-6.92,0,-2.63,4.66,2.73);
+    for (const [xx,zz,angle] of [[-8.14,-4.3,Math.PI],[-5.72,-4.3,Math.PI],[-8.14,-.90,0],[-5.72,-.90,0]]) seat(0,xx,0,zz,.66,angle,false);
+    pot(-6.92,.83,-2.63,[.93,.69,.23]);
+    for (const xx of [-8.1,-7.3,-6.4,-5.69]) b(xx-.22,.833,-3.16,xx+.22,.864,-2.83,cream);
+
+    // Two small indoor shelters, room for supplies, and the right-wall staircase.
+    for (const item of beds.slice(3)) {
+      const xx = item.x-x, zz = item.z-z;
+      const a = xx-1.94, c = xx+1.94, back = zz-2.04, front = zz+1.96;
+      q([a,0,front],[xx,2.60,front],[xx,2.60,back],[a,0,back],cream);
+      q([xx,2.60,front],[c,0,front],[c,0,back],[xx,2.60,back],[.71,.61,.45]);
+      triangle([x+c,cabinFloor,z+back],[x+a,cabinFloor,z+back],[x+xx,cabinFloor+2.60,z+back],[.65,.56,.43]);
+      for (const tip of [a,c]) b(tip-.061,0,front-.09,tip+.061,.91,front+.10,frame);
+      rug(xx,0,zz,3.12,3.41,[.53,.42,.30]);
+      sleeper(item,.94,red);
+      chest(0,xx+.99,0,zz-.83,.65);
+      lantern(xx,2.07,front-.19,true);
+    }
+    flightMesh(stairs);
+    b(8.05,0,-5.94,10.10,2.28,-5.71,frame);
+    for (const zz of [-4.94,-3.88,-2.82]) chest(0,9.63,0,zz,.69);
+    barrel(0,9.62,0,-1.73);
+    barrel(0,9.61,0,-.84);
+    workbench(0,7.96,0,-4.75);
+    table(0,5.46,0,3.6,1.67,.90,1.04);
+    cabinShelf(5.92,0,7.83,1.80);
+    protectedFloor(0,4.95,7.47,6.86,8.20);
+    for (const xx of [5.62,6.19,6.76]) log(false,5.24,6.23,xx,.60,.19,green);
+    table(0,6.25,0,5.72,1.58,.84,.49);
+
+    // Upstairs bedroom, reading nook, and visitor beds.
+    const partition = (level,x0,z0,x1,z1) => solid(level,x0,floorLevels[level],z0,x1,floorLevels[level]+3.44,z1,oak);
+    partition(1,-2.52,-d,-2.34,-1.48);
+    partition(1,-w,-1.55,-6.29,-1.36);
+    partition(1,-4.47,-1.55,-2.34,-1.36);
+    b(-6.29,loft+2.42,-1.60,-4.47,loft+3.44,-1.31,frame);
+    rug(-6.85,loft,-5.34,4.33,3.86,[.47,.325,.22]);
+    sleeper(bed,2.02,green);
+    for (const xx of [-8.38,-5.29]) {
+      table(1,xx,loft,-6.31,.65,.62,.74);
+      lantern(xx,loft+.74,-6.38);
+    }
+    chest(1,-8.8,loft,-3.15,1.22);
+    pot(-5.29,loft+.744,-6.05,red);
+
+    rug(4.57,loft,-5.77,3.65,2.91,[.35,.43,.30]);
+    seat(1,3.03,loft,-6.22,.81,-Math.PI/2);
+    seat(1,5.95,loft,-6.22,.81,Math.PI/2);
+    table(1,4.54,loft,-6.19,.91,.79,.68);
+    b(4.23,loft+.681,-6.44,4.71,loft+.753,-6.21,red);
+    cabinShelf(4.85,loft,-7.92,2.51);
+    protectedFloor(1,3.59,-8.27,6.12,-7.56);
+    lantern(2.46,loft+2.90,-6.77,true);
+    lantern(6.43,loft+2.90,-6.77,true);
+
+    rug(-2.65,loft,5.85,4.25,3.78,[.57,.32,.25]);
+    for (const item of beds.slice(1,3)) sleeper(item,.96,red);
+    table(1,-2.67,loft,7.15,.92,.56,.68);
+    lantern(-2.67,loft+.68,7.14);
+    lantern(-4.83,loft+2.90,6.65,true);
+    chest(1,-4.68,loft,7.84,1.10);
+
+    // Crafting props and storage line the east side.
+    for (const zz of [-.42,1.17]) workbench(1,5.68,loft,zz);
+    oven(1,5.66,loft,2.78);
+    table(1,5.71,loft,4.10,1.02,.70,.48);
+    b(5.27,loft+.48,3.91,6.13,loft+.66,4.30,iron);
+    b(5.47,loft+.64,3.97,5.97,loft+.93,4.23,iron);
+    b(5.14,loft+.89,3.94,6.26,loft+1.06,4.26,iron);
+    for (const zz of [5.31,6.27,7.23]) chest(1,5.64,loft,zz,.83);
+    for (const xx of [3.8,4.54]) barrel(1,xx,loft,7.64);
+    cabinShelf(4.70,loft,7.94,1.33);
+    protectedFloor(1,4.03,7.58,5.37,8.30);
+    for (const zz of [1.55,2.66,3.76]) {
+      b(6.38,loft+1.40,zz-.28,6.47,loft+2.07,zz+.28,frame);
+      b(6.375,loft+1.49,zz-.20,6.498,loft+1.98,zz+.20,[.68,.50,.29]);
+      b(6.36,loft+1.61,zz-.035,6.374,loft+1.93,zz+.035,iron);
+    }
+
+    // The movable shelf reveals a small room.
+    partition(1,-5.91,1.36,-5.71,2.67);
+    partition(1,-5.91,4.13,-5.71,7.22);
+    partition(1,-w,1.36,-5.91,1.53);
+    partition(1,-w,7.08,-5.91,7.23);
+    b(-5.95,loft+2.35,2.67,-5.66,loft+3.44,4.13,frame);
+    rug(-8.09,loft,4.20,2.68,2.78,green);
+    chest(1,-9.30,loft,2.12,1.22);
+    barrel(1,-9.38,loft,6.20);
+    lantern(-8.62,loft+2.38,3.95,true);
+
+    // The attic, excavated cellar, and trim around both stair entries.
+    flightMesh(attic);
+    for (const [xx,zz] of [[-2.77,-5.27],[-2.38,4.05],[3.50,-5.34]]) barrel(2,xx,atticFloor,zz,1.08);
+    chest(2,-3.47,atticFloor,-3.98,1.26);
+    chest(2,2.14,atticFloor,-6.17,1.15);
+    lantern(-.84,atticFloor+2.21,-5.68,true);
+    b(basement.left,lower-.22,basement.back,basement.right,lower,basement.front,stone);
+    for (const xx of [basement.left,basement.right-.21]) b(xx,lower,basement.back,xx+.21,-.14,basement.front,stone);
+    for (const zz of [basement.back,basement.front-.21]) b(basement.left,lower,zz,basement.right,-.14,zz+.21,stone);
+    for (let row=0;row<7;row++) {
+      const h=lower+row*.39;
+      for (const zz of [basement.back+.21,basement.front-.225]) b(basement.left+.20,h,zz,basement.right-.20,h+.042,zz+.034,[.48,.47,.42]);
+    }
+    flightMesh(cellar);
+    for (const xx of [-3.8,-2.19,1.83,3.80]) chest(-1,xx,lower,-5.05,1.0);
+    for (const zz of [-3.24,-2.12,2.70]) barrel(-1,3.92,lower,zz,.99);
+    cabinShelf(-3.76,lower,3.98,1.40,1.90);
+    protectedFloor(-1,-4.46,3.63,-3.06,4.36);
+    lantern(-3.46,lower+1.96,-3.58,true);
+    lantern(3.38,lower+1.96,-4.49,true);
+
+    // Rear storage, a small fenced animal area, and an outdoor fire circle.
+    const outside = (xx,zz) => ground(x+xx,z+zz)-cabinFloor;
+    const rearY = outside(2,-11);
+    for (const [xx,zz] of [[-.6,-10.3],[.63,-10.4],[1.88,-10.45]]) chest(null,xx,rearY,zz,.87);
+    for (const [xx,zz] of [[3.11,-10.2],[3.85,-10.3],[4.65,-10.17]]) barrel(null,xx,rearY,zz);
+    for (const xx of [-1.24,5.28]) b(xx-.076,rearY,-12.13,xx+.076,rearY+2.37,-11.99,frame);
+    b(-1.43,rearY+2.31,-12.35,5.47,rearY+2.48,-8.64,oak);
+    const pileY = outside(-12.4,-5.78);
+    for (let row = 0; row < 4; row++) {
+      for (let logIndex = 0; logIndex < 5-row; logIndex++) {
+        log(false,-7.00,-5.38,-13.64+logIndex*.42+row*.21,pileY+.21+row*.33,.192,oak);
+      }
+    }
+    const penY = outside(-16,-10);
+    fence(-20,-14,-13,-14,penY);
+    fence(-20,-14,-20,-7.5,penY);
+    fence(-13,-14,-13,-7.5,penY);
+    fence(-20,-7.5,-17.2,-7.5,penY);
+    fence(-15.7,-7.5,-13,-7.5,penY);
+
+    const fireX = -15.2, fireZ = 5.95, fireY = outside(fireX,fireZ);
+    for (let i = 0; i < 12; i++) {
+      const angle = i*Math.PI/6, xx = fireX+Math.cos(angle)*1.04, zz = fireZ+Math.sin(angle)*1.04;
+      b(xx-.22,fireY-.075,zz-.22,xx+.22,fireY+.22,zz+.22,stone);
+    }
+    log(true,fireX-.59,fireX+.56,fireZ,fireY+.12,.145,frame);
+    log(false,fireZ-.57,fireZ+.52,fireX,fireY+.15,.145,frame);
+    flames(x+fireX,cabinFloor+fireY+.16,z+fireZ,1.03);
+    smokeSources.push([x+fireX,cabinFloor+fireY+.66,z+fireZ]);
+    for (const side of [-1,1]) {
+      log(true,fireX-1.2,fireX+1.2,fireZ+side*2.6,fireY+.29,.30,oak);
+      log(false,fireZ-1.14,fireZ+1.14,fireX+side*2.6,fireY+.29,.30,oak);
+    }
+
+    // The small lookout shares the camp area and has a walkable deck.
+    const towerX=tower.x-x, towerBack=tower.north-z-4.2, towerFront=tower.north-z;
+    const deck=floorLevels[3];
+    planked(towerX-2.15,towerBack,towerX+2.15,towerFront,deck);
+    for (const xx of [towerX-2.03,towerX+2.03]) for (const zz of [towerBack+.13,towerFront-.12]) {
+      b(xx-.14,outside(xx,zz)-.11,zz-.14,xx+.14,deck+2.39,zz+.14,frame);
+    }
+    b(towerX-2.32,deck+2.38,towerBack-.22,towerX+2.32,deck+2.58,towerFront+.20,oak);
+    fence(towerX-2.15,towerBack,towerX+2.15,towerBack,deck);
+    fence(towerX-2.15,towerBack,towerX-2.15,towerFront,deck);
+    fence(towerX+2.15,towerBack,towerX+2.15,towerFront,deck);
+    fence(towerX-2.15,towerFront,towerX-tower.half,towerFront,deck);
+    fence(towerX+tower.half,towerFront,towerX+2.15,towerFront,deck);
+    flightMesh(tower);
+    lantern(towerX+.14,deck+1.54,towerBack+.63,true);
   }
 
   placeScenery(camp.cabinX, camp.cabinZ, buildCabin);
   const placePine = (x, z, height, islandPine) => placeScenery(x, z, () => pine(x, z, height, islandPine));
   const placeRock = (x, z, size) => placeScenery(x, z, () => rock(x, z, size));
-  placePine(camp.x - 11, camp.cabinZ + 3, 7.3);
-  placePine(camp.cabinX + 12, camp.cabinZ - 3, 6.4);
+  placePine(camp.x - 12, camp.cabinZ + 4, 7.3);
+  placePine(camp.cabinX + 25, camp.cabinZ - 5, 6.4);
+  placePine(camp.cabinX - 22, camp.cabinZ - 12, 9.4);
+  placePine(camp.cabinX + 13, camp.cabinZ - 16, 8.0);
   placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 8) continue;
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24) continue;
     const bank = shoreline(x, z, lake);
     if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
@@ -1053,7 +1465,7 @@ function start() {
       const gx = x + (patchNoise(x, z) - .5) * 5.1;
       const gz = z + (patchNoise(z, x) - .5) * 5.1;
       if (shoreline(gx, gz, lake) < .3 || Math.abs(gx - trail(gz)) < 4.8 ||
-          Math.hypot(gx - camp.cabinX, gz - camp.cabinZ) < 9 || shoreline(gx, gz, grassField) < 0) continue;
+          Math.hypot(gx - camp.cabinX, gz - camp.cabinZ) < 13 || shoreline(gx, gz, grassField) < 0) continue;
       if (patchNoise(gx, gz) > .48) placeScenery(gx, gz, () => grass(gx, gz, .22 + .23 * random(), 3));
     }
   }
@@ -1108,17 +1520,59 @@ function start() {
   modelMesh = true;
 
   const doors = [false, true].map(open => buildProp(() => {
-    for (let plank = 0; plank < 7; plank++) {
-      const offset = -.68 + plank * .193;
-      const wood = [.41 + plank % 2 * .046, .245, .137];
-      if (open) box(doorX - .68, cabinFloor + .02, doorZ - offset - .70, doorX - .54, cabinFloor + 2.13, doorZ - offset - .52, wood);
-      else box(doorX + offset, cabinFloor + .02, doorZ + .025, doorX + offset + .182, cabinFloor + 2.13, doorZ + .17, wood);
+    for (const side of [-1,1]) {
+      for (let plank = 0; plank < 5; plank++) {
+        const width = (doorHalf - .04) / 5;
+        const offset = .018 + plank * width;
+        const wood = [.43 + plank % 2 * .045,.25,.143];
+        if (open) {
+          const hinge = doorX + side * (doorHalf - .06);
+          box(hinge-.077,cabinFloor+.04,doorZ-offset-width,camp.cabinX+side*(doorHalf-.06)+.077,cabinFloor+2.59,doorZ-offset,wood);
+        } else {
+          const x0 = doorX+side*offset, x1 = doorX+side*(offset+width-.012);
+          box(Math.min(x0,x1),cabinFloor+.04,doorZ+.023,Math.max(x0,x1),cabinFloor+2.59,doorZ+.162,wood);
+        }
+      }
     }
     if (!open) {
-      for (const y of [.38, 1.75]) box(doorX - .72, cabinFloor + y, doorZ + .155, doorX + .70, cabinFloor + y + .13, doorZ + .22, [.26, .16, .09]);
-      box(doorX + .39, cabinFloor + 1.0, doorZ + .14, doorX + .52, cabinFloor + 1.14, doorZ + .26, [.80, .59, .25]);
+      for (const y of [.42,1.94]) box(doorX-doorHalf,cabinFloor+y,doorZ+.151,doorX+doorHalf,cabinFloor+y+.13,doorZ+.21,cabinColors.frame);
+      for (const side of [-1,1]) box(doorX+side*.14-.055,cabinFloor+1.06,doorZ+.15,doorX+side*.14+.055,cabinFloor+1.19,doorZ+.265,cabinColors.gold);
     }
   }));
+  const cellarCover = buildProp(() => {
+    const a = cellar.x - camp.cabinX - cellar.half, b = cellar.x - camp.cabinX + cellar.half;
+    const low = cellar.north-camp.cabinZ, high = cellar.south-camp.cabinZ;
+    cabinBox(a,-.16,low,b,0,high,cabinColors.spruce);
+    cabinBox(a-.09,.006,low-.09,b+.09,.025,high+.09,cabinColors.frame);
+    cabinBox(a+.065,.022,low+.09,b-.065,.036,high-.09,cabinColors.red);
+    for (const z of [low+.28,high-.27]) cabinBox(a+.09,.032,z-.045,b-.09,.045,z+.045,[.74,.49,.30]);
+  });
+  const cellarRim = buildProp(() => {
+    const a = cellar.x-camp.cabinX-cellar.half;
+    const b = cellar.x-camp.cabinX+cellar.half;
+    const low = cellar.north-camp.cabinZ, high = cellar.south-camp.cabinZ;
+    cabinBox(a-.12,0,low,a+.04,.09,high,cabinColors.frame);
+    cabinBox(b-.04,0,low,b+.12,.09,high,cabinColors.frame);
+  });
+  const shelfDoor = [false,true].map(open => buildProp(() => {
+    const xx = secretShelf.x-camp.cabinX, zz = secretShelf.z-camp.cabinZ;
+    if (open) cabinShelf(xx-.34,loftHeight,zz-1.49,1.42,2.35,true);
+    else cabinShelf(xx-.34,loftHeight,zz,1.42,2.35,true);
+  }));
+  const cabinGlass = buildProp(() => {
+    for (const [a,b,c,d] of glassPanes) {
+      triangle(a,b,c,[.56,.79,.80]);
+      triangle(a,c,d,[.56,.79,.80]);
+    }
+  });
+  const cabinSmoke = buildProp(() => {
+    const bottom = ring(0,-.29,0,.27,7,.2,.14);
+    const middle = ring(0,.02,0,.48,7,.2,.14);
+    const top = ring(.08,.33,0,.29,7,.64,.17);
+    sides(bottom,middle,[.58,.62,.61]);
+    sides(middle,top,[.67,.70,.68]);
+    cap(top,[.08,.42,0],[.71,.73,.70]);
+  });
 
   function buildCampsite(x, z) {
     const y = ground(x, z) + .06;
@@ -1723,9 +2177,9 @@ function start() {
   }
 
   const campStart = {
-    x: camp.x, z: camp.z,
-    yaw: Math.atan2(camp.cabinX - camp.x, camp.z - camp.cabinZ),
-    pitch: 0, level: 0, stairs: false
+    x: doorX - .35, z: camp.z,
+    yaw: Math.atan2(.35, camp.z - doorZ),
+    pitch: 0, level: 0, stairs: null
   };
   const player = { ...campStart };
   const antlerMeshes = new Map();
@@ -1799,6 +2253,7 @@ function start() {
   const shopButton = document.querySelector('#ammo-shop');
   const tentButton = document.querySelector('#grab-tent');
   const cabinDoor = document.querySelector('#cabin-door');
+  const cabinSecret = document.querySelector('#cabin-secret');
   const gearShop = document.querySelector('#gear-shop');
   const sleepButton = document.querySelector('#sleep');
   const scopeMask = document.querySelector('.scope-mask');
@@ -1850,7 +2305,7 @@ function start() {
       for (const site of Array.isArray(saved.camps) ? saved.camps : []) {
         if (!site || !Number.isFinite(site.x) || !Number.isFinite(site.z) ||
             Math.abs(site.x) >= mapEdge - 4 || Math.abs(site.z) >= mapEdge - 4) continue;
-        const fits = (x, z) => Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 10
+        const fits = (x, z) => Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23
           && Math.abs(x) < mapEdge - 4 && Math.abs(z) < mapEdge - 4
           && (shoreline(x, z, lake) > 2 || shoreline(x, z, island) < -3)
           && supplies.camps.every(other => Math.hypot(x - other.x, z - other.z) > 4.8);
@@ -1886,6 +2341,8 @@ function start() {
   let shotCooldown = 0;
   let shotFlash = 0;
   let doorOpen = false;
+  let trapOpen = false;
+  let shelfOpen = false;
   let scoped = false;
   let stance = '';
   let eyeHeight = 1.66;
@@ -2064,6 +2521,12 @@ function start() {
     return player.level === 0 && Math.hypot(player.x - doorX, player.z - doorZ) < 2.0;
   }
 
+  function atSecret() {
+    if (near(trapdoor)) return 'cellar';
+    if (near(secretShelf)) return 'shelf';
+    return '';
+  }
+
   function inField() {
     return !paused && !showingAnimals && !showingMap && !gunsMenu.open && !ammoMenu.open && restTime === 0;
   }
@@ -2071,9 +2534,16 @@ function start() {
   function syncCampButtons() {
     shopButton.hidden = !nearCabin();
     tentButton.hidden = !near(tentRack);
-    sleepButton.hidden = !near(bed) && !campsites.some(near);
+    sleepButton.hidden = !beds.some(near) && !campsites.some(near);
     cabinDoor.hidden = !atDoor();
     gearShop.hidden = !near(gearDesk);
+    const secret = atSecret();
+    cabinSecret.hidden = !secret;
+    if (secret) {
+      const action = secret === 'cellar' ? (trapOpen ? 'Cover hatch' : 'Check rug') : (shelfOpen ? 'Close shelf' : 'Check bookshelf');
+      const label = touchMode.matches ? action : `${action} (G)`;
+      if (cabinSecret.textContent !== label) cabinSecret.textContent = label;
+    }
   }
 
   function syncDoorLabel() {
@@ -2083,13 +2553,35 @@ function start() {
 
   function toggleDoor() {
     if (!inField() || !atDoor()) return;
-    if (doorOpen && Math.abs(player.x - doorX) < .91 && Math.abs(player.z - doorZ) < .47) {
+    if (doorOpen && Math.abs(player.x - doorX) < doorHalf + .12 && Math.abs(player.z - doorZ) < .48) {
       tellPlayer('Step away from the doorway first.');
       return;
     }
     doorOpen = !doorOpen;
     syncDoorLabel();
   }
+
+  function toggleSecret() {
+    if (!inField()) return;
+    const secret = atSecret();
+    if (secret === 'cellar') {
+      if (insideFlight(cellar, player.x, player.z)) {
+        tellPlayer('Step back from the rug first.');
+        return;
+      }
+      trapOpen = !trapOpen;
+      tellPlayer(trapOpen ? 'The rug hid a basement hatch!' : 'The hatch is covered.');
+    } else if (secret === 'shelf') {
+      if (shelfOpen && Math.abs(player.x - secretShelf.x) < .49) {
+        tellPlayer('Step away from the shelf first.');
+        return;
+      }
+      shelfOpen = !shelfOpen;
+      if (shelfOpen) tellPlayer('The bookshelf slid aside.');
+    }
+    syncCampButtons();
+  }
+  cabinSecret.addEventListener('click', toggleSecret);
 
   function syncScope() {
     scopeMask.hidden = !scoped || showingMap || showingAnimals;
@@ -2224,7 +2716,7 @@ function start() {
     const clear = [[-1.38, -1.45], [1.35, -1.45], [-1.38, 1.45], [1.35, 1.45], [2.65, .75]].every(([dx, dz]) =>
       canWalk(x + dx, z + dz) && Math.abs(ground(x + dx, z + dz) - y) < .67 &&
       (shoreline(x + dx, z + dz, lake) > 0 || ground(x + dx, z + dz) > lake.level + .3));
-    if (!clear || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 9 || campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
+    if (!clear || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 23 || campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
       tellPlayer('Find a clear, flat patch away from the cabin.');
       return;
     }
@@ -2285,7 +2777,7 @@ function start() {
   }
 
   function sleep() {
-    if (!inField() || (!near(bed) && !campsites.some(near))) return;
+    if (!inField() || (!beds.some(near) && !campsites.some(near))) return;
     freeMouse();
     clearInput();
     restTime = 1.1;
@@ -2398,6 +2890,7 @@ function start() {
       if (mode) changeStance(mode);
       if (event.code === 'KeyG') {
         if (near(tentRack)) grabTent();
+        else if (atSecret()) toggleSecret();
         else toggleDoor();
       }
       if (event.code === 'KeyR') sleep();
@@ -2493,19 +2986,67 @@ function start() {
     return Number(keys.has(key) || Array.from(touches.values()).includes(key));
   }
 
-  function canWalk(x, z) {
+  function flightEnds(flight) {
+    return flight.reversed ? [flight.north, flight.south] : [flight.south, flight.north];
+  }
+
+  function insideFlight(flight, x, z) {
+    return Math.abs(x - flight.x) < flight.half - .16 && z > flight.north && z < flight.south;
+  }
+
+  function connectedFlight(x, z) {
+    return flights.find(flight => {
+      if ((flight === cellar && !trapOpen) || !insideFlight(flight, x, z)) return false;
+      const [bottom, top] = flightEnds(flight);
+      return (player.level === flight.bottom && Math.abs(z - bottom) < .48)
+        || (player.level === flight.top && Math.abs(z - top) < .48);
+    });
+  }
+
+  function canWalk(x, z, fieldObject = false) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
-    const dx = Math.abs(x - camp.cabinX), dz = z - camp.cabinZ;
-    if (dx < camp.halfWidth + .42 && Math.abs(dz) < camp.halfDepth + .42) {
-      if (dx > camp.halfWidth - .42 || dz < -camp.halfDepth + .42) return false;
-      if (dz > camp.halfDepth - .42 && (!doorOpen || player.level === 1 || Math.abs(x - doorX) > .48)) return false;
-      if (z > stairs.north && z < stairs.south) {
-        const lane = Math.abs(x - stairs.x) < stairs.half - .17;
-        if (player.stairs && !lane) return false;
-        if (!player.stairs && lane && (player.level === 1 ? z > stairs.north + .45 : z < stairs.south - .45)) return false;
+    const lx = x - camp.cabinX, dx = Math.abs(lx), dz = z - camp.cabinZ;
+    const inside = dx < camp.halfWidth + .35 && Math.abs(dz) < camp.halfDepth + .35;
+    if (fieldObject) {
+      if (inside) return false;
+    } else {
+      const lane = connectedFlight(x,z);
+      const climbing = player.stairs;
+      if (climbing && z > climbing.north && z < climbing.south && !insideFlight(climbing,x,z)) return false;
+      if (!climbing && !lane) {
+        for (const flight of flights) {
+          if (!insideFlight(flight,x,z) || (flight === cellar && !trapOpen)) continue;
+          if (player.level === flight.top) return false;
+          const [bottom,top] = flightEnds(flight);
+          const overhead = flight !== cellar && (z - bottom) / (top - bottom) > .51;
+          if (player.level === flight.bottom && !overhead) return false;
+        }
       }
-      if (!player.stairs && furnishings.some(item => item.level === player.level &&
-        x > item.x0 - .16 && x < item.x1 + .16 && z > item.z0 - .16 && z < item.z1 + .16)) return false;
+      if (player.level === -1 || (climbing === cellar && !inside)) {
+        if (dx > 4.83 || dz < -6.33 || dz > 4.87) return false;
+      }
+      if (player.level === 2 && !climbing && !lane && (dx > 4.63 || dz < -6.93 || dz > 5.16)) return false;
+      if (player.level === 3 && !climbing && !lane
+          && (Math.abs(x-tower.x) > 1.97 || z < tower.north-4.02 || z > tower.north-.13)) return false;
+      const onBalcony = dx < balcony.half - .17 && z > doorZ-.38 && z < balcony.front-.17;
+      if (player.level === 1 && !climbing && !lane && !inside && !onBalcony) return false;
+      if ((player.level === 0 || player.level === 1) && inside) {
+        if (dx > camp.halfWidth-.35 || dz < -camp.halfDepth+.35) return false;
+        if (dz > camp.halfDepth-.35) {
+          const width = player.level === 0 && doorOpen ? doorHalf - .13 : player.level === 1 ? .96 : 0;
+          if (Math.abs(x-doorX) >= width) return false;
+        }
+      }
+      if (player.level === 0 && !climbing && !lane) {
+        const rim = camp.halfWidth + 1.35;
+        if (Math.abs(dx-rim) < .22 && dz > -camp.halfDepth+.15 && z < porch.landing+.21) return false;
+        if (Math.abs(z-porch.landing) < .20 && dx > porch.half-.16 && dx < rim+.19) return false;
+      }
+      if (!climbing && !lane) {
+        if (player.level === 1 && !shelfOpen && Math.abs(x-secretShelf.x) < .32 && Math.abs(z-secretShelf.z) < .79) return false;
+        if (furnishings.some(item => item.level === player.level && x > item.x0-.15 && x < item.x1+.15 &&
+            z > item.z0-.15 && z < item.z1+.15)) return false;
+      }
     }
     const cellX = Math.floor(x / 8), cellZ = Math.floor(z / 8);
     for (let dz = -1; dz <= 1; dz++) {
@@ -2523,10 +3064,16 @@ function start() {
 
   function fieldEye() {
     let floor = ground(player.x, player.z);
-    if (Math.abs(player.x - camp.cabinX) < camp.halfWidth && Math.abs(player.z - camp.cabinZ) < camp.halfDepth + .43) {
-      floor = Math.max(floor, cabinFloor + (player.stairs
-        ? loftHeight * clamp((stairs.south - player.z) / (stairs.south - stairs.north), 0, 1)
-        : loftHeight * player.level));
+    const dx = Math.abs(player.x - camp.cabinX), dz = player.z - camp.cabinZ;
+    const inside = dx < camp.halfWidth && Math.abs(dz) < camp.halfDepth + .40;
+    const onPorch = dx < camp.halfWidth + 1.35 && (player.z >= doorZ && player.z <= porch.landing
+      || dx >= camp.halfWidth && Math.abs(dz) <= camp.halfDepth);
+    if (player.stairs) {
+      const flight = player.stairs;
+      const [bottom,top] = flightEnds(flight);
+      floor = cabinFloor + mix(floorLevels[flight.bottom],floorLevels[flight.top],clamp((player.z-bottom)/(top-bottom),0,1));
+    } else if (player.level !== 0 || inside || onPorch) {
+      floor = cabinFloor + floorLevels[player.level];
     }
     if (Math.abs(player.x - porch.x) < porch.half && player.z >= doorZ && player.z <= porch.bottom) {
       const rise = clamp((porch.bottom - player.z) / (porch.bottom - porch.landing), 0, 1);
@@ -2549,7 +3096,7 @@ function start() {
     if (creature.animal.habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
     if (creature.animal.habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
-      && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 8;
+      && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
 
   function updateWildlife(step) {
@@ -2609,8 +3156,8 @@ function start() {
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
       const oldX = creature.x, oldZ = creature.z;
-      if (inHabitat(creature, x, creature.z) && canWalk(x, creature.z)) creature.x = x;
-      if (inHabitat(creature, creature.x, z) && canWalk(creature.x, z)) creature.z = z;
+      if (inHabitat(creature, x, creature.z) && canWalk(x, creature.z, true)) creature.x = x;
+      if (inHabitat(creature, creature.x, z) && canWalk(creature.x, z, true)) creature.z = z;
       const turn = Math.atan2(Math.sin(yaw - creature.yaw), Math.cos(yaw - creature.yaw));
       creature.yaw += clamp(turn, -step * 7, step * 7);
       creature.moving = Math.hypot(creature.x - oldX, creature.z - oldZ) > .008;
@@ -2678,7 +3225,7 @@ function start() {
     for (let t = .32; t < distance - .18; t += .30) {
       const x = eye[0] + aim[0] * t, y = eye[1] + aim[1] * t, z = eye[2] + aim[2] * t;
       const terrain = ground(x, z);
-      if (y < terrain || (y < terrain + 2.4 && !canWalk(x, z))) return false;
+      if (y < terrain || (y < terrain + 2.4 && !canWalk(x, z, true))) return false;
     }
     return true;
   }
@@ -2821,13 +3368,11 @@ function start() {
         playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || stance === 'crawl');
       }
     }
-    if (Math.abs(player.x - stairs.x) < stairs.half - .17) {
-      if (player.z > stairs.north && player.z < stairs.south) player.stairs = true;
-      else if (player.stairs) {
-        player.level = Number(player.z <= stairs.north);
-        player.stairs = false;
-      }
-    }
+    if (player.stairs && !insideFlight(player.stairs, player.x, player.z)) {
+      const [bottom,top] = flightEnds(player.stairs);
+      player.level = Math.abs(player.z-top) < Math.abs(player.z-bottom) ? player.stairs.top : player.stairs.bottom;
+      player.stairs = null;
+    } else if (!player.stairs) player.stairs = connectedFlight(player.x, player.z) ?? null;
     syncCampButtons();
   }
 
@@ -2916,6 +3461,8 @@ function start() {
     gl.uniform1f(scene.uniforms.uWater, 0);
     gl.uniform1f(scene.uniforms.uWildlife, 0);
     gl.uniform1f(scene.uniforms.uWildlifeShade, 0);
+    gl.uniform1f(scene.uniforms.uOpacity, 1);
+    gl.uniform3f(scene.uniforms.uSceneryOffset, 0, 0, 0);
     if (showingAnimals) {
       const { stageVertices, vertexCount } = selectedAnimal;
       const progress = reducedMotion.matches ? 1 : preview.reveal;
@@ -2942,14 +3489,25 @@ function start() {
           litCamp = campsite.light;
         }
       }
+      let nearestLamp = Infinity, cabinLamp = [0, -110, 0];
+      const nearLodge = visible(camp.cabinX, cabinFloor + 5, camp.cabinZ, 28, 164);
+      if (nearLodge) {
+        for (const lamp of cabinLights) {
+          const gap = (lamp[0]-eye[0])**2 + (lamp[1]-eye[1])**2 + (lamp[2]-eye[2])**2;
+          if (gap >= nearestLamp) continue;
+          nearestLamp = gap;
+          cabinLamp = lamp;
+        }
+      }
       gl.uniform3fv(uniforms.uCabinLight, cabinFire);
-      gl.uniform3fv(uniforms.uBedroomLight, bedroomLight);
+      gl.uniform3fv(uniforms.uBedroomLight, cabinLamp);
       gl.uniform3fv(uniforms.uCampLight, litCamp);
       gl.uniform1f(uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
       for (const section of worldSections) {
         if (visible(...section.center, section.radius, 174)) gl.drawArrays(gl.TRIANGLES, section.start, section.count);
       }
-      for (const prop of [doors[Number(doorOpen)], ...campsites.map(site => site.mesh)]) {
+      const lodgeProps = nearLodge ? [doors[Number(doorOpen)], trapOpen ? cellarRim : cellarCover, shelfDoor[Number(shelfOpen)]] : [];
+      for (const prop of [...lodgeProps, ...campsites.map(site => site.mesh)]) {
         gl.bindBuffer(gl.ARRAY_BUFFER, prop.buffer);
         gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
         gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
@@ -2981,6 +3539,32 @@ function start() {
         gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
       }
       gl.disableVertexAttribArray(scene.normal);
+      if (nearLodge) {
+        gl.uniform1f(uniforms.uWildlife, 0);
+        gl.uniform1f(uniforms.uWildlifeShade, 0);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cabinGlass.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+        gl.uniform1f(uniforms.uOpacity, .21);
+        gl.drawArrays(gl.TRIANGLES, 0, cabinGlass.count);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cabinSmoke.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+        const driftTime = reducedMotion.matches ? 0 : lakeTime;
+        for (const source of smokeSources) {
+          for (let i = 4; i >= 0; i--) {
+            const rise = (driftTime * .44 + i * .83) % 4.15;
+            gl.uniform1f(uniforms.uOpacity, .25 * Math.sin(rise / 4.15 * Math.PI));
+            gl.uniform3f(uniforms.uSceneryOffset, source[0]+rise*.43,source[1]+rise,source[2]+Math.sin(rise)*.20);
+            gl.drawArrays(gl.TRIANGLES, 0, cabinSmoke.count);
+          }
+        }
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
     }
     gl.disableVertexAttribArray(scene.position);
     gl.disableVertexAttribArray(scene.color);
