@@ -13,13 +13,17 @@
   .header-actions { display: flex; gap: 6px; }
   a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
   a:hover, button:hover { background: #31483b; }
-  .gallery-title { position: absolute; top: clamp(64px, 13%, 115px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #17352f; }
+  .gallery-title { position: absolute; top: clamp(58px, 11%, 100px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
-  .gallery-title p { margin: 3px 0 0; }
-  .animals { position: absolute; bottom: clamp(10px, 3vh, 26px); left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(6, auto); gap: 6px; }
-  .animals button[aria-pressed="true"] { background: #f2d883; color: #25382c; border-color: #fff3bd; }
-  @media (max-width: 570px) {
-    .animals { grid-template-columns: repeat(3, minmax(82px, 1fr)); }
+  .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
+  .animals { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(900px, calc(100% - 20px)); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .animals button { min-width: 0; min-height: 48px; padding: 6px 4px; border-color: #8ba4be66; background: #101b29ed; color: #edf4fb; font-size: clamp(11px, 1.7vw, 14px); line-height: 1.15; }
+  .animals button:hover { background: #263a50; }
+  .animals button span { display: block; margin-top: 3px; color: #b8cce2; font-size: 11px; }
+  .animals button[aria-pressed="true"] { background: #f1ca87; color: #192436; border-color: #ffe2ad; }
+  .animals button[aria-pressed="true"] span { color: #433b30; }
+  @media (max-width: 680px) {
+    .animals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     header a, header button { padding: 8px; font-size: 13px; }
   }
   .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
@@ -49,17 +53,10 @@
 </header>
 <section id="gallery" aria-label="Animal preview">
   <div class="gallery-title">
-    <h2 id="animal-name" aria-live="polite">Deer</h2>
-    <p>Drag to turn</p>
+    <h2 id="animal-name" aria-live="polite"></h2>
+    <p id="animal-points"></p>
   </div>
-  <div class="animals" aria-label="Choose an animal">
-    <button type="button" data-animal="deer" aria-pressed="true">Deer</button>
-    <button type="button" data-animal="mouse" aria-pressed="false">Mouse</button>
-    <button type="button" data-animal="bear" aria-pressed="false">Bear</button>
-    <button type="button" data-animal="rabbit" aria-pressed="false">Rabbit</button>
-    <button type="button" data-animal="fox" aria-pressed="false">Fox</button>
-    <button type="button" data-animal="raccoon" aria-pressed="false">Raccoon</button>
-  </div>
+  <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
 <p class="hint desktop" hidden>WASD to move · Drag or use arrows to look</p>
 <div class="touch" hidden>
@@ -103,7 +100,7 @@ function start() {
 
   const sky = program(`
     attribute vec2 aPosition;
-    varying vec2 vScreen;
+    varying mediump vec2 vScreen;
     void main() {
       vScreen = aPosition;
       gl_Position = vec4(aPosition, 0., 1.);
@@ -112,9 +109,28 @@ function start() {
     precision mediump float;
     uniform vec3 uRight, uUp, uForward;
     uniform vec2 uLens;
-    varying vec2 vScreen;
+    uniform float uStorm, uTime, uFlash;
+    varying mediump vec2 vScreen;
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(41.7, 27.1))) * 4375.3);
+    }
     void main() {
       vec3 ray = normalize(uForward + uRight * vScreen.x / uLens.x + uUp * vScreen.y / uLens.y);
+      if (uStorm > .5) {
+        float haze = exp(-abs(vScreen.y + .06) * 3.1);
+        float glow = exp(-length((vScreen - vec2(.21, .24)) * vec2(1.08, 1.8)));
+        float drift = .5 + .5 * sin(5. * vScreen.x + 9. * vScreen.y + uTime * .32
+                         + 1.4 * sin(vScreen.x * 7. - vScreen.y * 8. - uTime * .19));
+        vec3 night = vec3(.031, .052, .092) + vec3(.10, .15, .21) * glow
+                     + vec3(.075, .10, .13) * haze * (.60 + .40 * drift);
+        vec2 rain = vec2((vScreen.x + vScreen.y * .21) * 68., vScreen.y * 12. + uTime * 19.);
+        rain.y += hash(vec2(floor(rain.x), 4.)) * 30.;
+        float drops = step(.925, fract(rain.x)) * smoothstep(.59, .93, fract(rain.y))
+                      * hash(floor(rain));
+        night += vec3(.16, .24, .34) * drops + vec3(.14, .20, .28) * uFlash * (.45 + glow);
+        gl_FragColor = vec4(night, 1.);
+        return;
+      }
       vec3 horizon = vec3(.77, .81, .74);
       vec3 color = mix(horizon, vec3(.33, .61, .69), smoothstep(-.04, .7, ray.y));
       float sun = max(0., dot(ray, normalize(vec3(-.48, .42, -.76))));
@@ -124,13 +140,31 @@ function start() {
     }
   `);
   const world = program(`
-    attribute vec3 aPosition, aColor;
+    attribute vec3 aPosition, aColor, aNormal;
     uniform vec3 uEye, uRight, uUp, uForward;
     uniform vec2 uLens;
-    varying vec3 vColor;
-    varying vec3 vOffset;
+    uniform mediump float uStorm, uTime;
+    uniform float uTurn, uLift, uBreath;
+    varying mediump vec3 vColor;
+    varying mediump vec3 vOffset;
+    varying mediump vec3 vNormal;
+    varying mediump float vHeight;
+    varying mediump float vRadius;
     void main() {
-      vOffset = aPosition - uEye;
+      vec3 position = aPosition;
+      vNormal = aNormal;
+      if (uStorm > .5) {
+        float s = sin(uTurn), c = cos(uTurn);
+        mat2 rotation = mat2(c, s, -s, c);
+        float sway = sin(uTime * 2.8) * uBreath;
+        position.xz = rotation * position.xz;
+        position.y *= 1. + sway;
+        position.y += uLift;
+        vNormal.xz = rotation * vNormal.xz;
+      }
+      vHeight = position.y;
+      vRadius = length(position.xz);
+      vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
                         depth * 1.0005 - .16, depth);
@@ -138,9 +172,29 @@ function start() {
     }
   `, `
     precision mediump float;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius;
     varying vec3 vColor;
     varying vec3 vOffset;
+    varying vec3 vNormal;
+    varying float vHeight;
+    varying float vRadius;
     void main() {
+      if (uStorm > .5) {
+        vec3 normal = normalize(vNormal);
+        vec3 view = normalize(-vOffset);
+        float key = max(0., dot(normal, normalize(vec3(.7, .9, .8))));
+        float back = max(0., dot(normal, normalize(vec3(-.5, .5, -.8))));
+        float rim = pow(1. - max(0., dot(normal, view)), 2.8);
+        vec3 light = vColor * (vec3(.38, .42, .51) + key * vec3(.76, .69, .60))
+                     + vec3(.23, .35, .51) * rim * (.25 + .65 * back + .35 * uFlash);
+        light += uFlash * (.085 + back * .16);
+        float ringLight = exp(-abs(vRadius - uStageRadius * (.40 + uPulse * .58)) * 29.);
+        light += vec3(.22, .53, .80) * ringLight * sin(uPulse * 3.14159) * max(normal.y, 0.);
+        float drift = .50 + .50 * sin(vOffset.x * 1.8 + vOffset.z * .67 + uTime * .72);
+        float fog = exp(-max(0., vHeight + .12) * 2.9) * (.20 + .19 * drift);
+        gl_FragColor = vec4(mix(light, vec3(.22, .32, .43), fog), 1.);
+        return;
+      }
       float fog = smoothstep(25., 165., length(vOffset));
       gl_FragColor = vec4(mix(vColor, vec3(.77, .81, .74), fog), 1.);
     }
@@ -156,18 +210,20 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
       position: gl.getAttribLocation(shader, 'aPosition'),
       color: gl.getAttribLocation(shader, 'aColor'),
+      normal: gl.getAttribLocation(shader, 'aNormal'),
       uniforms
     });
   }
 
   const skyBuffer = upload([-1, -1, 3, -1, -1, 3]);
   const vertices = [];
+  let modelMesh = false;
   const obstacles = [];
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
@@ -208,14 +264,15 @@ function start() {
     return d + (1 - dx) * (b - d) + (1 - dz) * (c - d);
   }
 
-  function triangle(a, b, c, color) {
+  function triangle(a, b, c, color, smoothNormal) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
     const shade = .62 + .44 * light;
     for (const point of [a, b, c]) {
-      vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+      if (modelMesh) vertices.push(...point, ...color, ...(smoothNormal ? smoothNormal(point) : unit([nx, ny, nz])));
+      else vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
     }
   }
 
@@ -250,18 +307,18 @@ function start() {
     });
   }
 
-  function sides(bottom, top, color) {
+  function sides(bottom, top, color, smoothNormal) {
     for (let i = 0; i < bottom.length; i++) {
       const next = (i + 1) % bottom.length;
-      triangle(bottom[i], top[i], bottom[next], color);
-      triangle(bottom[next], top[i], top[next], color);
+      triangle(bottom[i], top[i], bottom[next], color, smoothNormal);
+      triangle(bottom[next], top[i], top[next], color, smoothNormal);
     }
   }
 
-  function cap(edge, center, color, underside = false) {
+  function cap(edge, center, color, underside = false, smoothNormal) {
     for (let i = 0; i < edge.length; i++) {
       const next = (i + 1) % edge.length;
-      triangle(center, edge[underside ? i : next], edge[underside ? next : i], color);
+      triangle(center, edge[underside ? i : next], edge[underside ? next : i], color, smoothNormal);
     }
   }
 
@@ -311,6 +368,7 @@ function start() {
   const worldBuffer = upload(vertices);
   const vertexCount = vertices.length / 6;
   vertices.length = 0;
+  modelMesh = true;
 
   const fur = hex => [16, 8, 0].map(shift => ((hex >> shift) & 255) / 255);
   const ivory = 0xe8d7b2;
@@ -321,19 +379,26 @@ function start() {
     const color = fur(hex);
     const cosine = Math.cos(tilt), sine = Math.sin(tilt);
     const point = (dx, dy, dz) => [x + dx * cosine - dy * sine, y + dx * sine + dy * cosine, z + dz];
+    function normal(p) {
+      const dx = p[0] - x, dy = p[1] - y;
+      const nx = (dx * cosine + dy * sine) / (rx * rx);
+      const ny = (-dx * sine + dy * cosine) / (ry * ry);
+      return unit([nx * cosine - ny * sine, nx * sine + ny * cosine, (p[2] - z) / (rz * rz)]);
+    }
     let previous;
-    for (let band = 1; band <= 5; band++) {
-      const latitude = band * Math.PI / 6 - Math.PI / 2;
+    const bands = 12, segments = 20;
+    for (let band = 1; band < bands; band++) {
+      const latitude = band * Math.PI / bands - Math.PI / 2;
       const ringRadius = Math.cos(latitude);
-      const edge = Array.from({ length: 10 }, (_, index) => {
-        const angle = index * Math.PI / 5;
+      const edge = Array.from({ length: segments }, (_, index) => {
+        const angle = index * 2 * Math.PI / segments;
         return point(rx * ringRadius * Math.cos(angle), ry * Math.sin(latitude), rz * ringRadius * Math.sin(angle));
       });
-      if (previous) sides(previous, edge, color);
-      else cap(edge, point(0, -ry, 0), color, true);
+      if (previous) sides(previous, edge, color, normal);
+      else cap(edge, point(0, -ry, 0), color, true, normal);
       previous = edge;
     }
-    cap(previous, point(0, ry, 0), color);
+    cap(previous, point(0, ry, 0), color, false, normal);
   }
 
   function cross(a, b) {
@@ -347,17 +412,25 @@ function start() {
 
   function branch(start, end, base, tip, hex) {
     const color = fur(hex);
-    const axis = unit(end.map((value, index) => value - start[index]));
+    const delta = end.map((value, index) => value - start[index]);
+    const axis = unit(delta);
     const across = unit(cross(axis, Math.abs(axis[1]) > .8 ? [1, 0, 0] : [0, 1, 0]));
     const around = cross(across, axis);
     function edge(center, radius) {
-      return Array.from({ length: 7 }, (_, index) => {
-        const angle = index * 2 * Math.PI / 7;
+      return Array.from({ length: 12 }, (_, index) => {
+        const angle = index * 2 * Math.PI / 12;
         return center.map((value, i) => value + radius * (across[i] * Math.cos(angle) + around[i] * Math.sin(angle)));
       });
     }
+    function normal(point) {
+      const offset = point.map((value, i) => value - start[i]);
+      const along = offset.reduce((sum, value, i) => sum + value * axis[i], 0);
+      const radial = unit(offset.map((value, i) => value - along * axis[i]));
+      const slope = (base - tip) / Math.hypot(...delta);
+      return unit(radial.map((value, i) => value + axis[i] * slope));
+    }
     const bottom = edge(start, base), top = edge(end, tip);
-    sides(bottom, top, color);
+    sides(bottom, top, color, normal);
     cap(bottom, start, color, true);
     cap(top, end, color);
   }
@@ -511,33 +584,99 @@ function start() {
     eyes(.87, .90, .385, .073);
   }
 
-  const animals = {
-    deer: { build: deer, center: [.10, 1.68, 0], distance: 6.2, stage: 2.30 },
-    mouse: { build: mouse, center: [-.25, .56, .05], distance: 4.0, stage: 2.15 },
-    bear: { build: bear, center: [.13, 1.03, 0], distance: 5.0, stage: 2.28 },
-    rabbit: { build: rabbit, center: [.02, .95, 0], distance: 4.25, stage: 1.55 },
-    fox: { build: fox, center: [-.40, .87, 0], distance: 5.1, stage: 2.60 },
-    raccoon: { build: raccoon, center: [-.45, .60, 0], distance: 4.65, stage: 2.44 }
-  };
-  for (const animal of Object.values(animals)) {
-    const top = ring(0, -.025, 0, animal.stage, 18, .1);
-    const bottom = ring(0, -.34, 0, animal.stage * .95, 18, .1);
-    sides(bottom, top, fur(0x657052));
-    cap(top, [0, -.025, 0], fur(0x9aa678));
-    const shadow = ring(-.18, -.022, 0, animal.stage * .61, 16, .1, 0, .35);
-    cap(shadow, [-.18, -.022, 0], fur(0x7d8960));
+  function elk() {
+    const coat = 0xa97751, mane = 0x553628, lowerLeg = 0x5c4739, antler = 0xdac3a2;
+    part(-.20, 1.77, 0, 1.31, .64, .55, coat);
+    part(-1.23, 1.71, 0, .27, .37, .40, 0xdec499);
+    part(-1.47, 1.79, 0, .17, .10, .16, coat, -.42);
+    part(.72, 2.06, 0, .48, .88, .43, mane, -.37);
+    part(1.11, 2.47, 0, .30, .50, .32, mane, -.42);
+    part(1.25, 2.71, 0, .45, .34, .33, 0x805339, -.10);
+    part(1.58, 2.53, 0, .40, .225, .25, 0xab7e5b, -.25);
+    part(1.88, 2.48, 0, .115, .11, .19, charcoal);
+    eyes(1.42, 2.78, .29, .083);
+    for (const side of [-1, 1]) {
+      const z = .35 * side;
+      branch([.72, 1.62, z], [.70, .79, z], .18, .095, mane);
+      branch([.70, .79, z], [.75, .14, z], .095, .059, lowerLeg);
+      branch([-.97, 1.57, z], [-1.22, .76, z], .24, .095, coat);
+      branch([-1.22, .76, z], [-1.03, .14, z], .095, .060, lowerLeg);
+      part(.80, .105, z, .15, .105, .104, charcoal);
+      part(-.985, .105, z, .15, .105, .104, charcoal);
+      part(1.02, 2.87, .40 * side, .23, .117, .30, coat, .26);
+      part(1.08, 2.95, .44 * side, .152, .056, .205, 0xaf8774, .23);
+      const rack = [[1.14, 2.93, .19], [.95, 3.26, .37], [.52, 3.54, .69], [.02, 3.83, .93], [-.39, 4.12, 1.10]]
+        .map(([x, y, spread]) => [x, y, spread * side]);
+      const radii = [.10, .084, .062, .039, .009];
+      for (let i = 0; i < rack.length - 1; i++) branch(rack[i], rack[i + 1], radii[i], radii[i + 1], antler);
+      branch(rack[1], [1.35, 3.59, .45 * side], .055, .010, antler);
+      branch(rack[2], [.73, 3.98, .76 * side], .047, .009, antler);
+      branch(rack[3], [.13, 4.21, 1.01 * side], .030, .008, antler);
+    }
+  }
+
+  function mountainLion() {
+    const coat = 0xb18c63, shade = 0x94704f, muzzle = 0xe8d4b3;
+    part(-.31, 1.01, 0, 1.22, .48, .44, coat);
+    part(-.19, .83, 0, .91, .36, .35, 0xd0ad82);
+    part(.62, 1.16, 0, .60, .45, .42, coat, .18);
+    part(1.13, 1.37, 0, .50, .36, .39, coat);
+    part(1.44, 1.25, 0, .35, .21, .29, muzzle);
+    part(1.70, 1.32, 0, .10, .095, .145, 0x573836);
+    const tail = [[-1.30, 1.12, 0], [-1.66, .94, .06], [-2.02, .69, .17], [-2.36, .55, .34], [-2.62, .58, .55], [-2.78, .71, .73]];
+    const widths = [.18, .15, .125, .105, .088, .066];
+    for (let i = 0; i < tail.length - 1; i++) {
+      branch(tail[i], tail[i + 1], widths[i], widths[i + 1], i >= 3 ? shade : coat);
+      part(...tail[i + 1], widths[i + 1], widths[i + 1], widths[i + 1], i >= 3 ? shade : coat);
+    }
+    eyes(1.39, 1.46, .327, .078);
+    for (const side of [-1, 1]) {
+      const z = .30 * side;
+      part(.99, 1.66, z, .16, .205, .145, shade, .21);
+      part(1.07, 1.70, z * 1.13, .105, .126, .105, 0xbca08c, .21);
+      part(1.50, 1.225, z * .44, .21, .133, .155, muzzle);
+      part(.64, .64, z, .205, .50, .172, coat, -.16);
+      branch([.71, .52, z], [.73, .13, z], .125, .085, shade);
+      part(-1.04, .78, z, .34, .43, .235, coat, .29);
+      branch([-1.20, .65, z], [-.87, .14, z], .15, .086, shade);
+      part(.81, .095, z, .218, .095, .133, coat);
+      part(-.79, .095, z, .225, .095, .134, coat);
+    }
+  }
+
+  const animals = [
+    { name: 'Mountain lion', points: 120, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
+    { name: 'Elk', points: 100, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', points: 80, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Deer', points: 60, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
+    { name: 'Fox', points: 40, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', points: 30, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 },
+    { name: 'Rabbit', points: 20, build: rabbit, center: [.02, .95, 0], distance: 4.85, stage: 1.55 },
+    { name: 'Mouse', points: 10, build: mouse, center: [-.25, .56, .05], distance: 4.6, stage: 2.15 }
+  ];
+  for (const animal of animals) {
+    const top = ring(0, -.025, 0, animal.stage, 48, .1);
+    const bevel = ring(0, -.11, 0, animal.stage * 1.025, 48, .1);
+    const bottom = ring(0, -.34, 0, animal.stage * .95, 48, .1);
+    sides(bottom, bevel, fur(0x263343));
+    sides(bevel, top, fur(0x485c70));
+    cap(top, [0, -.025, 0], fur(0x3d4e5e));
+    const shadow = ring(-.15, -.022, 0, animal.stage * .57, 40, .1, 0, .40);
+    cap(shadow, [-.15, -.022, 0], fur(0x303c4b));
+    animal.stageVertices = vertices.length / 9;
     animal.build();
     animal.buffer = upload(vertices);
-    animal.vertexCount = vertices.length / 6;
+    animal.vertexCount = vertices.length / 9;
     vertices.length = 0;
   }
 
   const player = { x: trail(6), z: 6, yaw: -.48, pitch: -.015 };
-  const preview = { yaw: -.56, pitch: -.16, spinning: true };
-  const animalButtons = [...document.querySelectorAll('[data-animal]')];
+  const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0 };
+  const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
+  const animalPoints = document.querySelector('#animal-points');
   const forestControls = document.querySelectorAll('.desktop, .touch');
-  let selectedAnimal = animals.deer;
+  let selectedAnimal = animals[0];
   let showingAnimals = true;
   const keys = new Set();
   const touches = new Map();
@@ -546,6 +685,7 @@ function start() {
   let lookY = 0;
   let paused = false;
   const touchMode = matchMedia('(pointer: coarse)');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const updateTouchMode = () => { document.body.dataset.touch = touchMode.matches; };
   updateTouchMode();
   touchMode.addEventListener('change', updateTouchMode);
@@ -567,16 +707,28 @@ function start() {
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
   });
 
-  for (const button of animalButtons) {
-    button.addEventListener('click', () => {
-      selectedAnimal = animals[button.dataset.animal];
-      animalName.textContent = button.textContent;
-      for (const option of animalButtons) option.setAttribute('aria-pressed', option === button);
-      preview.yaw = -.56;
-      preview.pitch = -.16;
-      preview.spinning = true;
-    });
+  function selectAnimal(animal) {
+    selectedAnimal = animal;
+    animalName.textContent = animal.name;
+    animalPoints.textContent = animal.points + ' points · Drag to turn';
+    for (const option of animals) option.button.setAttribute('aria-pressed', option === animal);
+    preview.yaw = -.60;
+    preview.pitch = -.18;
+    preview.reveal = 0;
   }
+
+  for (const animal of animals) {
+    const button = document.createElement('button');
+    const points = document.createElement('span');
+    button.type = 'button';
+    button.textContent = animal.name;
+    points.textContent = animal.points + ' pts';
+    button.append(points);
+    button.addEventListener('click', () => selectAnimal(animal));
+    animalList.append(button);
+    animal.button = button;
+  }
+  selectAnimal(selectedAnimal);
 
   function setPaused(value) {
     paused = value;
@@ -609,14 +761,18 @@ function start() {
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   });
   canvas.addEventListener('pointermove', event => {
     if (drag?.id !== event.pointerId) return;
     lookX += event.clientX - drag.x;
     lookY += event.clientY - drag.y;
+    drag.travel += Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y);
     drag.x = event.clientX;
     drag.y = event.clientY;
+  });
+  canvas.addEventListener('pointerup', event => {
+    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) preview.reveal = 0;
   });
   canvas.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId) drag = null;
@@ -647,8 +803,9 @@ function start() {
     lookX = 0;
     lookY = 0;
     if (showingAnimals) {
-      if (horizontal || vertical) preview.spinning = false;
-      preview.yaw += horizontal + (preview.spinning ? step * .29 : 0);
+      preview.reveal = Math.min(1, preview.reveal + step / 1.22);
+      preview.stormTime = (preview.stormTime + step) % 60;
+      preview.yaw += horizontal;
       preview.pitch = clamp(preview.pitch + vertical, -.72, -.055);
       return;
     }
@@ -681,15 +838,21 @@ function start() {
     const up = [-sy * sp, cp, cy * sp];
     const forward = [sy * cp, sp, -cy * cp];
     const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+    const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
+    const flashPhase = stormTime % 12 - 8.2;
+    const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
 
     function camera(shader) {
       gl.useProgram(shader);
-      const { uniforms, position, color } = locations.get(shader);
+      const { uniforms, position, color, normal } = locations.get(shader);
       gl.uniform3fv(uniforms.uRight, right);
       gl.uniform3fv(uniforms.uUp, up);
       gl.uniform3fv(uniforms.uForward, forward);
       gl.uniform2f(uniforms.uLens, verticalLens * height / width, verticalLens);
-      return { uniforms, position, color };
+      gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
+      gl.uniform1f(uniforms.uTime, stormTime);
+      gl.uniform1f(uniforms.uFlash, flash);
+      return { uniforms, position, color, normal };
     }
 
     gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -703,20 +866,42 @@ function start() {
 
     gl.enable(gl.DEPTH_TEST);
     const scene = camera(world);
+    const stride = showingAnimals ? 36 : 24;
+    gl.enableVertexAttribArray(scene.position);
+    gl.enableVertexAttribArray(scene.color);
     if (showingAnimals) {
       const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
       const eye = selectedAnimal.center.map((value, axis) => value - distance * forward[axis]);
       gl.uniform3fv(scene.uniforms.uEye, eye);
       gl.bindBuffer(gl.ARRAY_BUFFER, selectedAnimal.buffer);
+      gl.enableVertexAttribArray(scene.normal);
+      gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, stride, 24);
     } else {
       gl.uniform3f(scene.uniforms.uEye, player.x, ground(player.x, player.z) + 1.66, player.z);
       gl.bindBuffer(gl.ARRAY_BUFFER, worldBuffer);
     }
-    gl.enableVertexAttribArray(scene.position);
-    gl.enableVertexAttribArray(scene.color);
-    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 24, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, showingAnimals ? selectedAnimal.vertexCount : vertexCount);
+    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
+    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, stride, 12);
+    gl.uniform1f(scene.uniforms.uTurn, 0);
+    gl.uniform1f(scene.uniforms.uLift, 0);
+    gl.uniform1f(scene.uniforms.uBreath, 0);
+    if (showingAnimals) {
+      const { stageVertices, vertexCount } = selectedAnimal;
+      const progress = reducedMotion.matches ? 1 : preview.reveal;
+      gl.uniform1f(scene.uniforms.uPulse, progress);
+      gl.uniform1f(scene.uniforms.uStageRadius, selectedAnimal.stage);
+      gl.drawArrays(gl.TRIANGLES, 0, stageVertices);
+      const spin = progress * progress * (3 - 2 * progress);
+      const lift = Math.sin(Math.PI * progress) ** 2 * .48;
+      gl.uniform1f(scene.uniforms.uPulse, 0);
+      gl.uniform1f(scene.uniforms.uTurn, spin * 2 * Math.PI);
+      gl.uniform1f(scene.uniforms.uLift, lift);
+      gl.uniform1f(scene.uniforms.uBreath, reducedMotion.matches ? 0 : .013);
+      gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+      gl.disableVertexAttribArray(scene.normal);
+    } else {
+      gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    }
     gl.disableVertexAttribArray(scene.position);
     gl.disableVertexAttribArray(scene.color);
   }
