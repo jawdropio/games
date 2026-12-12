@@ -522,16 +522,16 @@ function start() {
   let modelMesh = false;
   const obstacles = [];
   const trees = [];
-  const mapEdge = 112;
+  const mapEdge = 416;
   const mapSpan = mapEdge * 2;
   const mountainEdge = -mapEdge + mapSpan * 3 / 7;
-  const lake = { x: 0, z: 0, radiusX: 70, radiusZ: 58, level: .65 };
-  const island = { x: 0, z: 0, radiusX: 52, radiusZ: 46 };
-  const grassField = { x: 76, z: 27, radiusX: 22, radiusZ: 17 };
+  const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
+  const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
+  const grassField = { x: 137, z: 248, radiusX: 33, radiusZ: 22 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
-  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 91 * Math.exp(-((z / 60) ** 2));
-  const camp = { x: trail(76), z: 76, cabinX: trail(76) + 12.5, cabinZ: 64, halfWidth: 5.9, halfDepth: 5.0, padHeight: .86 };
+  const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
+  const camp = { x: trail(360), z: 360, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 5.9, halfDepth: 5.0, padHeight: .86 };
   const doorX = camp.cabinX - .67;
   const doorZ = camp.cabinZ + camp.halfDepth;
   const loftHeight = 2.9;
@@ -544,13 +544,15 @@ function start() {
   const bedroomLight = [camp.cabinX + 4.02, 0, camp.cabinZ - 3.66];
   const furnishings = [];
   let cabinFloor = 0;
-  const grid = 2;
+  const grid = 4;
   const gridWidth = mapSpan / grid + 1;
   const elevations = new Float32Array(gridWidth * gridWidth).fill(NaN);
-  const sectorSize = 32;
+  const sectorSize = 48;
   const sectors = new Map();
   const obstacleCells = new Map();
   const islandTrees = [];
+  const shadeCells = new Map();
+  const shadeCellSize = 16;
   let seed = 18247;
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -572,13 +574,23 @@ function start() {
     return value - Math.floor(value);
   }
 
-  const pineSpacing = 6.2;
+  const pineSpacing = 11.2;
   for (let z = -island.radiusZ + 2; z <= island.radiusZ - 2; z += pineSpacing) {
     for (let x = -island.radiusX + 2; x <= island.radiusX - 2; x += pineSpacing) {
-      const tx = x + (patchNoise(x, z) - .5) * 2.1;
-      const tz = z + (patchNoise(z, -x) - .5) * 2.1;
-      if (shoreline(tx, tz, island) < -2.1 && islandTrees.every(tree => Math.hypot(tree.x - tx, tree.z - tz) >= 5)) {
-        islandTrees.push({x: tx, z: tz, height: 9.7 + 6.3 * patchNoise(tz, tx)});
+      const tx = x + (patchNoise(x, z) - .5) * 3.2;
+      const tz = z + (patchNoise(z, -x) - .5) * 3.2;
+      if (shoreline(tx, tz, island) < -4) {
+        const height = 12 + 9 * patchNoise(tz, tx);
+        islandTrees.push({ x: tx, z: tz, height });
+        const shadeX = tx + 1.5, shadeZ = tz + 1.8, radius = height * .48;
+        const shadow = { x: shadeX, z: shadeZ, radiusSquared: radius ** 2 };
+        for (let col = Math.floor((shadeX - radius) / shadeCellSize); col <= Math.floor((shadeX + radius) / shadeCellSize); col++) {
+          for (let row = Math.floor((shadeZ - radius) / shadeCellSize); row <= Math.floor((shadeZ + radius) / shadeCellSize); row++) {
+            const key = `${col},${row}`;
+            if (!shadeCells.has(key)) shadeCells.set(key, []);
+            shadeCells.get(key).push(shadow);
+          }
+        }
       }
     }
   }
@@ -587,10 +599,10 @@ function start() {
     const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
     const floor = 1.3 + .55 * Math.sin(z * .085) + .24 * Math.sin(z * .18);
     const bumps = .78 * Math.sin(x * .19 + z * .08) + .64 * Math.cos(z * .23 - x * .13);
-    const mountains = clamp((mountainEdge - z) / 25, 0, 1);
-    const range = 12 + hill(x, z, -57, -53, 26, 24) + hill(x, z, 48, -55, 36, 28)
-      + hill(x, z, -76, -94, 50, 29) + hill(x, z, -25, -90, 36, 21)
-      + hill(x, z, 24, -97, 51, 27) + hill(x, z, 82, -94, 47, 27);
+    const mountains = clamp((mountainEdge - z) / 68, 0, 1);
+    const range = 12 + hill(x, z, -270, -240, 42, 80) + hill(x, z, 242, -226, 47, 88)
+      + hill(x, z, -310, -347, 65, 83) + hill(x, z, -111, -345, 50, 69)
+      + hill(x, z, 93, -362, 66, 78) + hill(x, z, 305, -347, 59, 87);
     const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
     const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
     const bank = shoreline(x, z, lake);
@@ -601,7 +613,9 @@ function start() {
       return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
-    const woodedRise = lake.level - shoreline(x, z, island) * .29;
+    const inland = -shoreline(x, z, island);
+    const hills = 3.8 * Math.sin(x * .026) * Math.cos(z * .034) + 2.5 * Math.sin(x * .042 + z * .011);
+    const woodedRise = lake.level + inland * (inland < 0 ? .29 : .155) + hills * clamp((inland - 7) / 44, 0, 1);
     return Math.max(bed, woodedRise);
   }
 
@@ -672,7 +686,7 @@ function start() {
     const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
       ? clamp((2.4 - Math.abs(z - porch.bottom)) / 1.2, 0, 1)
       : 0;
-    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((3 - distance) / 1.1, 0, 1) : 0);
+    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
     const color = wooded ? [.22 + noise, .38 + noise, .235 + noise]
@@ -680,13 +694,14 @@ function start() {
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     let shade = 0;
     if (wooded) {
-      for (const tree of islandTrees) {
-        const distance = (x - tree.x - 1.1) ** 2 + (z - tree.z - 1.3) ** 2;
-        shade = Math.max(shade, .52 * clamp(1 - distance / (tree.height * .31) ** 2, 0, 1));
+      const shadows = shadeCells.get(`${Math.floor(x / shadeCellSize)},${Math.floor(z / shadeCellSize)}`);
+      for (const tree of shadows ?? []) {
+        const distance = (x - tree.x) ** 2 + (z - tree.z) ** 2;
+        shade = Math.max(shade, .53 * clamp(1 - distance / tree.radiusSquared, 0, 1));
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const stone = wooded ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
     triangle(a, b, c, color.map((value, i) => mix(mix(mix(value * (1 - shade), dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
@@ -1002,9 +1017,9 @@ function start() {
   placeScenery(camp.cabinX, camp.cabinZ, buildCabin);
   const placePine = (x, z, height, islandPine) => placeScenery(x, z, () => pine(x, z, height, islandPine));
   const placeRock = (x, z, size) => placeScenery(x, z, () => rock(x, z, size));
-  placePine(camp.x - 11, 67, 7.3);
-  placePine(camp.cabinX + 12, 61, 6.4);
-  placeRock(trail(71) - 4.8, 71, 1.24);
+  placePine(camp.x - 11, camp.cabinZ + 3, 7.3);
+  placePine(camp.cabinX + 12, camp.cabinZ - 3, 6.4);
+  placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
@@ -1033,11 +1048,11 @@ function start() {
         [bx + dz * width, y, bz - dx * width], color);
     }
   }
-  for (let z = mountainEdge + 1; z < mapEdge - 2; z += 2.4) {
-    for (let x = -mapEdge + 2; x < mapEdge - 2; x += 2.4) {
-      const gx = x + (patchNoise(x, z) - .5) * 2.1;
-      const gz = z + (patchNoise(z, x) - .5) * 2.1;
-      if (shoreline(gx, gz, lake) < .3 || Math.abs(gx - trail(gz)) < 3.2 ||
+  for (let z = mountainEdge + 1; z < mapEdge - 2; z += 5.6) {
+    for (let x = -mapEdge + 2; x < mapEdge - 2; x += 5.6) {
+      const gx = x + (patchNoise(x, z) - .5) * 5.1;
+      const gz = z + (patchNoise(z, x) - .5) * 5.1;
+      if (shoreline(gx, gz, lake) < .3 || Math.abs(gx - trail(gz)) < 4.8 ||
           Math.hypot(gx - camp.cabinX, gz - camp.cabinZ) < 9 || shoreline(gx, gz, grassField) < 0) continue;
       if (patchNoise(gx, gz) > .48) placeScenery(gx, gz, () => grass(gx, gz, .22 + .23 * random(), 3));
     }
@@ -1074,12 +1089,14 @@ function start() {
   }
   sectors.clear();
   const worldBuffer = upload(worldData);
-  for (let z = lake.z - lake.radiusZ - 5; z < lake.z + lake.radiusZ + 5; z += 2) {
-    for (let x = lake.x - lake.radiusX - 5; x < lake.x + lake.radiusX + 5; x += 2) {
-      if (shoreline(x + 1, z + 1, lake) > 2.6) continue;
-      const a = [x, lake.level, z], b = [x, lake.level, z + 2];
-      const c = [x + 2, lake.level, z], d = [x + 2, lake.level, z + 2];
-      const shallow = clamp(1 - (lake.level - elevation(x + 1, z + 1)) / 3.1, 0, 1);
+  const waterGrid = 8;
+  for (let z = lake.z - lake.radiusZ - waterGrid; z < lake.z + lake.radiusZ + waterGrid; z += waterGrid) {
+    for (let x = lake.x - lake.radiusX - waterGrid; x < lake.x + lake.radiusX + waterGrid; x += waterGrid) {
+      const midX = x + waterGrid / 2, midZ = z + waterGrid / 2;
+      if (shoreline(midX, midZ, lake) > waterGrid * .85 || shoreline(midX, midZ, island) < -waterGrid * .92) continue;
+      const a = [x, lake.level, z], b = [x, lake.level, z + waterGrid];
+      const c = [x + waterGrid, lake.level, z], d = [x + waterGrid, lake.level, z + waterGrid];
+      const shallow = clamp(1 - (lake.level - elevation(midX, midZ)) / 3.1, 0, 1);
       const color = [.12 + shallow * .14, .36 + shallow * .17, .48 + shallow * .10];
       triangle(a, b, c, color);
       triangle(c, b, d, color);
@@ -1198,7 +1215,7 @@ function start() {
     context.setLineDash([]);
 
     for (const tree of trees) {
-      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height * .54;
+      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / mapSpan * mapSize * .27;
       context.fillStyle = '#253f30';
       context.beginPath();
       context.arc(x + 1, z + 1, size, 0, Math.PI * 2);
@@ -1220,14 +1237,14 @@ function start() {
       context.fillText(text, mapX(x), mapZ(z));
     }
     label('Wooded island', island.x, island.z);
-    label('Lake', 14, 51);
-    label('Lakeside plains', 43, 76);
+    label('Lake', 42, 197);
+    label('Lakeside plains', 230, 283);
     label('Tall grass', grassField.x, grassField.z);
-    label('Mountains', 33, -54);
-    label('N ↑', 96, -97);
+    label('Mountains', 102, -301);
+    label('N ↑', mapEdge - 32, -mapEdge + 34);
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
-    label('Camp', camp.cabinX - 10, camp.cabinZ + 20);
+    label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
     return artwork;
   }
 
@@ -1712,14 +1729,14 @@ function start() {
   };
   const player = { ...campStart };
   const antlerMeshes = new Map();
-  const packs = [{ x: 40, z: 55, phase: .25 }, { x: -68, z: 23, phase: 3.2 }];
+  const packs = [{ x: 157, z: 259, phase: .25 }, { x: -138, z: 258, phase: 3.2 }];
   const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
     makeWildlife(wolf, pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
   ));
   for (const [build, x, z] of [
-    [bear, 19, 19], [elk, -28, 5], [moose, -5, -30],
-    [deer, 73, 24], [deer, 84, 31], [fox, -78, 19], [raccoon, -58, 49],
-    [mountainLion, trail(-65), -65]
+    [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
+    [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
+    [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273]
   ]) wildlife.push(makeWildlife(build, x, z, 0, null));
 
   function makeWildlife(build, x, z, slot, pack) {
