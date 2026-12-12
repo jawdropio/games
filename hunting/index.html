@@ -80,7 +80,20 @@
   .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
   .field-stock p { margin: 0; padding: 7px 10px; border: 1px solid #fff6df55; border-radius: 8px; background: #192e27ed; color: #ffda8b; font-weight: 700; }
   #ammo-shop { font-size: 13px; border-color: #f1ca87aa; }
-  #grab-tent, #sleep { font-size: 13px; }
+  #grab-tent, #sleep, #cabin-door, #gear-shop { font-size: 13px; }
+  .trail-actions { position: absolute; right: 14px; bottom: 59px; display: grid; grid-template-columns: repeat(2, max-content); justify-content: end; gap: 5px; }
+  .trail-actions button { padding: 6px 9px; font-size: 12px; }
+  .trail-actions button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
+  .touch-modes { display: none; }
+  body[data-touch="true"] .touch-modes { display: contents; }
+  body[data-touch="true"] .trail-actions { bottom: 94px; }
+  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
+  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
+  .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
+  .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
+  .field-stock, .trail-actions, .movement, #pause { z-index: 1; }
+  .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
+  .gear-buy:disabled { opacity: .55; cursor: default; }
   .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
@@ -120,7 +133,7 @@
 </style>
 </head>
 <body>
-<canvas id="world" aria-label="3D animal preview"></canvas>
+<canvas id="world" aria-label="3D animal preview" tabindex="-1"></canvas>
 <section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
   <div class="map-frame">
     <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
@@ -155,16 +168,17 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WASD to move · Click to aim · Click again to shoot</p>
+<p class="hint desktop" hidden>WAS/F to move · Enter scope · C crawl · D crouch · X sprint</p>
 <div class="touch" hidden>
   <div class="movement" aria-label="Movement controls">
     <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
     <button type="button" data-key="KeyA" aria-label="Move left">←</button>
     <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
-    <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+    <button type="button" data-key="KeyF" aria-label="Move right">→</button>
   </div>
   <p class="hint">Drag to look · Tap to shoot</p>
 </div>
+<div class="scope-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
 <p class="field-message" role="status" hidden></p>
 <div class="sleep-shade" role="status" hidden>Resting…</div>
@@ -172,9 +186,22 @@
   <p id="field-stock"></p>
     <p id="player-condition"></p>
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
+  <button id="cabin-door" type="button">Open door (G)</button>
+  <button id="gear-shop" type="button">Buy gear</button>
   <button id="grab-tent" type="button">Grab tent (G)</button>
   <button id="sleep" type="button">Sleep (R)</button>
 </aside>
+<div class="trail-actions" aria-label="Trail actions" hidden>
+  <button id="animal-call" type="button">Call (H)</button>
+  <button id="pitch-tent" type="button">Pitch tent (T)</button>
+  <button id="change-light" type="button">Wait for night</button>
+  <div class="touch-modes">
+    <button id="scope" type="button" aria-pressed="false">Scope</button>
+    <button id="crawl" type="button" aria-pressed="false">Crawl</button>
+    <button id="crouch" type="button" aria-pressed="false">Crouch</button>
+    <button id="sprint" type="button" aria-pressed="false">Sprint</button>
+  </div>
+</div>
 <button id="pause" type="button" hidden>Pause</button>
 <dialog id="menu">
   <h2>Paused</h2>
@@ -287,7 +314,7 @@ function start() {
     precision mediump float;
     uniform vec3 uRight, uUp, uForward, uEye;
     uniform vec2 uLens;
-    uniform float uStorm, uTime, uFlash;
+    uniform float uStorm, uTime, uFlash, uNight;
     varying mediump vec2 vScreen;
     ${fogShader}
     void main() {
@@ -308,6 +335,13 @@ function start() {
       float sun = max(0., dot(ray, normalize(vec3(-.48, .42, -.76))));
       color = mix(color, vec3(1., .76, .46), pow(sun, 20.) * .32);
       color = mix(color, vec3(1., .92, .73), smoothstep(.9984, .9989, sun));
+      vec3 darkness = mix(vec3(.15, .23, .33), vec3(.026, .054, .115), smoothstep(-.07, .64, ray.y));
+      float moon = max(0., dot(ray, normalize(vec3(.49, .45, -.72))));
+      darkness += vec3(.66, .75, .89) * (pow(moon, 27.) * .17 + smoothstep(.9987, .999, moon));
+      vec2 stars = ray.xz * 120.;
+      float sparkle = smoothstep(.975, 1., fogHash(floor(stars))) * (1. - smoothstep(.055, .14, length(fract(stars) - .5)));
+      darkness += sparkle * smoothstep(.03, .28, ray.y) * .8;
+      color = mix(color, darkness, uNight);
       gl_FragColor = vec4(color, 1.);
     }
   `);
@@ -348,7 +382,7 @@ function start() {
         position += uAnimalPosition;
       }
       vRadius = length(position.xz);
-      vGrainPosition = aPosition;
+      vGrainPosition = uWildlife > .5 ? position : aPosition;
       vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
@@ -358,7 +392,8 @@ function start() {
   `, `
     precision mediump float;
     uniform vec3 uEye;
-    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat, uWater, uLakeTime, uNight;
+    uniform vec3 uCabinLight, uBedroomLight, uCampLight;
     varying vec3 vColor;
     varying vec3 vOffset;
     varying vec3 vNormal;
@@ -418,7 +453,13 @@ function start() {
         color = mix(color, vec3(.53, .73, .76), .43 * glancing);
         color += vec3(.16, .21, .20) * flecks * (.35 + glancing);
       }
-      gl_FragColor = vec4(mix(color, vec3(.77, .81, .74), fog), 1.);
+      vec3 nightTint = vec3(.38, .48, .67);
+      color *= mix(vec3(1.), nightTint, uNight);
+      float hearth = exp(-length(vGrainPosition - uCabinLight) * .41);
+      float bedside = exp(-length(vGrainPosition - uBedroomLight) * .75) * .65;
+      float campsite = exp(-length(vGrainPosition - uCampLight) * .58);
+      color += vec3(.56, .30, .12) * ((hearth + campsite) * (.84 + .08 * sin(uLakeTime * 14.) + .08 * sin(uLakeTime * 29.)) + bedside);
+      gl_FragColor = vec4(mix(color, mix(vec3(.77, .81, .74), vec3(.14, .20, .29), uNight), fog), 1.);
     }
   `);
 
@@ -432,7 +473,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalPosition']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalPosition', 'uNight', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -456,10 +497,17 @@ function start() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
-  const camp = { x: trail(52), z: 52, cabinX: trail(52) + 9.4, cabinZ: 43.5, halfWidth: 3.4, halfDepth: 2.65 };
-  const doorX = camp.cabinX - .92;
-  const bed = { x: camp.cabinX - 1.87, z: camp.cabinZ - 1.11 };
-  const tentRack = { x: camp.cabinX + 1.68, z: camp.cabinZ + 1.03 };
+  const camp = { x: trail(54), z: 54, cabinX: trail(54) + 12.5, cabinZ: 42, halfWidth: 5.9, halfDepth: 5.0 };
+  const doorX = camp.cabinX - .67;
+  const doorZ = camp.cabinZ + camp.halfDepth;
+  const loftHeight = 2.9;
+  const stairs = { x: camp.cabinX - 3.94, south: camp.cabinZ + 2.95, north: camp.cabinZ - 2.95, half: .74 };
+  const bed = { x: camp.cabinX + 2.76, z: camp.cabinZ - 2.55, level: 1 };
+  const tentRack = { x: camp.cabinX + 1.28, z: camp.cabinZ - 3.92, level: 0 };
+  const gearDesk = { x: camp.cabinX + 3.85, z: camp.cabinZ + 3.32, level: 0 };
+  const cabinFire = [camp.cabinX - 1.66, 0, camp.cabinZ - 4.22];
+  const bedroomLight = [camp.cabinX + 4.02, 0, camp.cabinZ - 3.66];
+  const furnishings = [];
   let cabinFloor = 0;
   const grid = 2;
   let seed = 18247;
@@ -534,7 +582,7 @@ function start() {
     const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
     const cabinFront = camp.cabinZ + camp.halfDepth;
     const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
-      ? clamp((2.4 - Math.abs(z - cabinFront - 1.5)) / 1.2, 0, 1)
+      ? clamp((2.4 - Math.abs(z - cabinFront - 3.4)) / 1.2, 0, 1)
       : 0;
     const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((3 - distance) / 1.1, 0, 1) : 0);
     const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
@@ -585,6 +633,13 @@ function start() {
     const trunk = [ .36, .26, .16 ];
     const bark = height * .049;
     sides(ring(x, y - .4, z, bark, 7, angle), ring(x, y + height * .78, z, bark * .65, 7, angle), trunk);
+    for (let root = 0; root < 5; root++) {
+      const turn = angle + root * Math.PI * .4;
+      const dx = Math.cos(turn) * bark, dz = Math.sin(turn) * bark;
+      triangle([x - dz * .50, y + bark * 2.3, z + dx * .50],
+        [x + dx * 3.2, ground(x + dx * 3.2, z + dz * 3.2) + .055, z + dz * 3.2],
+        [x + dz * .50, y + .07, z - dx * .50], [.29, .21, .135]);
+    }
     const tint = random() * .075;
     for (let tier = 0; tier < 3; tier++) {
       const baseY = y + height * (.22 + tier * .20);
@@ -593,6 +648,14 @@ function start() {
       const needles = [.14 + tint + tier * .021, .32 + tint + tier * .037, .23 + tint];
       cap(base, tip, needles);
       cap(base, [x, baseY + height * .02, z], needles, true);
+      for (let branch = 0; branch < base.length; branch++) {
+        const point = base[branch], next = base[(branch + 1) % base.length];
+        const dx = point[0] - x, dz = point[2] - z;
+        const fringe = [x + dx * 1.19, baseY - height * (.024 + .013 * (branch % 3)), z + dz * 1.19];
+        triangle(point, fringe, next, needles.map((channel, i) => channel + (i === 1 ? .044 : .025)));
+        const shoulder = [(point[0] + tip[0]) * .5, (point[1] + tip[1]) * .5, (point[2] + tip[2]) * .5];
+        triangle(point, shoulder, fringe, needles);
+      }
     }
     obstacles.push({ x, z, radius: bark + .13 });
     trees.push({ x, z, height });
@@ -618,15 +681,36 @@ function start() {
     cap(top, [(x0 + x1) / 2, y1, (z0 + z1) / 2], color);
   }
 
+  function buildProp(builder) {
+    modelMesh = false;
+    builder();
+    const prop = { buffer: upload(vertices), count: vertices.length / 6 };
+    vertices.length = 0;
+    modelMesh = true;
+    return prop;
+  }
+
+  function flames(x, y, z, size) {
+    const red = [1, .34, .08], gold = [1, .75, .19];
+    const base = ring(x, y, z, size * .49, 6, .35);
+    cap(base, [x + size * .14, y + size * 1.25, z], red);
+    cap(ring(x, y + size * .07, z, size * .28, 6, .35), [x - size * .08, y + size * .73, z], gold);
+  }
+
+  function furniture(level, x0, z0, x1, z1) {
+    furnishings.push({ level, x0, z0, x1, z1 });
+  }
+
   function buildCabin() {
     const { cabinX: x, cabinZ: z, halfWidth, halfDepth } = camp;
     const left = x - halfWidth, right = x + halfWidth;
     const back = z - halfDepth, front = z + halfDepth;
     const corners = [ground(left, back), ground(left, front), ground(right, back), ground(right, front)];
-    const base = Math.max(...corners) + .07;
+    const base = Math.max(...corners) + .75;
     cabinFloor = base + .16;
-    const eave = base + 2.98;
-    const peak = eave + 1.52;
+    cabinFire[1] = cabinFloor + .72;
+    const eave = base + 6.15;
+    const peak = eave + 2.28;
     const stone = [.34, .34, .31], timber = [.46, .29, .16], trim = [.30, .18, .105];
     box(left - .07, Math.min(...corners) - .31, back - .07, right + .07, base + .16, front + .07, stone);
 
@@ -649,7 +733,7 @@ function start() {
       cap(b, lengthwise ? [end, y, cross] : [cross, y, end], endGrain);
     }
 
-    for (let row = 0; row < 9; row++) {
+    for (let row = 0; row < 19; row++) {
       const y = base + .24 + row * .318;
       const tint = row % 3 * .035;
       const color = timber.map(channel => channel + tint);
@@ -679,8 +763,8 @@ function start() {
       triangle(top, r, rb, slate);
       triangle(top, rb, topBack, slate);
     }
-    box(x + 1.65, eave + .38, z - .83, x + 2.30, peak + .38, z - .23, stone);
-    box(x + 1.57, peak + .30, z - .91, x + 2.38, peak + .53, z - .15, [.28, .27, .25]);
+    box(cabinFire[0] - .48, eave - .3, back + .28, cabinFire[0] + .48, peak + .38, back + 1.17, stone);
+    box(cabinFire[0] - .57, peak + .30, back + .20, cabinFire[0] + .57, peak + .53, back + 1.25, [.28, .27, .25]);
 
     for (const side of [-1, 1]) {
       const postX = doorX + side * .75;
@@ -693,21 +777,94 @@ function start() {
     box(windowX - .57, base + 1.07, front + .24, windowX + .57, base + 1.95, front + .32, [.99, .71, .28]);
     box(windowX - .04, base + 1.07, front + .31, windowX + .04, base + 1.95, front + .36, trim);
     box(windowX - .57, base + 1.47, front + .31, windowX + .57, base + 1.55, front + .36, trim);
-    box(doorX - .85, base - .30, front, doorX + .85, base + .11, front + .81, stone);
+    box(windowX - .69, cabinFloor + 3.79, front + .12, windowX + .69, cabinFloor + 4.9, front + .30, trim);
+    box(windowX - .57, cabinFloor + 3.9, front + .24, windowX + .57, cabinFloor + 4.78, front + .32, [.96, .65, .25]);
+    box(windowX - .04, cabinFloor + 3.9, front + .31, windowX + .04, cabinFloor + 4.78, front + .36, trim);
 
-    box(bed.x - .63, cabinFloor, bed.z - 1.02, bed.x + .63, cabinFloor + .26, bed.z + 1.02, timber);
-    box(bed.x - .64, cabinFloor + .25, bed.z - 1, bed.x + .64, cabinFloor + .39, bed.z + 1, [.80, .76, .62]);
-    box(bed.x - .65, cabinFloor + .39, bed.z - .49, bed.x + .65, cabinFloor + .48, bed.z + 1.01, [.25, .46, .45]);
-    box(bed.x - .48, cabinFloor + .39, bed.z - .91, bed.x + .48, cabinFloor + .49, bed.z - .54, [.93, .87, .72]);
-    box(bed.x - .70, cabinFloor, bed.z - 1.07, bed.x + .70, cabinFloor + .73, bed.z - .93, trim);
+    const lowest = Math.min(ground(doorX - 1, front + 3.2), ground(doorX + 1, front + 3.2)) - .25;
+    for (let step = 0; step < 6; step++) {
+      box(doorX - 1.16, lowest, front + step * .50, doorX + 1.16,
+        cabinFloor - step * .17, front + (step + 1) * .50, step % 2 ? timber : trim);
+    }
+    const loft = cabinFloor + loftHeight;
+    bedroomLight[1] = loft + .92;
+    for (const [x0, z0, x1, z1] of [
+      [left, back, stairs.x - stairs.half, front], [stairs.x + stairs.half, back, right, front],
+      [stairs.x - stairs.half, back, stairs.x + stairs.half, stairs.north],
+      [stairs.x - stairs.half, stairs.south, stairs.x + stairs.half, front]
+    ]) box(x0, loft - .18, z0, x1, loft, z1, timber);
+    for (let step = 0; step < 15; step++) {
+      const from = stairs.south - step * (stairs.south - stairs.north) / 15;
+      box(stairs.x - stairs.half, cabinFloor, from - (stairs.south - stairs.north) / 15,
+        stairs.x + stairs.half, cabinFloor + (step + 1) * loftHeight / 15, from, step % 2 ? trim : timber);
+    }
+    for (const railX of [stairs.x - stairs.half, stairs.x + stairs.half]) {
+      for (let i = 0; i < 6; i++) {
+        const zz = stairs.north + i * .92;
+        box(railX - .046, loft, zz, railX + .046, loft + .73, zz + .085, trim);
+      }
+      box(railX - .065, loft + .69, stairs.north, railX + .065, loft + .78, stairs.south, trim);
+    }
+    box(bed.x - .75, loft, bed.z - 1.17, bed.x + .75, loft + .27, bed.z + 1.17, timber);
+    box(bed.x - .76, loft + .25, bed.z - 1.15, bed.x + .76, loft + .41, bed.z + 1.15, [.80, .76, .62]);
+    box(bed.x - .77, loft + .41, bed.z - .48, bed.x + .77, loft + .50, bed.z + 1.16, [.26, .47, .48]);
+    box(bed.x - .57, loft + .41, bed.z - 1.07, bed.x + .57, loft + .52, bed.z - .64, [.93, .87, .72]);
+    box(bed.x - .80, loft, bed.z - 1.20, bed.x + .80, loft + .74, bed.z - 1.07, trim);
+    furniture(1, bed.x - .79, bed.z - 1.2, bed.x + .79, bed.z + 1.17);
+    for (const [from, to] of [[back, z - .92], [z + .88, front]]) {
+      box(x + .87, loft, from, x + 1.03, loft + 2.75, to, timber);
+      furniture(1, x + .87, from, x + 1.03, to);
+    }
+    box(x + .84, loft + 2.12, z - .92, x + 1.06, loft + 2.75, z + .88, trim);
+    const [lampX, , lampZ] = bedroomLight;
+    box(lampX - .31, loft, lampZ - .28, lampX + .31, loft + .65, lampZ + .28, trim);
+    box(lampX - .086, loft + .65, lampZ - .086, lampX + .086, loft + .83, lampZ + .086, stone);
+    cap(ring(lampX, loft + .82, lampZ, .24, 8, .32), [lampX, loft + 1.13, lampZ], [.93, .70, .35]);
+    furniture(1, lampX - .31, lampZ - .28, lampX + .31, lampZ + .28);
     box(tentRack.x - .75, cabinFloor, tentRack.z - .43, tentRack.x + .75, cabinFloor + .47, tentRack.z + .43, timber);
     for (const offset of [-.38, 0, .38]) {
       log(false, tentRack.z - .42, tentRack.z + .42, tentRack.x + offset, cabinFloor + .64, [.26, .42, .28]);
     }
+    furniture(0, tentRack.x - .75, tentRack.z - .43, tentRack.x + .75, tentRack.z + .43);
+
+    const fx = cabinFire[0], fz = cabinFire[2];
+    box(fx - 1.05, cabinFloor, back + .13, fx + 1.05, cabinFloor + .14, fz + .80, stone);
+    for (const side of [-1, 1]) {
+      const edge = fx + side * .78;
+      box(edge - .21, cabinFloor, back + .12, edge + .21, cabinFloor + 1.23, fz + .39, stone);
+    }
+    box(fx - .98, cabinFloor + 1.12, back + .12, fx + .98, cabinFloor + 1.46, fz + .44, stone);
+    box(fx - 1.09, cabinFloor + 1.45, back + .10, fx + 1.09, cabinFloor + 1.60, fz + .48, trim);
+    box(fx - .64, cabinFloor + 1.60, back + .16, fx + .64, loft, fz + .05, stone);
+    flames(fx, cabinFloor + .16, fz, .67);
+    furniture(0, fx - 1.05, back, fx + 1.05, fz + .45);
+    const sofa = [.34, .47, .36], sofaEdge = [.26, .35, .26];
+    box(x - 2.32, cabinFloor, z + .94, x + .24, cabinFloor + .51, z + 1.9, sofa);
+    box(x - 2.32, cabinFloor + .50, z + 1.67, x + .24, cabinFloor + 1.07, z + 1.9, sofaEdge);
+    for (const edge of [x - 2.27, x + .16]) box(edge - .10, cabinFloor + .44, z + .92, edge + .10, cabinFloor + .75, z + 1.89, sofaEdge);
+    furniture(0, x - 2.38, z + .94, x + .26, z + 1.9);
+    box(x - 2.42, cabinFloor + .01, z - 1.85, x + .53, cabinFloor + .028, z + .64, [.63, .30, .19]);
+    box(x - 2.22, cabinFloor + .021, z - 1.65, x + .33, cabinFloor + .034, z + .45, [.76, .49, .29]);
+    for (let stripe = 0; stripe < 7; stripe++) {
+      const line = x - 2.15 + stripe * .38;
+      box(line, cabinFloor + .030, z - 1.52, line + .07, cabinFloor + .039, z + .30, [.54, .24, .16]);
+    }
+    box(x + 2.38, cabinFloor, back + .16, right - .18, cabinFloor + .91, back + 1.09, timber);
+    box(x + 2.34, cabinFloor + .90, back + .14, right - .14, cabinFloor + 1.02, back + 1.14, [.63, .58, .48]);
+    box(x + 3.50, cabinFloor + 1.012, back + .42, x + 4.25, cabinFloor + 1.08, back + .94, [.30, .39, .42]);
+    box(x + 3.91, cabinFloor + 1.07, back + .26, x + 4.01, cabinFloor + 1.34, back + .39, [.67, .71, .67]);
+    furniture(0, x + 2.34, back + .14, right, back + 1.14);
+
+    box(x + 2.39, cabinFloor, z + 1.18, x + 2.61, cabinFloor + 2.34, front, timber);
+    furniture(0, x + 2.39, z + 1.18, x + 2.61, front);
+    box(gearDesk.x - .75, cabinFloor, gearDesk.z - .29, gearDesk.x + .80, cabinFloor + .98, gearDesk.z + .38, trim);
+    box(gearDesk.x - .80, cabinFloor + .96, gearDesk.z - .33, gearDesk.x + .84, cabinFloor + 1.08, gearDesk.z + .42, timber);
+    furniture(0, gearDesk.x - .80, gearDesk.z - .33, gearDesk.x + .84, gearDesk.z + .42);
+    for (const shelf of [1.17, 1.70, 2.23]) box(x + 3.03, cabinFloor + shelf - .07, front - .62, right - .36, cabinFloor + shelf, front - .12, trim);
   }
 
   buildCabin();
-  for (const [x, z, height] of [[-17, 44, 7.3], [-5, 39, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
+  for (const [x, z, height] of [[-19, 46, 7.3], [13, 37, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
   rock(trail(48) + 4.3, 48, 1.25);
   rock(trail(38) - 4.5, 38, 1.04);
   for (let i = 0; i < 760; i++) {
@@ -747,6 +904,50 @@ function start() {
   const waterBuffer = upload(vertices);
   vertices.length = 0;
   modelMesh = true;
+
+  const doors = [false, true].map(open => buildProp(() => {
+    for (let plank = 0; plank < 7; plank++) {
+      const offset = -.68 + plank * .193;
+      const wood = [.41 + plank % 2 * .046, .245, .137];
+      if (open) box(doorX - .68, cabinFloor + .02, doorZ - offset - .70, doorX - .54, cabinFloor + 2.13, doorZ - offset - .52, wood);
+      else box(doorX + offset, cabinFloor + .02, doorZ + .025, doorX + offset + .182, cabinFloor + 2.13, doorZ + .17, wood);
+    }
+    if (!open) {
+      for (const y of [.38, 1.75]) box(doorX - .72, cabinFloor + y, doorZ + .155, doorX + .70, cabinFloor + y + .13, doorZ + .22, [.26, .16, .09]);
+      box(doorX + .39, cabinFloor + 1.0, doorZ + .14, doorX + .52, cabinFloor + 1.14, doorZ + .26, [.80, .59, .25]);
+    }
+  }));
+
+  function buildCampsite(x, z) {
+    const y = ground(x, z) + .06;
+    const fireX = x + 2.08, fireZ = z + .45;
+    const fireY = ground(fireX, fireZ);
+    const mesh = buildProp(() => {
+      const l = [x - 1.25, y, z + 1.36], r = [x + 1.25, y, z + 1.36], tip = [x, y + 1.58, z + 1.36];
+      const lb = [x - 1.14, y, z - 1.40], rb = [x + 1.14, y, z - 1.40], top = [x, y + 1.44, z - 1.40];
+      const cloth = [.31, .48, .30], shade = [.22, .35, .23];
+      triangle(l, tip, top, cloth);
+      triangle(l, top, lb, cloth);
+      triangle(tip, r, rb, shade);
+      triangle(tip, rb, top, shade);
+      triangle(rb, lb, top, shade);
+      triangle(l, [x - .60, y, z + 1.4], tip, cloth);
+      triangle([x + .59, y, z + 1.4], r, tip, shade);
+      box(x - .76, y, z - 1.25, x + .76, y + .08, z + 1.02, [.62, .43, .27]);
+      box(x - .61, y + .08, z - 1.20, x + .49, y + .20, z + .45, [.55, .31, .20]);
+      for (let stone = 0; stone < 9; stone++) {
+        const angle = stone * Math.PI * 2 / 9;
+        const sx = fireX + Math.cos(angle) * .49, sz = fireZ + Math.sin(angle) * .49;
+        const sy = ground(sx, sz);
+        box(sx - .13, sy - .04, sz - .13, sx + .13, sy + .14, sz + .13, [.40, .37, .32]);
+      }
+      box(fireX - .31, fireY + .02, fireZ - .08, fireX + .31, fireY + .13, fireZ + .08, [.31, .18, .09]);
+      box(fireX - .07, fireY + .05, fireZ - .31, fireX + .07, fireY + .16, fireZ + .31, [.31, .18, .09]);
+      flames(fireX, fireY + .14, fireZ, .63);
+      box(x - 1.42, y, z + 1.12, x - 1.02, y + .34, z + 1.50, [.47, .30, .17]);
+    });
+    return { x, z, mesh, light: [fireX, fireY + .67, fireZ] };
+  }
 
   const mapSize = terrainMap.width;
   const mapX = x => (x / mapSpan + .5) * mapSize;
@@ -1238,6 +1439,7 @@ function start() {
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
+  const gearOffers = [];
   document.querySelector('#gun-pricing').textContent =
     `Preview stats and perks. Prices scale with animal values, and each antler point adds ${coinsPerAntlerPoint} coins.`;
   for (const [index, {name, variant, focus, bonus, perk}] of gear.entries()) {
@@ -1269,7 +1471,13 @@ function start() {
         <div class="stat-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span class="stat-fill" style="width:${value}%"></span></div>`;
       ratings.append(stat);
     }
-    item.append(heading, description, ratings);
+    const buy = document.createElement('button');
+    buy.type = 'button';
+    buy.className = 'gear-buy';
+    buy.hidden = true;
+    buy.addEventListener('click', () => purchaseGear(name, price));
+    gearOffers.push({ name, price, button: buy });
+    item.append(heading, description, ratings, buy);
     gunList.append(item);
   }
   for (const animal of animals) {
@@ -1285,28 +1493,37 @@ function start() {
     animal.build();
     animal.buffer = upload(vertices);
     animal.vertexCount = vertices.length / 9;
-    if (animal.build === wolf || animal.build === bear) {
-      animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
+    animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
+    animal.hitRadius = 0;
+    for (let i = 0; i < animal.mesh.length; i += 9) {
+      animal.hitRadius = Math.max(animal.hitRadius, Math.hypot(animal.mesh[i], animal.mesh[i + 1] - 1, animal.mesh[i + 2]));
     }
+    animal.hitRadius += .20;
     vertices.length = 0;
   }
 
   const campStart = {
     x: camp.x, z: camp.z,
     yaw: Math.atan2(camp.cabinX - camp.x, camp.z - camp.cabinZ),
-    pitch: 0
+    pitch: 0, level: 0, stairs: false
   };
   const player = { ...campStart };
   const packs = [{ x: 35, z: 51, phase: .25 }, { x: -47, z: 32, phase: 3.2 }];
   const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
     makeWildlife(wolf, pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
   ));
-  wildlife.push(makeWildlife(bear, island.x + 4, island.z + 3, 0, null));
+  for (const [build, x, z] of [
+    [bear, 4, 3], [elk, -4, 2], [moose, 0, -6],
+    [deer, 43, -2], [deer, 57, 31], [fox, -47, 12], [raccoon, -37, 45],
+    [mountainLion, trail(-65), -65]
+  ]) wildlife.push(makeWildlife(build, x, z, 0, null));
 
   function makeWildlife(build, x, z, slot, pack) {
+    const animal = animals.find(entry => entry.build === build);
     return {
-      animal: animals.find(entry => entry.build === build), x, z, homeX: x, homeZ: z,
-      slot, pack, yaw: slot + .4, gait: 0, strike: 0, respawn: 0
+      animal, x, z, homeX: x, homeZ: z, strength: build === bear || build === wolf ? 1 : animal.health,
+      endurance: build === bear || build === wolf ? 1 : animal.health, slot, pack,
+      yaw: slot + .4, gait: 0, strike: 0, respawn: 0
     };
   }
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
@@ -1334,10 +1551,22 @@ function start() {
     stat.fill = entry.querySelector('.stat-fill');
     statList.append(entry);
   }
-  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .crosshair');
+  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .crosshair, .trail-actions');
   const shopButton = document.querySelector('#ammo-shop');
   const tentButton = document.querySelector('#grab-tent');
+  const cabinDoor = document.querySelector('#cabin-door');
+  const gearShop = document.querySelector('#gear-shop');
   const sleepButton = document.querySelector('#sleep');
+  const scopeMask = document.querySelector('.scope-mask');
+  const scopeButton = document.querySelector('#scope');
+  const nightButton = document.querySelector('#change-light');
+  const callButton = document.querySelector('#animal-call');
+  const pitchButton = document.querySelector('#pitch-tent');
+  const movementModes = {
+    crawl: { key: 'KeyC', speed: 1.42, height: .56, button: document.querySelector('#crawl') },
+    crouch: { key: 'KeyD', speed: 2.55, height: 1.02, button: document.querySelector('#crouch') },
+    sprint: { key: 'KeyX', speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
+  };
   const crosshair = document.querySelector('.crosshair');
   const fieldMessage = document.querySelector('.field-message');
   const sleepShade = document.querySelector('.sleep-shade');
@@ -1350,17 +1579,23 @@ function start() {
   buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
   const suppliesKey = 'hunting-camp-supplies';
   const maxTents = 10;
-  let supplies = { coins: ammoPack.cost, ammo: 0, tents: 0, points: 0 };
+  let supplies = { coins: ammoPack.cost, ammo: 0, tents: 0, points: 0, gear: [], equipped: '', camps: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(suppliesKey));
     if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
       supplies = {
         coins: saved.coins, ammo: saved.ammo,
         tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
-        points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0
+        points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
+        gear: Array.isArray(saved.gear) ? gearOffers.filter(offer => saved.gear.includes(offer.name)).map(offer => offer.name) : [],
+        equipped: typeof saved.equipped === 'string' ? saved.equipped : '',
+        camps: Array.isArray(saved.camps) ? saved.camps.filter(site => site && Number.isFinite(site.x) && Number.isFinite(site.z) &&
+          Math.abs(site.x) < mapEdge - 4 && Math.abs(site.z) < mapEdge - 4 && shoreline(site.x, site.z, lake) > 0) : []
       };
+      if (!supplies.gear.includes(supplies.equipped)) supplies.equipped = '';
     }
   } catch {}
+  const campsites = supplies.camps.map(site => buildCampsite(site.x, site.z));
   let selectedAnimal = animals[0];
   let showingAnimals = true;
   let showingMap = false;
@@ -1371,6 +1606,15 @@ function start() {
   let messageTime = 0;
   let hitTime = 0;
   let shotCooldown = 0;
+  let doorOpen = false;
+  let gearVisit = false;
+  let scoped = false;
+  let stance = '';
+  let eyeHeight = 1.66;
+  let daylight = .20;
+  let callTime = 0;
+  let callPosition = null;
+  let callAudio;
   let pointerLockFailed = false;
   const keys = new Set();
   const touches = new Map();
@@ -1384,6 +1628,9 @@ function start() {
     document.body.dataset.touch = touchMode.matches;
     tentButton.textContent = touchMode.matches ? 'Grab tent' : 'Grab tent (G)';
     sleepButton.textContent = touchMode.matches ? 'Sleep' : 'Sleep (R)';
+    callButton.textContent = touchMode.matches ? 'Call animals' : 'Call animals (H)';
+    pitchButton.textContent = touchMode.matches ? 'Pitch tent' : 'Pitch tent (T)';
+    syncDoorLabel();
   };
   updateTouchMode();
   touchMode.addEventListener('change', updateTouchMode);
@@ -1406,6 +1653,8 @@ function start() {
     restTime = 0;
     sleepShade.hidden = true;
     fieldMessage.hidden = true;
+    scoped = false;
+    syncScope();
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
@@ -1415,10 +1664,14 @@ function start() {
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
     if (showingMap) drawMap();
+    else if (!showingAnimals) canvas.focus?.({ preventScroll: true });
   }
 
   playButton.addEventListener('click', () => {
     Object.assign(player, campStart);
+    stance = '';
+    eyeHeight = 1.66;
+    syncStance();
     showingAnimals = false;
     showingMap = false;
     syncView();
@@ -1437,19 +1690,52 @@ function start() {
 
   mapButton.addEventListener('click', toggleMap);
 
-  gunsButton.addEventListener('click', () => {
+  function syncGear() {
+    for (const offer of gearOffers) {
+      const owned = supplies.gear.includes(offer.name);
+      const active = supplies.equipped === offer.name;
+      offer.button.hidden = !gearVisit;
+      offer.button.disabled = active || (!owned && supplies.coins < offer.price);
+      offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : 'Buy';
+    }
+    document.querySelector('#gun-pricing').textContent = gearVisit
+      ? `Cabin gear room · ${supplies.coins} coins available`
+      : `Preview stats and perks. Prices scale with animal values, and each antler point adds ${coinsPerAntlerPoint} coins.`;
+  }
+
+  function openGear(visit) {
+    gearVisit = visit;
     releaseAim();
     clearInput();
+    syncGear();
     gunsMenu.showModal();
-  });
+  }
+  function purchaseGear(name, price) {
+    if (!gearVisit || !gunsMenu.open || !near(gearDesk) || supplies.equipped === name) return;
+    if (!supplies.gear.includes(name)) {
+      if (supplies.coins < price) return;
+      supplies.coins -= price;
+      supplies.gear.push(name);
+    }
+    supplies.equipped = name;
+    saveSupplies();
+    syncGear();
+  }
+  gunsButton.addEventListener('click', () => openGear(false));
+  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(true); });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
 
   function nearCabin() {
-    return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 15;
+    return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 20;
   }
 
   function near(item) {
-    return Math.hypot(player.x - item.x, player.z - item.z) < 1.65;
+    return (item.level === undefined || (player.level === item.level && !player.stairs))
+      && Math.hypot(player.x - item.x, player.z - item.z) < 1.65;
+  }
+
+  function atDoor() {
+    return player.level === 0 && Math.hypot(player.x - doorX, player.z - doorZ) < 2.0;
   }
 
   function inField() {
@@ -1459,8 +1745,117 @@ function start() {
   function syncCampButtons() {
     shopButton.hidden = !nearCabin();
     tentButton.hidden = !near(tentRack);
-    sleepButton.hidden = !near(bed);
+    sleepButton.hidden = !near(bed) && !campsites.some(near);
+    cabinDoor.hidden = !atDoor();
+    gearShop.hidden = !near(gearDesk);
   }
+
+  function syncDoorLabel() {
+    const action = doorOpen ? 'Close door' : 'Open door';
+    cabinDoor.textContent = touchMode.matches ? action : `${action} (G)`;
+  }
+
+  function toggleDoor() {
+    if (!inField() || !atDoor()) return;
+    if (doorOpen && Math.abs(player.x - doorX) < .91 && Math.abs(player.z - doorZ) < .47) {
+      tellPlayer('Step away from the doorway first.');
+      return;
+    }
+    doorOpen = !doorOpen;
+    syncDoorLabel();
+  }
+
+  function syncScope() {
+    scopeMask.hidden = !scoped || showingMap || showingAnimals;
+    scopeButton.setAttribute('aria-pressed', scoped);
+  }
+
+  function toggleScope() {
+    if (!inField()) return;
+    scoped = !scoped;
+    syncScope();
+  }
+
+  function syncStance() {
+    for (const [name, mode] of Object.entries(movementModes)) mode.button.setAttribute('aria-pressed', stance === name);
+  }
+
+  function changeStance(name) {
+    if (!inField()) return;
+    stance = stance === name ? '' : name;
+    syncStance();
+  }
+
+  function nightAmount() {
+    return clamp((daylight - .49) / .15, 0, 1) * clamp((1 - daylight) / .11, 0, 1);
+  }
+
+  function toggleDaylight() {
+    if (!inField()) return;
+    const wasNight = nightAmount() > .5;
+    daylight = wasNight ? .20 : .72;
+    syncDaylight();
+    tellPlayer(wasNight ? 'Daybreak.' : 'Night fell. Wolves notice you from farther away.');
+  }
+
+  function syncDaylight() {
+    const label = nightAmount() > .5 ? 'Wait for day' : 'Wait for night';
+    if (nightButton.textContent !== label) nightButton.textContent = label;
+  }
+
+  function callAnimals() {
+    if (!inField() || callTime > 0) return;
+    callPosition = { x: player.x, z: player.z };
+    callTime = 8;
+    tellPlayer('You called to nearby animals.');
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      callAudio ??= new AudioContext();
+      callAudio.resume().catch(() => {});
+      const note = callAudio.createOscillator(), volume = callAudio.createGain();
+      const now = callAudio.currentTime;
+      note.type = 'sine';
+      note.frequency.setValueAtTime(315, now);
+      note.frequency.exponentialRampToValueAtTime(590, now + .14);
+      note.frequency.exponentialRampToValueAtTime(392, now + .68);
+      volume.gain.setValueAtTime(.0001, now);
+      volume.gain.exponentialRampToValueAtTime(.14, now + .06);
+      volume.gain.exponentialRampToValueAtTime(.0001, now + .72);
+      note.connect(volume).connect(callAudio.destination);
+      note.start(now);
+      note.stop(now + .73);
+    } catch {}
+  }
+
+  function pitchTent() {
+    if (!inField()) return;
+    if (supplies.tents === 0) {
+      tellPlayer('Grab a tent from the cabin first.');
+      return;
+    }
+    const x = player.x + Math.sin(player.yaw) * 4.5, z = player.z - Math.cos(player.yaw) * 4.5;
+    const y = ground(x, z);
+    const clear = [[-1.38, -1.45], [1.35, -1.45], [-1.38, 1.45], [1.35, 1.45], [2.65, .75]].every(([dx, dz]) =>
+      canWalk(x + dx, z + dz) && Math.abs(ground(x + dx, z + dz) - y) < .67 &&
+      (shoreline(x + dx, z + dz, lake) > 0 || ground(x + dx, z + dz) > lake.level + .3));
+    if (!clear || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 9 || campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
+      tellPlayer('Find a clear, flat patch away from the cabin.');
+      return;
+    }
+    const site = buildCampsite(x, z);
+    campsites.push(site);
+    supplies.camps.push({ x, z });
+    supplies.tents--;
+    saveSupplies();
+    tellPlayer('Tent pitched. The campfire is lit.');
+  }
+
+  cabinDoor.addEventListener('click', toggleDoor);
+  scopeButton.addEventListener('click', toggleScope);
+  nightButton.addEventListener('click', toggleDaylight);
+  callButton.addEventListener('click', callAnimals);
+  pitchButton.addEventListener('click', pitchTent);
+  for (const [name, mode] of Object.entries(movementModes)) mode.button.addEventListener('click', () => changeStance(name));
 
   function tellPlayer(message) {
     fieldMessage.textContent = message;
@@ -1495,7 +1890,7 @@ function start() {
   }
 
   function sleep() {
-    if (!inField() || !near(bed)) return;
+    if (!inField() || (!near(bed) && !campsites.some(near))) return;
     releaseAim();
     clearInput();
     restTime = 1.1;
@@ -1581,14 +1976,24 @@ function start() {
     setPaused(false);
   });
 
-  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyF', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open) return;
-    if (inField() && (event.code === 'KeyG' || event.code === 'KeyR' || event.code === 'Space')) {
+    const mode = Object.keys(movementModes).find(name => movementModes[name].key === event.code);
+    if (inField() && (mode || ['KeyG', 'KeyR', 'KeyT', 'KeyH', 'KeyN', 'Enter', 'Space'].includes(event.code))) {
+      if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (event.code === 'KeyG') grabTent();
+      if (mode) changeStance(mode);
+      if (event.code === 'KeyG') {
+        if (near(tentRack)) grabTent();
+        else toggleDoor();
+      }
       if (event.code === 'KeyR') sleep();
+      if (event.code === 'KeyT') pitchTent();
+      if (event.code === 'KeyH') callAnimals();
+      if (event.code === 'KeyN') toggleDaylight();
+      if (event.code === 'Enter') toggleScope();
       if (event.code === 'Space') shoot();
       return;
     }
@@ -1616,7 +2021,7 @@ function start() {
 
   function useDragAim() {
     pointerLockFailed = true;
-    document.querySelector('.desktop').textContent = 'WASD to move · Drag to look · Click to shoot';
+    document.querySelector('.desktop').textContent = 'WAS/F to move · Drag to look · Enter for scope';
   }
   document.addEventListener('pointerlockerror', useDragAim);
   document.addEventListener('mousemove', event => {
@@ -1681,9 +2086,14 @@ function start() {
     const dx = Math.abs(x - camp.cabinX), dz = z - camp.cabinZ;
     if (dx < camp.halfWidth + .42 && Math.abs(dz) < camp.halfDepth + .42) {
       if (dx > camp.halfWidth - .42 || dz < -camp.halfDepth + .42) return false;
-      if (dz > camp.halfDepth - .42 && Math.abs(x - doorX) > .47) return false;
-      if (Math.abs(x - bed.x) < .78 && Math.abs(z - bed.z) < 1.12) return false;
-      if (Math.abs(x - tentRack.x) < .87 && Math.abs(z - tentRack.z) < .57) return false;
+      if (dz > camp.halfDepth - .42 && (!doorOpen || player.level === 1 || Math.abs(x - doorX) > .48)) return false;
+      if (z > stairs.north && z < stairs.south) {
+        const lane = Math.abs(x - stairs.x) < stairs.half - .17;
+        if (player.stairs && !lane) return false;
+        if (!player.stairs && lane && (player.level === 1 ? z > stairs.north + .45 : z < stairs.south - .45)) return false;
+      }
+      if (!player.stairs && furnishings.some(item => item.level === player.level &&
+        x > item.x0 - .16 && x < item.x1 + .16 && z > item.z0 - .16 && z < item.z1 + .16)) return false;
     }
     return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
   }
@@ -1695,10 +2105,15 @@ function start() {
   function fieldEye() {
     let floor = ground(player.x, player.z);
     if (Math.abs(player.x - camp.cabinX) < camp.halfWidth && Math.abs(player.z - camp.cabinZ) < camp.halfDepth + .43) {
-      floor = Math.max(floor, cabinFloor);
+      floor = Math.max(floor, cabinFloor + (player.stairs
+        ? loftHeight * clamp((stairs.south - player.z) / (stairs.south - stairs.north), 0, 1)
+        : loftHeight * player.level));
+    }
+    if (Math.abs(player.x - doorX) < 1.16 && player.z >= doorZ && player.z < doorZ + 3.0) {
+      floor = Math.max(ground(player.x, player.z), cabinFloor - Math.floor((player.z - doorZ) / .50) * .17);
     }
     const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
-    return [player.x, Math.max(floor + 1.66, waterEye), player.z];
+    return [player.x, Math.max(floor + eyeHeight, waterEye), player.z];
   }
 
   function cameraAim() {
@@ -1707,9 +2122,10 @@ function start() {
   }
 
   function inHabitat(creature, x, z) {
-    return creature.pack
-      ? z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
-      : shoreline(x, z, island) < -.62;
+    if (creature.animal.habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
+    if (creature.animal.habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
+      && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 8;
   }
 
   function updateWildlife(step) {
@@ -1721,9 +2137,13 @@ function start() {
       creature.strike = Math.max(0, creature.strike - step);
       const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
       const pack = creature.pack;
-      const alerted = distance < (pack ? 12 : 10) || (pack && wildlife.some(other =>
-        other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < 10));
-      const chasing = alerted && inHabitat(creature, player.x, player.z);
+      const defensive = pack || creature.animal.build === bear;
+      const stealth = stance === 'crawl' ? .55 : stance === 'crouch' ? .76 : stance === 'sprint' ? 1.20 : 1;
+      const notice = (pack ? 12 + nightAmount() * 10 : 10) * stealth;
+      const alerted = distance < notice || (pack && wildlife.some(other =>
+        other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
+      const chasing = defensive && alerted && inHabitat(creature, player.x, player.z)
+        && !campsites.some(site => Math.hypot(player.x - site.light[0], player.z - site.light[2]) < 2.3);
       if (chasing && distance < (pack ? 1.95 : 2.3) && creature.strike === 0) {
         health = Math.max(0, health - (pack ? 14 : 30));
         creature.strike = 1.25;
@@ -1739,12 +2159,20 @@ function start() {
         continue;
       }
       const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
-      const goalX = chasing ? player.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
-      const goalZ = chasing ? player.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      const heard = callTime > 0 && Math.hypot(callPosition.x - creature.x, callPosition.z - creature.z) < 31;
+      const called = heard && inHabitat(creature, callPosition.x, callPosition.z);
+      const evading = !defensive && alerted && distance < 5;
+      let goalZ = chasing ? player.z : called ? callPosition.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      let goalX = chasing ? player.x : called ? callPosition.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
+      if (evading) {
+        goalX = creature.x + (creature.x - player.x);
+        goalZ = creature.z + (creature.z - player.z);
+      }
+      if (creature.animal.habitat === habitats.mountainPath) goalX = trail(goalZ);
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       const yaw = Math.atan2(dz, dx);
-      const speed = chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4);
+      const speed = chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
       if (inHabitat(creature, x, creature.z) && canWalk(x, creature.z)) creature.x = x;
@@ -1775,6 +2203,14 @@ function start() {
       }
     }
     if (target && clearView(eye, aim, nearest)) {
+      target.endurance -= 55;
+      hitTime = .18;
+      crosshair.dataset.hit = 'true';
+      if (target.endurance > 0) {
+        tellPlayer(`${target.animal.name} hit`);
+        saveSupplies();
+        return;
+      }
       const coins = animalCoins(target.animal);
       supplies.coins += coins;
       supplies.points += target.animal.points;
@@ -1782,8 +2218,7 @@ function start() {
       target.x = target.homeX;
       target.z = target.homeZ;
       target.strike = 0;
-      hitTime = .18;
-      crosshair.dataset.hit = 'true';
+      target.endurance = target.strength;
       tellPlayer(`${target.animal.name} · +${coins} coins · +${target.animal.points} pts`);
     } else {
       tellPlayer('Missed');
@@ -1804,7 +2239,8 @@ function start() {
     const floor = ground(creature.x, creature.z);
     const center = [creature.x - eye[0], floor + 1 - eye[1], creature.z - eye[2]];
     const along = center.reduce((total, value, index) => total + value * aim[index], 0);
-    if (along < -2.8 || along > limit + 2.8 || Math.hypot(...center.map((value, i) => value - along * aim[i])) > 2.8) return Infinity;
+    const radius = creature.animal.hitRadius;
+    if (along < -radius || along > limit + radius || Math.hypot(...center.map((value, i) => value - along * aim[i])) > radius) return Infinity;
     const cosine = Math.cos(creature.yaw), sine = Math.sin(creature.yaw);
     const x = eye[0] - creature.x, z = eye[2] - creature.z;
     const start = [x * cosine + z * sine, eye[1] - floor, -x * sine + z * cosine];
@@ -1871,7 +2307,12 @@ function start() {
     }
     lakeTime = (lakeTime + step) % 120;
     wildlifeTime = (wildlifeTime + step) % 10000;
+    daylight = (daylight + step / 200) % 1;
+    syncDaylight();
+    callTime = Math.max(0, callTime - step);
+    callButton.disabled = callTime > 0;
     shotCooldown = Math.max(0, shotCooldown - step);
+    eyeHeight = mix(eyeHeight, movementModes[stance]?.height ?? 1.66, Math.min(1, step * 10));
     if (messageTime > 0) {
       messageTime = Math.max(0, messageTime - step);
       if (messageTime === 0) fieldMessage.hidden = true;
@@ -1880,18 +2321,26 @@ function start() {
       hitTime = Math.max(0, hitTime - step);
       if (hitTime === 0) crosshair.dataset.hit = 'false';
     }
-    player.yaw += horizontal;
-    player.pitch = clamp(player.pitch + vertical, -1.25, 1.25);
+    const sensitivity = scoped ? .44 : 1;
+    player.yaw += horizontal * sensitivity;
+    player.pitch = clamp(player.pitch + vertical * sensitivity, -1.25, 1.25);
     updateWildlife(step);
     const forward = pressed('KeyW') - pressed('KeyS');
-    const strafe = pressed('KeyD') - pressed('KeyA');
+    const strafe = pressed('KeyF') - pressed('KeyA');
     if (!forward && !strafe) return;
-    const distance = step * (swimming() ? 2.9 : 5) / Math.hypot(forward, strafe);
+    const distance = step * (swimming() ? 2.9 : movementModes[stance]?.speed ?? 5) / Math.hypot(forward, strafe);
     const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
     const x = player.x + (forward * sine + strafe * cosine) * distance;
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
     if (canWalk(x, player.z)) player.x = x;
     if (canWalk(player.x, z)) player.z = z;
+    if (Math.abs(player.x - stairs.x) < stairs.half - .17) {
+      if (player.z > stairs.north && player.z < stairs.south) player.stairs = true;
+      else if (player.stairs) {
+        player.level = Number(player.z <= stairs.north);
+        player.stairs = false;
+      }
+    }
     syncCampButtons();
   }
 
@@ -1910,7 +2359,7 @@ function start() {
     const right = [cy, 0, sy];
     const up = [-sy * sp, cp, cy * sp];
     const forward = [sy * cp, sp, -cy * cp];
-    const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+    const verticalLens = (scoped && !showingAnimals ? 2.45 : 1) / Math.tan(Math.PI / 5.5);
     const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
     const eye = showingAnimals
       ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
@@ -1918,6 +2367,7 @@ function start() {
     const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
     const flashPhase = stormTime % 12 - 8.2;
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
+    const night = showingAnimals ? 0 : nightAmount();
 
     function camera(shader) {
       gl.useProgram(shader);
@@ -1930,6 +2380,7 @@ function start() {
       gl.uniform1f(uniforms.uStorm, Number(showingAnimals));
       gl.uniform1f(uniforms.uTime, stormTime);
       gl.uniform1f(uniforms.uFlash, flash);
+      gl.uniform1f(uniforms.uNight, night);
       return { uniforms, position, color, normal };
     }
 
@@ -1979,12 +2430,30 @@ function start() {
       gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
       gl.disableVertexAttribArray(scene.normal);
     } else {
+      const { uniforms, position, color } = scene;
+      let closest = Infinity, litCamp = [0, -110, 0];
+      for (const campsite of campsites) {
+        const distance = Math.hypot(campsite.x - player.x, campsite.z - player.z);
+        if (distance < closest) {
+          closest = distance;
+          litCamp = campsite.light;
+        }
+      }
+      gl.uniform3fv(uniforms.uCabinLight, cabinFire);
+      gl.uniform3fv(uniforms.uBedroomLight, bedroomLight);
+      gl.uniform3fv(uniforms.uCampLight, litCamp);
+      gl.uniform1f(uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
       gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+      for (const prop of [doors[Number(doorOpen)], ...campsites.map(site => site.mesh)]) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, prop.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+        gl.drawArrays(gl.TRIANGLES, 0, prop.count);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, waterBuffer);
       gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, stride, 0);
       gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, stride, 12);
       gl.uniform1f(scene.uniforms.uWater, 1);
-      gl.uniform1f(scene.uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
       gl.drawArrays(gl.TRIANGLES, 0, waterCount);
       gl.uniform1f(scene.uniforms.uWater, 0);
       gl.uniform1f(scene.uniforms.uWildlife, 1);
@@ -2020,6 +2489,19 @@ function start() {
     }
     if (!showingMap) draw();
     requestAnimationFrame(frame);
+  }
+  for (const creature of wildlife) {
+    if (canWalk(creature.x, creature.z) && inHabitat(creature, creature.x, creature.z)) continue;
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const angle = attempt * Math.PI * .38;
+      const radius = .5 + attempt * .14;
+      const x = creature.homeX + Math.cos(angle) * radius;
+      const z = creature.homeZ + Math.sin(angle) * radius;
+      if (!canWalk(x, z) || !inHabitat(creature, x, z)) continue;
+      creature.x = creature.homeX = x;
+      creature.z = creature.homeZ = z;
+      break;
+    }
   }
   draw();
   requestAnimationFrame(frame);
