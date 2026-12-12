@@ -80,6 +80,14 @@
   .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
   .field-stock p { margin: 0; padding: 7px 10px; border: 1px solid #fff6df55; border-radius: 8px; background: #192e27ed; color: #ffda8b; font-weight: 700; }
   #ammo-shop { font-size: 13px; border-color: #f1ca87aa; }
+  #grab-tent, #sleep { font-size: 13px; }
+  .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
+  .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
+  .crosshair::before { inset: 8px 0; }
+  .crosshair::after { inset: 0 8px; }
+  .crosshair[data-hit="true"] { color: #ffd360; }
+  .field-message { position: absolute; left: 50%; top: 61%; transform: translateX(-50%); max-width: 88%; width: max-content; margin: 0; padding: 7px 10px; border-radius: 7px; background: #14231aeb; pointer-events: none; }
+  .sleep-shade { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; background: #101b22; color: #ffe4ab; font-size: 24px; pointer-events: none; }
   #ammo-menu h2 { margin-bottom: 5px; }
   #ammo-stock { margin: 0 0 14px; color: #e8d6a9; font-size: 13px; }
   #ammo-buy { background: #f1ca87; color: #192436; }
@@ -147,7 +155,7 @@
   </aside>
   <div class="animals" aria-label="Animals ranked by points"></div>
 </section>
-<p class="hint desktop" hidden>WASD to move · Drag or use arrows to look</p>
+<p class="hint desktop" hidden>WASD to move · Click to aim · Click again to shoot</p>
 <div class="touch" hidden>
   <div class="movement" aria-label="Movement controls">
     <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
@@ -155,11 +163,17 @@
     <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
     <button type="button" data-key="KeyD" aria-label="Move right">→</button>
   </div>
-  <p class="hint">Drag the forest to look</p>
+  <p class="hint">Drag to look · Tap to shoot</p>
 </div>
+<span class="crosshair" aria-hidden="true" hidden></span>
+<p class="field-message" role="status" hidden></p>
+<div class="sleep-shade" role="status" hidden>Resting…</div>
 <aside class="field-stock" aria-label="Field supplies" hidden>
   <p id="field-stock"></p>
+    <p id="player-condition"></p>
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
+  <button id="grab-tent" type="button">Grab tent (G)</button>
+  <button id="sleep" type="button">Sleep (R)</button>
 </aside>
 <button id="pause" type="button" hidden>Pause</button>
 <dialog id="menu">
@@ -303,7 +317,8 @@ function start() {
     uniform vec3 uRight, uUp, uForward;
     uniform vec2 uLens;
     uniform mediump float uStorm, uTime;
-    uniform float uTurn, uLift, uBreath;
+    uniform float uTurn, uLift, uBreath, uWildlife, uGait;
+    uniform vec3 uAnimalPosition;
     varying mediump vec3 vColor;
     varying mediump vec3 vOffset;
     varying mediump vec3 vNormal;
@@ -320,6 +335,17 @@ function start() {
         position.y *= 1. + sway;
         position.y += uLift;
         vNormal.xz = rotation * vNormal.xz;
+      }
+      if (uWildlife > .5) {
+        float phase = uGait + (position.x * position.z > 0. ? 0. : 3.14159);
+        float leg = (1. - smoothstep(.10, .87, position.y)) * step(0., uGait);
+        position.x += sin(phase) * leg * .14;
+        position.y += max(0., cos(phase)) * leg * .12;
+        float s = sin(uTurn), c = cos(uTurn);
+        mat2 rotation = mat2(c, s, -s, c);
+        position.xz = rotation * position.xz;
+        vNormal.xz = rotation * vNormal.xz;
+        position += uAnimalPosition;
       }
       vRadius = length(position.xz);
       vGrainPosition = aPosition;
@@ -338,6 +364,7 @@ function start() {
     varying vec3 vNormal;
     varying float vRadius;
     varying vec3 vGrainPosition;
+    uniform float uWildlifeShade;
     ${fogShader}
     float grainHash(vec3 p) {
       p = fract(p * vec3(.1031, .1030, .0973));
@@ -379,6 +406,10 @@ function start() {
       }
       float fog = smoothstep(25., 165., length(vOffset));
       vec3 color = vColor;
+      if (uWildlifeShade > .5) {
+        float sun = max(0., dot(normalize(vNormal), normalize(vec3(-.42, .8, -.43))));
+        color *= .56 + .48 * sun;
+      }
       if (uWater > .5) {
         vec2 p = vGrainPosition.xz;
         float ripple = sin(p.x * .71 + p.y * 1.4 - uLakeTime * 1.5 + sin(p.x * .36 + uLakeTime * .48));
@@ -401,7 +432,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalPosition']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -426,6 +457,10 @@ function start() {
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
   const camp = { x: trail(52), z: 52, cabinX: trail(52) + 9.4, cabinZ: 43.5, halfWidth: 3.4, halfDepth: 2.65 };
+  const doorX = camp.cabinX - .92;
+  const bed = { x: camp.cabinX - 1.87, z: camp.cabinZ - 1.11 };
+  const tentRack = { x: camp.cabinX + 1.68, z: camp.cabinZ + 1.03 };
+  let cabinFloor = 0;
   const grid = 2;
   let seed = 18247;
   function random() {
@@ -589,6 +624,7 @@ function start() {
     const back = z - halfDepth, front = z + halfDepth;
     const corners = [ground(left, back), ground(left, front), ground(right, back), ground(right, front)];
     const base = Math.max(...corners) + .07;
+    cabinFloor = base + .16;
     const eave = base + 2.98;
     const peak = eave + 1.52;
     const stone = [.34, .34, .31], timber = [.46, .29, .16], trim = [.30, .18, .105];
@@ -617,7 +653,13 @@ function start() {
       const y = base + .24 + row * .318;
       const tint = row % 3 * .035;
       const color = timber.map(channel => channel + tint);
-      for (const edge of [back, front]) log(true, left - .23, right + .23, edge, y, color);
+      log(true, left - .23, right + .23, back, y, color);
+      if (row < 7) {
+        log(true, left - .23, doorX - .73, front, y, color);
+        log(true, doorX + .73, right + .23, front, y, color);
+      } else {
+        log(true, left - .23, right + .23, front, y, color);
+      }
       for (const edge of [left, right]) log(false, back - .23, front + .23, edge, y, color);
     }
     triangle([left, eave, front], [right, eave, front], [x, peak, front], timber);
@@ -640,13 +682,11 @@ function start() {
     box(x + 1.65, eave + .38, z - .83, x + 2.30, peak + .38, z - .23, stone);
     box(x + 1.57, peak + .30, z - .91, x + 2.38, peak + .53, z - .15, [.28, .27, .25]);
 
-    const doorX = x - .92;
-    box(doorX - .64, base + .12, front + .13, doorX + .64, base + 2.22, front + .28, trim);
-    for (let board = 0; board < 5; board++) {
-      const start = doorX - .49 + board * .197;
-      box(start, base + .15, front + .27, start + .185, base + 1.99, front + .31, [.39, .23, .13]);
+    for (const side of [-1, 1]) {
+      const postX = doorX + side * .75;
+      box(postX - .075, base + .12, front - .18, postX + .075, base + 2.34, front + .29, trim);
     }
-    box(doorX + .23, base + 1.02, front + .30, doorX + .34, base + 1.13, front + .39, [.77, .54, .24]);
+    box(doorX - .82, base + 2.24, front - .18, doorX + .82, base + 2.40, front + .29, trim);
 
     const windowX = x + 1.35;
     box(windowX - .69, base + .96, front + .12, windowX + .69, base + 2.07, front + .30, trim);
@@ -654,6 +694,16 @@ function start() {
     box(windowX - .04, base + 1.07, front + .31, windowX + .04, base + 1.95, front + .36, trim);
     box(windowX - .57, base + 1.47, front + .31, windowX + .57, base + 1.55, front + .36, trim);
     box(doorX - .85, base - .30, front, doorX + .85, base + .11, front + .81, stone);
+
+    box(bed.x - .63, cabinFloor, bed.z - 1.02, bed.x + .63, cabinFloor + .26, bed.z + 1.02, timber);
+    box(bed.x - .64, cabinFloor + .25, bed.z - 1, bed.x + .64, cabinFloor + .39, bed.z + 1, [.80, .76, .62]);
+    box(bed.x - .65, cabinFloor + .39, bed.z - .49, bed.x + .65, cabinFloor + .48, bed.z + 1.01, [.25, .46, .45]);
+    box(bed.x - .48, cabinFloor + .39, bed.z - .91, bed.x + .48, cabinFloor + .49, bed.z - .54, [.93, .87, .72]);
+    box(bed.x - .70, cabinFloor, bed.z - 1.07, bed.x + .70, cabinFloor + .73, bed.z - .93, trim);
+    box(tentRack.x - .75, cabinFloor, tentRack.z - .43, tentRack.x + .75, cabinFloor + .47, tentRack.z + .43, timber);
+    for (const offset of [-.38, 0, .38]) {
+      log(false, tentRack.z - .42, tentRack.z + .42, tentRack.x + offset, cabinFloor + .64, [.26, .42, .28]);
+    }
   }
 
   buildCabin();
@@ -1159,14 +1209,14 @@ function start() {
   };
   const animals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.lakeIsland, points: 110, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.lakeIsland, points: 100, sizeCoins: 130, antlerPoints: 8, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Moose', habitat: habitats.lakeIsland, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, points: 150, sizeCoins: 130, antlerPoints: 8, health: 130, speed: 58, alertness: 78, build: elk, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
     { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
-    { name: 'Wolf', points: 70, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
     { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, health: 70, speed: 64, alertness: 86, build: deer, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
     { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
     { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
-  ];
+  ].sort((a, b) => b.points - a.points);
   const coinsPerAntlerPoint = 8;
   const animalCoins = animal => animal.sizeCoins + (animal.rarityCoins ?? 0) + (animal.antlerPoints ?? 0) * coinsPerAntlerPoint;
   const gear = [
@@ -1235,6 +1285,9 @@ function start() {
     animal.build();
     animal.buffer = upload(vertices);
     animal.vertexCount = vertices.length / 9;
+    if (animal.build === wolf || animal.build === bear) {
+      animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
+    }
     vertices.length = 0;
   }
 
@@ -1244,6 +1297,18 @@ function start() {
     pitch: 0
   };
   const player = { ...campStart };
+  const packs = [{ x: 35, z: 51, phase: .25 }, { x: -47, z: 32, phase: 3.2 }];
+  const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
+    makeWildlife(wolf, pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
+  ));
+  wildlife.push(makeWildlife(bear, island.x + 4, island.z + 3, 0, null));
+
+  function makeWildlife(build, x, z, slot, pack) {
+    return {
+      animal: animals.find(entry => entry.build === build), x, z, homeX: x, homeZ: z,
+      slot, pack, yaw: slot + .4, gait: 0, strike: 0, respawn: 0
+    };
+  }
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
@@ -1269,8 +1334,14 @@ function start() {
     stat.fill = entry.querySelector('.stat-fill');
     statList.append(entry);
   }
-  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock');
+  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .crosshair');
   const shopButton = document.querySelector('#ammo-shop');
+  const tentButton = document.querySelector('#grab-tent');
+  const sleepButton = document.querySelector('#sleep');
+  const crosshair = document.querySelector('.crosshair');
+  const fieldMessage = document.querySelector('.field-message');
+  const sleepShade = document.querySelector('.sleep-shade');
+  const condition = document.querySelector('#player-condition');
   const buyButton = document.querySelector('#ammo-buy');
   const shopMessage = document.querySelector('#ammo-message');
   const fieldStock = document.querySelector('#field-stock');
@@ -1278,17 +1349,29 @@ function start() {
   const ammoPack = { rounds: 500, cost: 50 };
   buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
   const suppliesKey = 'hunting-camp-supplies';
-  let supplies = { coins: ammoPack.cost, ammo: 0 };
+  const maxTents = 10;
+  let supplies = { coins: ammoPack.cost, ammo: 0, tents: 0, points: 0 };
   try {
     const saved = JSON.parse(localStorage.getItem(suppliesKey));
     if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
-      supplies = saved;
+      supplies = {
+        coins: saved.coins, ammo: saved.ammo,
+        tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
+        points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0
+      };
     }
   } catch {}
   let selectedAnimal = animals[0];
   let showingAnimals = true;
   let showingMap = false;
   let lakeTime = 0;
+  let wildlifeTime = 0;
+  let health = 100;
+  let restTime = 0;
+  let messageTime = 0;
+  let hitTime = 0;
+  let shotCooldown = 0;
+  let pointerLockFailed = false;
   const keys = new Set();
   const touches = new Map();
   let drag = null;
@@ -1297,7 +1380,11 @@ function start() {
   let paused = false;
   const touchMode = matchMedia('(pointer: coarse)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const updateTouchMode = () => { document.body.dataset.touch = touchMode.matches; };
+  const updateTouchMode = () => {
+    document.body.dataset.touch = touchMode.matches;
+    tentButton.textContent = touchMode.matches ? 'Grab tent' : 'Grab tent (G)';
+    sleepButton.textContent = touchMode.matches ? 'Sleep' : 'Sleep (R)';
+  };
   updateTouchMode();
   touchMode.addEventListener('change', updateTouchMode);
 
@@ -1309,14 +1396,22 @@ function start() {
     lookY = 0;
   }
 
+  function releaseAim() {
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
   function syncView() {
+    releaseAim();
     clearInput();
+    restTime = 0;
+    sleepShade.hidden = true;
+    fieldMessage.hidden = true;
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
-    shopButton.hidden = !nearCabin();
+    syncCampButtons();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
     if (showingMap) drawMap();
@@ -1343,6 +1438,7 @@ function start() {
   mapButton.addEventListener('click', toggleMap);
 
   gunsButton.addEventListener('click', () => {
+    releaseAim();
     clearInput();
     gunsMenu.showModal();
   });
@@ -1352,15 +1448,67 @@ function start() {
     return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 15;
   }
 
+  function near(item) {
+    return Math.hypot(player.x - item.x, player.z - item.z) < 1.65;
+  }
+
+  function inField() {
+    return !paused && !showingAnimals && !showingMap && !gunsMenu.open && !ammoMenu.open && restTime === 0;
+  }
+
+  function syncCampButtons() {
+    shopButton.hidden = !nearCabin();
+    tentButton.hidden = !near(tentRack);
+    sleepButton.hidden = !near(bed);
+  }
+
+  function tellPlayer(message) {
+    fieldMessage.textContent = message;
+    fieldMessage.hidden = false;
+    messageTime = 2.5;
+  }
+
   function showSupplies() {
     const summary = `${supplies.coins} coins · ${supplies.ammo} rounds`;
     fieldStock.textContent = summary;
     shopStock.textContent = summary;
+    condition.textContent = `${health} HP · ${supplies.tents}/${maxTents} tents · ${supplies.points} pts`;
     buyButton.disabled = supplies.coins < ammoPack.cost;
   }
 
+  function saveSupplies() {
+    try {
+      localStorage.setItem(suppliesKey, JSON.stringify(supplies));
+    } catch {}
+    showSupplies();
+  }
+
+  function grabTent() {
+    if (!inField() || !near(tentRack)) return;
+    if (supplies.tents === maxTents) {
+      tellPlayer('Your pack holds 10 tents.');
+      return;
+    }
+    supplies.tents++;
+    saveSupplies();
+    tellPlayer(`Picked up a tent · ${supplies.tents}/${maxTents}`);
+  }
+
+  function sleep() {
+    if (!inField() || !near(bed)) return;
+    releaseAim();
+    clearInput();
+    restTime = 1.1;
+    sleepShade.hidden = false;
+    health = 100;
+    showSupplies();
+  }
+
+  tentButton.addEventListener('click', grabTent);
+  sleepButton.addEventListener('click', sleep);
   function openAmmoShop() {
-    if (paused || showingAnimals || showingMap || !nearCabin() || ammoMenu.open) return;
+    if (!inField() || !nearCabin()) return;
+    releaseAim();
     clearInput();
     showSupplies();
     shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
@@ -1371,11 +1519,9 @@ function start() {
   document.querySelector('#ammo-close').addEventListener('click', () => ammoMenu.close());
   buyButton.addEventListener('click', () => {
     if (!ammoMenu.open || supplies.coins < ammoPack.cost) return;
-    supplies = { coins: supplies.coins - ammoPack.cost, ammo: supplies.ammo + ammoPack.rounds };
-    try {
-      localStorage.setItem(suppliesKey, JSON.stringify(supplies));
-    } catch {}
-    showSupplies();
+    supplies.coins -= ammoPack.cost;
+    supplies.ammo += ammoPack.rounds;
+    saveSupplies();
     shopMessage.textContent = `Added ${ammoPack.rounds} rounds to your supplies.`;
   });
   showSupplies();
@@ -1422,6 +1568,7 @@ function start() {
 
   function setPaused(value) {
     paused = value;
+    if (paused) releaseAim();
     clearInput();
     if (paused) menu.showModal();
     else menu.close();
@@ -1437,6 +1584,14 @@ function start() {
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open) return;
+    if (inField() && (event.code === 'KeyG' || event.code === 'KeyR' || event.code === 'Space')) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (event.code === 'KeyG') grabTent();
+      if (event.code === 'KeyR') sleep();
+      if (event.code === 'Space') shoot();
+      return;
+    }
     if (event.code === 'KeyE' && !paused && !showingAnimals && !showingMap && nearCabin()) {
       event.preventDefault();
       if (!event.repeat) openAmmoShop();
@@ -1459,8 +1614,23 @@ function start() {
   window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', clearInput);
 
+  function useDragAim() {
+    pointerLockFailed = true;
+    document.querySelector('.desktop').textContent = 'WASD to move · Drag to look · Click to shoot';
+  }
+  document.addEventListener('pointerlockerror', useDragAim);
+  document.addEventListener('mousemove', event => {
+    if (document.pointerLockElement !== canvas || !inField()) return;
+    lookX += event.movementX;
+    lookY += event.movementY;
+  });
+
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
+    if (inField() && document.pointerLockElement === canvas) {
+      shoot();
+      return;
+    }
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
   });
@@ -1473,9 +1643,20 @@ function start() {
     drag.y = event.clientY;
   });
   canvas.addEventListener('pointerup', event => {
-    if (showingAnimals && drag?.id === event.pointerId && drag.travel < 6) {
+    if (drag?.id !== event.pointerId || drag.travel >= 6) return;
+    if (showingAnimals) {
       preview.reveal = 0;
       preview.turnSpeed = 0;
+    } else if (inField()) {
+      if (event.pointerType === 'mouse' && !touchMode.matches && !pointerLockFailed && canvas.requestPointerLock) {
+        try {
+          canvas.requestPointerLock()?.catch(useDragAim);
+        } catch {
+          useDragAim();
+        }
+      } else {
+        shoot();
+      }
     }
   });
   canvas.addEventListener('lostpointercapture', event => {
@@ -1497,7 +1678,13 @@ function start() {
 
   function canWalk(x, z) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
-    if (Math.abs(x - camp.cabinX) < camp.halfWidth + .42 && Math.abs(z - camp.cabinZ) < camp.halfDepth + .42) return false;
+    const dx = Math.abs(x - camp.cabinX), dz = z - camp.cabinZ;
+    if (dx < camp.halfWidth + .42 && Math.abs(dz) < camp.halfDepth + .42) {
+      if (dx > camp.halfWidth - .42 || dz < -camp.halfDepth + .42) return false;
+      if (dz > camp.halfDepth - .42 && Math.abs(x - doorX) > .47) return false;
+      if (Math.abs(x - bed.x) < .78 && Math.abs(z - bed.z) < 1.12) return false;
+      if (Math.abs(x - tentRack.x) < .87 && Math.abs(z - tentRack.z) < .57) return false;
+    }
     return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
   }
 
@@ -1505,8 +1692,162 @@ function start() {
     return shoreline(player.x, player.z, lake) < 2 && ground(player.x, player.z) < lake.level - .8;
   }
 
+  function fieldEye() {
+    let floor = ground(player.x, player.z);
+    if (Math.abs(player.x - camp.cabinX) < camp.halfWidth && Math.abs(player.z - camp.cabinZ) < camp.halfDepth + .43) {
+      floor = Math.max(floor, cabinFloor);
+    }
+    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
+    return [player.x, Math.max(floor + 1.66, waterEye), player.z];
+  }
+
+  function cameraAim() {
+    const horizontal = Math.cos(player.pitch);
+    return [Math.sin(player.yaw) * horizontal, Math.sin(player.pitch), -Math.cos(player.yaw) * horizontal];
+  }
+
+  function inHabitat(creature, x, z) {
+    return creature.pack
+      ? z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
+      : shoreline(x, z, island) < -.62;
+  }
+
+  function updateWildlife(step) {
+    for (const creature of wildlife) {
+      if (creature.respawn > 0) {
+        creature.respawn = Math.max(0, creature.respawn - step);
+        continue;
+      }
+      creature.strike = Math.max(0, creature.strike - step);
+      const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
+      const pack = creature.pack;
+      const alerted = distance < (pack ? 12 : 10) || (pack && wildlife.some(other =>
+        other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < 10));
+      const chasing = alerted && inHabitat(creature, player.x, player.z);
+      if (chasing && distance < (pack ? 1.95 : 2.3) && creature.strike === 0) {
+        health = Math.max(0, health - (pack ? 14 : 30));
+        creature.strike = 1.25;
+        if (health === 0) {
+          Object.assign(player, campStart);
+          health = 100;
+          syncCampButtons();
+          tellPlayer('You made it back to camp.');
+        } else {
+          tellPlayer(pack ? 'A wolf lunged!' : 'The bear charged!');
+        }
+        showSupplies();
+        continue;
+      }
+      const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
+      const goalX = chasing ? player.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
+      const goalZ = chasing ? player.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      const dx = goalX - creature.x, dz = goalZ - creature.z;
+      if (Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
+      const yaw = Math.atan2(dz, dx);
+      const speed = chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4);
+      const x = creature.x + Math.cos(yaw) * speed * step;
+      const z = creature.z + Math.sin(yaw) * speed * step;
+      if (inHabitat(creature, x, creature.z) && canWalk(x, creature.z)) creature.x = x;
+      if (inHabitat(creature, creature.x, z) && canWalk(creature.x, z)) creature.z = z;
+      const turn = Math.atan2(Math.sin(yaw - creature.yaw), Math.cos(yaw - creature.yaw));
+      creature.yaw += clamp(turn, -step * 7, step * 7);
+      creature.gait = (creature.gait + step * speed * 4.3) % (2 * Math.PI);
+    }
+  }
+
+  function shoot() {
+    if (!inField() || shotCooldown > 0) return;
+    if (supplies.ammo === 0) {
+      tellPlayer('Out of ammo. The cabin shop can restock you.');
+      return;
+    }
+    shotCooldown = .34;
+    supplies.ammo--;
+    const eye = fieldEye(), aim = cameraAim();
+    let nearest = 65;
+    let target = null;
+    for (const creature of wildlife) {
+      if (creature.respawn > 0) continue;
+      const hit = hitAnimal(eye, aim, creature, nearest);
+      if (hit < nearest) {
+        nearest = hit;
+        target = creature;
+      }
+    }
+    if (target && clearView(eye, aim, nearest)) {
+      const coins = animalCoins(target.animal);
+      supplies.coins += coins;
+      supplies.points += target.animal.points;
+      target.respawn = 35;
+      target.x = target.homeX;
+      target.z = target.homeZ;
+      target.strike = 0;
+      hitTime = .18;
+      crosshair.dataset.hit = 'true';
+      tellPlayer(`${target.animal.name} · +${coins} coins · +${target.animal.points} pts`);
+    } else {
+      tellPlayer('Missed');
+    }
+    saveSupplies();
+  }
+
+  function clearView(eye, aim, distance) {
+    for (let t = .32; t < distance - .18; t += .30) {
+      const x = eye[0] + aim[0] * t, y = eye[1] + aim[1] * t, z = eye[2] + aim[2] * t;
+      const terrain = ground(x, z);
+      if (y < terrain || (y < terrain + 2.4 && !canWalk(x, z))) return false;
+    }
+    return true;
+  }
+
+  function hitAnimal(eye, aim, creature, limit) {
+    const floor = ground(creature.x, creature.z);
+    const center = [creature.x - eye[0], floor + 1 - eye[1], creature.z - eye[2]];
+    const along = center.reduce((total, value, index) => total + value * aim[index], 0);
+    if (along < -2.8 || along > limit + 2.8 || Math.hypot(...center.map((value, i) => value - along * aim[i])) > 2.8) return Infinity;
+    const cosine = Math.cos(creature.yaw), sine = Math.sin(creature.yaw);
+    const x = eye[0] - creature.x, z = eye[2] - creature.z;
+    const start = [x * cosine + z * sine, eye[1] - floor, -x * sine + z * cosine];
+    const direction = [aim[0] * cosine + aim[2] * sine, aim[1], -aim[0] * sine + aim[2] * cosine];
+    const mesh = creature.animal.mesh;
+    let nearest = Infinity;
+    const vertex = index => {
+      const vx = mesh[index], vy = mesh[index + 1], vz = mesh[index + 2];
+      const phase = creature.gait + (vx * vz > 0 ? 0 : Math.PI);
+      const p = clamp((vy - .10) / .77, 0, 1);
+      const leg = reducedMotion.matches ? 0 : 1 - p * p * (3 - 2 * p);
+      return [vx + Math.sin(phase) * leg * .14, vy + Math.max(0, Math.cos(phase)) * leg * .12, vz];
+    };
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    for (let i = 0; i < mesh.length; i += 27) {
+      const a = vertex(i);
+      const edgeA = vertex(i + 9).map((value, j) => value - a[j]);
+      const edgeB = vertex(i + 18).map((value, j) => value - a[j]);
+      const side = cross(direction, edgeB);
+      const determinant = dot(edgeA, side);
+      if (Math.abs(determinant) < .000001) continue;
+      const offset = start.map((value, j) => value - a[j]);
+      const u = dot(offset, side) / determinant;
+      if (u < 0 || u > 1) continue;
+      const opposite = cross(offset, edgeA);
+      const v = dot(direction, opposite) / determinant;
+      if (v < 0 || u + v > 1) continue;
+      const distance = dot(edgeB, opposite) / determinant;
+      if (distance > .05 && distance < nearest) nearest = distance;
+    }
+    return nearest;
+  }
+
   function update(step) {
     if (paused || showingMap || gunsMenu.open || ammoMenu.open) return;
+    if (restTime > 0) {
+      restTime = Math.max(0, restTime - step);
+      if (restTime === 0) {
+        sleepShade.hidden = true;
+        tellPlayer('You rested. Health restored.');
+      }
+      return;
+    }
     const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
     const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
     lookX = 0;
@@ -1529,8 +1870,19 @@ function start() {
       return;
     }
     lakeTime = (lakeTime + step) % 120;
+    wildlifeTime = (wildlifeTime + step) % 10000;
+    shotCooldown = Math.max(0, shotCooldown - step);
+    if (messageTime > 0) {
+      messageTime = Math.max(0, messageTime - step);
+      if (messageTime === 0) fieldMessage.hidden = true;
+    }
+    if (hitTime > 0) {
+      hitTime = Math.max(0, hitTime - step);
+      if (hitTime === 0) crosshair.dataset.hit = 'false';
+    }
     player.yaw += horizontal;
     player.pitch = clamp(player.pitch + vertical, -1.25, 1.25);
+    updateWildlife(step);
     const forward = pressed('KeyW') - pressed('KeyS');
     const strafe = pressed('KeyD') - pressed('KeyA');
     if (!forward && !strafe) return;
@@ -1540,7 +1892,7 @@ function start() {
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
     if (canWalk(x, player.z)) player.x = x;
     if (canWalk(player.x, z)) player.z = z;
-    shopButton.hidden = !nearCabin();
+    syncCampButtons();
   }
 
   function draw() {
@@ -1560,10 +1912,9 @@ function start() {
     const forward = [sy * cp, sp, -cy * cp];
     const verticalLens = 1 / Math.tan(Math.PI / 5.5);
     const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
-    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
     const eye = showingAnimals
       ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
-      : [player.x, Math.max(ground(player.x, player.z) + 1.66, waterEye), player.z];
+      : fieldEye();
     const stormTime = reducedMotion.matches ? 0 : preview.stormTime;
     const flashPhase = stormTime % 12 - 8.2;
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
@@ -1609,6 +1960,8 @@ function start() {
     gl.uniform1f(scene.uniforms.uLift, 0);
     gl.uniform1f(scene.uniforms.uBreath, 0);
     gl.uniform1f(scene.uniforms.uWater, 0);
+    gl.uniform1f(scene.uniforms.uWildlife, 0);
+    gl.uniform1f(scene.uniforms.uWildlifeShade, 0);
     if (showingAnimals) {
       const { stageVertices, vertexCount } = selectedAnimal;
       const progress = reducedMotion.matches ? 1 : preview.reveal;
@@ -1633,6 +1986,23 @@ function start() {
       gl.uniform1f(scene.uniforms.uWater, 1);
       gl.uniform1f(scene.uniforms.uLakeTime, reducedMotion.matches ? 0 : lakeTime);
       gl.drawArrays(gl.TRIANGLES, 0, waterCount);
+      gl.uniform1f(scene.uniforms.uWater, 0);
+      gl.uniform1f(scene.uniforms.uWildlife, 1);
+      gl.uniform1f(scene.uniforms.uWildlifeShade, 1);
+      gl.enableVertexAttribArray(scene.normal);
+      for (const creature of wildlife) {
+        if (creature.respawn > 0 || Math.hypot(creature.x - player.x, creature.z - player.z) > 105) continue;
+        const { buffer, stageVertices, vertexCount } = creature.animal;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 36, 0);
+        gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 36, 12);
+        gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, 36, 24);
+        gl.uniform3f(scene.uniforms.uAnimalPosition, creature.x, ground(creature.x, creature.z), creature.z);
+        gl.uniform1f(scene.uniforms.uGait, reducedMotion.matches ? -1 : creature.gait);
+        gl.uniform1f(scene.uniforms.uTurn, creature.yaw);
+        gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+      }
+      gl.disableVertexAttribArray(scene.normal);
     }
     gl.disableVertexAttribArray(scene.position);
     gl.disableVertexAttribArray(scene.color);
