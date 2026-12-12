@@ -14,7 +14,8 @@
   .header-actions { display: grid; grid-template-columns: minmax(58px, 1fr) auto minmax(58px, 1fr); align-items: center; gap: 8px; }
   a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
   a:hover, button:hover { background: #31483b; }
-  #play { padding: 10px 26px; border-color: #ffe1a1; background: #f1ca87; color: #192436; cursor: default; font-size: 19px; font-weight: 900; }
+  #play { padding: 10px 26px; border-color: #ffe1a1; background: #f1ca87; color: #192436; font-size: 19px; font-weight: 900; }
+  #play:hover { background: #ffe1a1; }
   #map-toggle[aria-pressed="true"] { background: #f1ca87; color: #192436; }
   .map-view { position: absolute; inset: 0; display: grid; place-items: center; padding: 76px 12px 14px; background: #0a1519e8; }
   .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 90px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
@@ -76,6 +77,14 @@
   .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
   .touch { display: none; }
   #pause { position: absolute; right: 14px; bottom: 14px; font-size: 12px; }
+  .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
+  .field-stock p { margin: 0; padding: 7px 10px; border: 1px solid #fff6df55; border-radius: 8px; background: #192e27ed; color: #ffda8b; font-weight: 700; }
+  #ammo-shop { font-size: 13px; border-color: #f1ca87aa; }
+  #ammo-menu h2 { margin-bottom: 5px; }
+  #ammo-stock { margin: 0 0 14px; color: #e8d6a9; font-size: 13px; }
+  #ammo-buy { background: #f1ca87; color: #192436; }
+  #ammo-buy:disabled { opacity: .52; cursor: default; }
+  #ammo-message { min-height: 1.35em; margin: 10px 0; font-size: 13px; }
   body[data-touch="true"] #pause { bottom: 52px; }
   [hidden] { display: none !important; }
   .movement { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; touch-action: none; }
@@ -116,7 +125,7 @@
   <a href="../">← Arcade</a>
   <nav class="header-actions" aria-label="Game menu">
     <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Guns</button>
-    <button id="play" type="button" disabled>Play</button>
+    <button id="play" type="button">Play</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
   </nav>
   <h1>HUNTING</h1>
@@ -148,6 +157,10 @@
   </div>
   <p class="hint">Drag the forest to look</p>
 </div>
+<aside class="field-stock" aria-label="Field supplies" hidden>
+  <p id="field-stock"></p>
+  <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
+</aside>
 <button id="pause" type="button" hidden>Pause</button>
 <dialog id="menu">
   <h2>Paused</h2>
@@ -161,6 +174,13 @@
   <p id="gun-pricing"></p>
   <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
 </dialog>
+<dialog id="ammo-menu" aria-labelledby="ammo-title">
+  <h2 id="ammo-title">Cabin ammo shop</h2>
+  <p id="ammo-stock"></p>
+  <button id="ammo-buy" type="button"></button>
+  <p id="ammo-message" role="status"></p>
+  <button id="ammo-close" type="button">Back to camp</button>
+</dialog>
 <script>
 const canvas = document.querySelector('#world');
 const pauseButton = document.querySelector('#pause');
@@ -172,6 +192,8 @@ const mapView = document.querySelector('#map-view');
 const terrainMap = document.querySelector('#terrain-map');
 const gunsButton = document.querySelector('#guns-toggle');
 const gunsMenu = document.querySelector('#guns-menu');
+const playButton = document.querySelector('#play');
+const ammoMenu = document.querySelector('#ammo-menu');
 
 function start() {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
@@ -403,6 +425,7 @@ function start() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
+  const camp = { x: trail(52), z: 52, cabinX: trail(52) + 9.4, cabinZ: 43.5, halfWidth: 3.4, halfDepth: 2.65 };
   const grid = 2;
   let seed = 18247;
   function random() {
@@ -474,7 +497,11 @@ function start() {
     const z = (a[2] + b[2] + c[2]) / 3;
     const distance = Math.abs(x - trail(z));
     const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
-    const path = clamp((3 - distance) / 1.1, 0, 1);
+    const cabinFront = camp.cabinZ + camp.halfDepth;
+    const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
+      ? clamp((2.4 - Math.abs(z - cabinFront - 1.5)) / 1.2, 0, 1)
+      : 0;
+    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((3 - distance) / 1.1, 0, 1) : 0);
     const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
     const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
@@ -549,13 +576,94 @@ function start() {
     obstacles.push({ x, z, radius: size * .83 });
   }
 
+  function box(x0, y0, z0, x1, y1, z1, color) {
+    const corners = y => [[x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
+    const top = corners(y1);
+    sides(corners(y0), top, color);
+    cap(top, [(x0 + x1) / 2, y1, (z0 + z1) / 2], color);
+  }
+
+  function buildCabin() {
+    const { cabinX: x, cabinZ: z, halfWidth, halfDepth } = camp;
+    const left = x - halfWidth, right = x + halfWidth;
+    const back = z - halfDepth, front = z + halfDepth;
+    const corners = [ground(left, back), ground(left, front), ground(right, back), ground(right, front)];
+    const base = Math.max(...corners) + .07;
+    const eave = base + 2.98;
+    const peak = eave + 1.52;
+    const stone = [.34, .34, .31], timber = [.46, .29, .16], trim = [.30, .18, .105];
+    box(left - .07, Math.min(...corners) - .31, back - .07, right + .07, base + .16, front + .07, stone);
+
+    function log(lengthwise, start, end, cross, y, color) {
+      const radius = .202;
+      const endGrain = [.60, .41, .24];
+      const edge = at => Array.from({ length: 10 }, (_, i) => {
+        const angle = i * Math.PI / 5;
+        const height = y + Math.sin(angle) * radius;
+        const radial = cross + Math.cos(angle) * radius;
+        return lengthwise ? [at, height, radial] : [radial, height, at];
+      });
+      const a = edge(start), b = edge(end);
+      if (!lengthwise) {
+        a.reverse();
+        b.reverse();
+      }
+      sides(a, b, color);
+      cap(a, lengthwise ? [start, y, cross] : [cross, y, start], endGrain, true);
+      cap(b, lengthwise ? [end, y, cross] : [cross, y, end], endGrain);
+    }
+
+    for (let row = 0; row < 9; row++) {
+      const y = base + .24 + row * .318;
+      const tint = row % 3 * .035;
+      const color = timber.map(channel => channel + tint);
+      for (const edge of [back, front]) log(true, left - .23, right + .23, edge, y, color);
+      for (const edge of [left, right]) log(false, back - .23, front + .23, edge, y, color);
+    }
+    triangle([left, eave, front], [right, eave, front], [x, peak, front], timber);
+    triangle([right, eave, back], [left, eave, back], [x, peak, back], timber);
+
+    const roofWidth = halfWidth + .57;
+    for (let panel = 0; panel < 14; panel++) {
+      const roofBack = back - .48 + panel * ((front - back + .96) / 14);
+      const roofFront = roofBack + (front - back + .96) / 14;
+      const tint = panel % 3 * .024;
+      const slate = [.20 + tint, .26 + tint, .23 + tint];
+      const l = [x - roofWidth, eave - .17, roofFront], r = [x + roofWidth, eave - .17, roofFront];
+      const lb = [x - roofWidth, eave - .17, roofBack], rb = [x + roofWidth, eave - .17, roofBack];
+      const top = [x, peak, roofFront], topBack = [x, peak, roofBack];
+      triangle(l, top, topBack, slate);
+      triangle(l, topBack, lb, slate);
+      triangle(top, r, rb, slate);
+      triangle(top, rb, topBack, slate);
+    }
+    box(x + 1.65, eave + .38, z - .83, x + 2.30, peak + .38, z - .23, stone);
+    box(x + 1.57, peak + .30, z - .91, x + 2.38, peak + .53, z - .15, [.28, .27, .25]);
+
+    const doorX = x - .92;
+    box(doorX - .64, base + .12, front + .13, doorX + .64, base + 2.22, front + .28, trim);
+    for (let board = 0; board < 5; board++) {
+      const start = doorX - .49 + board * .197;
+      box(start, base + .15, front + .27, start + .185, base + 1.99, front + .31, [.39, .23, .13]);
+    }
+    box(doorX + .23, base + 1.02, front + .30, doorX + .34, base + 1.13, front + .39, [.77, .54, .24]);
+
+    const windowX = x + 1.35;
+    box(windowX - .69, base + .96, front + .12, windowX + .69, base + 2.07, front + .30, trim);
+    box(windowX - .57, base + 1.07, front + .24, windowX + .57, base + 1.95, front + .32, [.99, .71, .28]);
+    box(windowX - .04, base + 1.07, front + .31, windowX + .04, base + 1.95, front + .36, trim);
+    box(windowX - .57, base + 1.47, front + .31, windowX + .57, base + 1.55, front + .36, trim);
+    box(doorX - .85, base - .30, front, doorX + .85, base + .11, front + .81, stone);
+  }
+
+  buildCabin();
   for (const [x, z, height] of [[-17, 44, 7.3], [-5, 39, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
   rock(trail(48) + 4.3, 48, 1.25);
   rock(trail(38) - 4.5, 38, 1.04);
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - trail(52), z - 52) < 10) continue;
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 8) continue;
     const bank = shoreline(x, z, lake);
     if (bank < 4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
@@ -633,7 +741,7 @@ function start() {
 
     context.beginPath();
     let onDryTrail = false;
-    for (let z = -mapEdge; z <= mapEdge; z++) {
+    for (let z = -mapEdge; z <= camp.z + 2; z++) {
       const x = trail(z);
       const dry = shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level;
       if (dry && onDryTrail) context.lineTo(mapX(x), mapZ(z));
@@ -676,6 +784,9 @@ function start() {
     label('Lakeside plains', 42, 55);
     label('Mountains', 33, -54);
     label('N ↑', 96, -97);
+    context.fillStyle = '#ffcf67';
+    context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
+    label('Camp', camp.cabinX, camp.cabinZ + 22);
     return artwork;
   }
 
@@ -1127,7 +1238,12 @@ function start() {
     vertices.length = 0;
   }
 
-  const player = { x: trail(52), z: 52, yaw: -.48, pitch: -.015 };
+  const campStart = {
+    x: camp.x, z: camp.z,
+    yaw: Math.atan2(camp.cabinX - camp.x, camp.z - camp.cabinZ),
+    pitch: 0
+  };
+  const player = { ...campStart };
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
@@ -1153,7 +1269,22 @@ function start() {
     stat.fill = entry.querySelector('.stat-fill');
     statList.append(entry);
   }
-  const forestControls = document.querySelectorAll('.desktop, .touch, #pause');
+  const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock');
+  const shopButton = document.querySelector('#ammo-shop');
+  const buyButton = document.querySelector('#ammo-buy');
+  const shopMessage = document.querySelector('#ammo-message');
+  const fieldStock = document.querySelector('#field-stock');
+  const shopStock = document.querySelector('#ammo-stock');
+  const ammoPack = { rounds: 500, cost: 50 };
+  buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
+  const suppliesKey = 'hunting-camp-supplies';
+  let supplies = { coins: ammoPack.cost, ammo: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(suppliesKey));
+    if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
+      supplies = saved;
+    }
+  } catch {}
   let selectedAnimal = animals[0];
   let showingAnimals = true;
   let showingMap = false;
@@ -1185,10 +1316,18 @@ function start() {
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
+    shopButton.hidden = !nearCabin();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
     canvas.setAttribute('aria-label', showingAnimals ? '3D animal preview' : 'First-person 3D forest');
     if (showingMap) drawMap();
   }
+
+  playButton.addEventListener('click', () => {
+    Object.assign(player, campStart);
+    showingAnimals = false;
+    showingMap = false;
+    syncView();
+  });
 
   viewButton.addEventListener('click', () => {
     showingAnimals = !showingAnimals;
@@ -1208,6 +1347,38 @@ function start() {
     gunsMenu.showModal();
   });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+
+  function nearCabin() {
+    return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 15;
+  }
+
+  function showSupplies() {
+    const summary = `${supplies.coins} coins · ${supplies.ammo} rounds`;
+    fieldStock.textContent = summary;
+    shopStock.textContent = summary;
+    buyButton.disabled = supplies.coins < ammoPack.cost;
+  }
+
+  function openAmmoShop() {
+    if (paused || showingAnimals || showingMap || !nearCabin() || ammoMenu.open) return;
+    clearInput();
+    showSupplies();
+    shopMessage.textContent = supplies.coins < ammoPack.cost ? `You need ${ammoPack.cost} coins for a pack.` : '';
+    ammoMenu.showModal();
+  }
+
+  shopButton.addEventListener('click', openAmmoShop);
+  document.querySelector('#ammo-close').addEventListener('click', () => ammoMenu.close());
+  buyButton.addEventListener('click', () => {
+    if (!ammoMenu.open || supplies.coins < ammoPack.cost) return;
+    supplies = { coins: supplies.coins - ammoPack.cost, ammo: supplies.ammo + ammoPack.rounds };
+    try {
+      localStorage.setItem(suppliesKey, JSON.stringify(supplies));
+    } catch {}
+    showSupplies();
+    shopMessage.textContent = `Added ${ammoPack.rounds} rounds to your supplies.`;
+  });
+  showSupplies();
 
   function selectAnimal(animal) {
     selectedAnimal = animal;
@@ -1265,7 +1436,12 @@ function start() {
 
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   window.addEventListener('keydown', event => {
-    if (gunsMenu.open) return;
+    if (gunsMenu.open || ammoMenu.open) return;
+    if (event.code === 'KeyE' && !paused && !showingAnimals && !showingMap && nearCabin()) {
+      event.preventDefault();
+      if (!event.repeat) openAmmoShop();
+      return;
+    }
     if (!paused && (event.code === 'KeyM' || (event.code === 'Escape' && showingMap))) {
       event.preventDefault();
       if (!event.repeat) toggleMap();
@@ -1321,6 +1497,7 @@ function start() {
 
   function canWalk(x, z) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
+    if (Math.abs(x - camp.cabinX) < camp.halfWidth + .42 && Math.abs(z - camp.cabinZ) < camp.halfDepth + .42) return false;
     return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
   }
 
@@ -1329,7 +1506,7 @@ function start() {
   }
 
   function update(step) {
-    if (paused || showingMap || gunsMenu.open) return;
+    if (paused || showingMap || gunsMenu.open || ammoMenu.open) return;
     const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
     const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
     lookX = 0;
@@ -1363,6 +1540,7 @@ function start() {
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
     if (canWalk(x, player.z)) player.x = x;
     if (canWalk(player.x, z)) player.z = z;
+    shopButton.hidden = !nearCabin();
   }
 
   function draw() {
@@ -1484,6 +1662,7 @@ try {
   pauseButton.hidden = true;
   viewButton.hidden = true;
   mapButton.hidden = true;
+  playButton.disabled = true;
   gunsButton.hidden = true;
   gallery.hidden = true;
   document.querySelector('.touch').hidden = true;
