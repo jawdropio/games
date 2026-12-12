@@ -111,6 +111,11 @@
   .sound-meter::-webkit-progress-value { background: #f3c451; border-radius: 5px; }
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
   .gear-buy:disabled { opacity: .55; cursor: default; }
+  #motorcycle-buy { margin-bottom: 10px; }
+  #motorcycle-buy:disabled { opacity: .55; }
+  .motorcycle-view { position: absolute; z-index: 1; bottom: 0; left: 50%; width: min(76vw, 490px); height: min(14vh, 110px); transform: translateX(-50%); pointer-events: none; }
+  .motorcycle-view::before { content: ""; position: absolute; inset: 22% 0 auto; height: 24%; border-radius: 16px; background: linear-gradient(90deg, #20272a 0 21%, #809197 22% 77%, #20272a 78%), #44525b; box-shadow: inset 0 3px #bac7c77a, 0 3px 4px #101a24b0; }
+  .motorcycle-view::after { content: ""; position: absolute; inset: 0 30% 0; border-radius: 35% 35% 0 0; background: radial-gradient(ellipse at 50% 29%, #85e4d7 3%, #244251 24%, #101c24 26%, transparent 29%), linear-gradient(90deg, #5c2a14, #d48036 48%, #793b1d); box-shadow: inset 0 3px #ffcb8e; }
   .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
@@ -267,6 +272,7 @@
   <span class="held-tracer"></span><span class="held-flash"></span><span class="held-barrel"></span><span class="held-body"></span>
   <span class="held-rail"></span><span class="held-optic"></span><span class="held-hand"></span>
 </div>
+<div class="motorcycle-view" aria-hidden="true" hidden></div>
 <aside class="sound-tracker" aria-label="Sound tracker" hidden>
   <strong>Your noise</strong>
   <progress class="sound-meter" aria-label="Your noise level" value="0" max="100"></progress>
@@ -293,6 +299,7 @@
   <button id="change-light" type="button">Wait for night</button>
   <button id="scope" type="button" aria-pressed="false">Zoom</button>
   <button id="binoculars" type="button" aria-pressed="false">Binoculars (Q)</button>
+  <button id="motorcycle" type="button" aria-pressed="false" hidden>Ride (B)</button>
   <div class="touch-modes">
     <button id="touch-shoot" type="button">Shoot</button>
     <button id="crawl" type="button" aria-pressed="false">Crawl</button>
@@ -312,6 +319,7 @@
     <button id="guns-close" type="button">Close</button>
   </div>
   <p id="gun-pricing"></p>
+  <button id="motorcycle-buy" type="button"></button>
   <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
 </dialog>
 <dialog id="ammo-menu" aria-labelledby="ammo-title">
@@ -2287,13 +2295,12 @@ function start() {
   const habitats = {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
     lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
-    lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
-    islandAndPlains: { label: 'Lake island & south plains', rarity: 'Uncommon' }
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
   };
   const animals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.islandAndPlains, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.islandAndPlains, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Moose', habitat: habitats.lakeIsland, skittish: true, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, skittish: true, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
     { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, fieldScale: .73, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
     { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, fieldScale: .48, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
     { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, antlerRange: [6, 8], health: 70, speed: 64, alertness: 86, build: deer, fieldScale: .60, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
@@ -2339,9 +2346,11 @@ function start() {
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
   const gearOffers = [];
-  document.querySelector('#gun-pricing').textContent = `All ${gear.length} are ready to equip. Lower Noise means a quieter shot in the game. Classic gear perks are previews.`;
+  const gearBalance = document.querySelector('#gun-pricing');
+  const motorcycleBuy = document.querySelector('#motorcycle-buy');
+  const motorcyclePrice = 12000;
   for (const [index, {name, variant, focus, bonus, noise, perk}] of gear.entries()) {
-    const price = Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
+    const price = index === 0 ? 0 : Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
     const item = document.createElement('li');
     const heading = document.createElement('div');
     heading.className = 'gun-card-heading';
@@ -2356,7 +2365,7 @@ function start() {
     }
     const cost = document.createElement('span');
     cost.className = 'gun-price';
-    cost.textContent = `Value ${price} coins`;
+    cost.textContent = price ? `${price} coins` : 'Free starter';
     heading.append(details, cost);
     const description = document.createElement('p');
     description.className = 'gun-description';
@@ -2372,8 +2381,8 @@ function start() {
     const equip = document.createElement('button');
     equip.type = 'button';
     equip.className = 'gear-buy';
-    equip.addEventListener('click', () => equipGear(name));
-    gearOffers.push({ name, button: equip });
+    equip.addEventListener('click', () => equipGear(name, price));
+    gearOffers.push({ name, price, button: equip });
     item.append(heading, description, ratings, equip);
     if (index < classicGearCount) gunList.append(item);
     else gunList.prepend(item);
@@ -2415,9 +2424,10 @@ function start() {
     [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
     [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
     [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273],
-    // More sightings on the island and in the plains north of the cabin.
-    [elk, -41, 130], [elk, -49, 138], [elk, -65, 325], [elk, -52, 332], [elk, -112, 270],
-    [moose, -18, 144], [moose, 117, 91], [moose, 5, 331], [moose, 32, 241], [moose, 48, 253]
+    [elk, -41, 130], [elk, -49, 138], [elk, 54, 111], [elk, 63, 103], [elk, 109, -62],
+    [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
+    [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
+    [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
   ]) wildlife.push(makeWildlife(build, x, z, 0, null));
 
   function makeWildlife(build, x, z, slot, pack) {
@@ -2425,7 +2435,7 @@ function start() {
     const creature = {
       animal, x, z, homeX: x, homeZ: z, strength: build === bear || build === wolf ? 1 : animal.health,
       endurance: build === bear || build === wolf ? 1 : animal.health, slot, pack,
-      yaw: slot + .4, gait: 0, strike: 0, respawn: 0,
+      yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12, moving: false
     };
     rollAntlers(creature);
@@ -2489,6 +2499,8 @@ function start() {
   const binocularMask = document.querySelector('.binocular-mask');
   const binocularButton = document.querySelector('#binoculars');
   const touchShoot = document.querySelector('#touch-shoot');
+  const motorcycleButton = document.querySelector('#motorcycle');
+  const motorcycleView = document.querySelector('.motorcycle-view');
   const nightButton = document.querySelector('#change-light');
   const callButton = document.querySelector('#animal-call');
   const callMenu = document.querySelector('#call-menu');
@@ -2520,19 +2532,25 @@ function start() {
   let movedCamps = false;
   const supplies = {
     coins: 50, ammo: starterRounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
-    tents: 0, points: 0, equipped: starterGear, camps: [], starterKit: true
+    tents: 0, points: 0, equipped: starterGear, ownedGear: [starterGear],
+    motorcycle: false, camps: [], starterKit: true
   };
   try {
     const saved = JSON.parse(localStorage.getItem(suppliesKey));
     if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
       starterKitAdded = saved.starterKit !== true;
+      const equipped = gearByName.has(saved.equipped) ? saved.equipped : starterGear;
+      const ownedGear = Array.isArray(saved.ownedGear)
+        ? saved.ownedGear.filter(name => gearByName.has(name)) : [equipped];
       Object.assign(supplies, {
         coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, starterRounds) : saved.ammo,
         arrows: Number.isSafeInteger(saved.arrows) && saved.arrows >= 0 ? saved.arrows : quiverPack.arrows,
         bolts: Number.isSafeInteger(saved.bolts) && saved.bolts >= 0 ? saved.bolts : quiverPack.bolts,
         tents: Number.isInteger(saved.tents) ? clamp(saved.tents, 0, maxTents) : 0,
         points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
-        equipped: gearByName.has(saved.equipped) ? saved.equipped : starterGear,
+        equipped: ownedGear.includes(equipped) ? equipped : starterGear,
+        ownedGear: [...new Set([starterGear, ...ownedGear])],
+        motorcycle: saved.motorcycle === true,
         camps: []
       });
       for (const site of Array.isArray(saved.camps) ? saved.camps : []) {
@@ -2580,6 +2598,7 @@ function start() {
   let shelfOpen = false;
   let scoped = false;
   let binoculars = false;
+  let riding = false;
   let stance = '';
   let eyeHeight = 1.66;
   let jumpHeight = 0;
@@ -2728,6 +2747,7 @@ function start() {
   playButton.addEventListener('click', () => {
     removeStand();
     Object.assign(player, campStart);
+    riding = false;
     stance = '';
     eyeHeight = 1.66;
     jumpHeight = 0;
@@ -2761,11 +2781,15 @@ function start() {
   mapButton.addEventListener('click', toggleMap);
 
   function syncGear() {
+    gearBalance.textContent = `${supplies.coins.toLocaleString()} coins · Buy gear once and equip it anytime.`;
     for (const offer of gearOffers) {
       const active = supplies.equipped === offer.name;
-      offer.button.disabled = active;
-      offer.button.textContent = active ? 'Equipped' : 'Equip';
+      const owned = supplies.ownedGear.includes(offer.name);
+      offer.button.disabled = active || (!owned && supplies.coins < offer.price);
+      offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : 'Buy & equip';
     }
+    motorcycleBuy.disabled = supplies.motorcycle || supplies.coins < motorcyclePrice;
+    motorcycleBuy.textContent = supplies.motorcycle ? 'Motorcycle owned' : `Buy motorcycle · ${motorcyclePrice.toLocaleString()} coins`;
   }
 
   function openGear() {
@@ -2774,8 +2798,13 @@ function start() {
     syncGear();
     gunsMenu.showModal();
   }
-  function equipGear(name) {
+  function equipGear(name, price) {
     if (!gunsMenu.open || !gearByName.has(name) || supplies.equipped === name) return;
+    if (!supplies.ownedGear.includes(name)) {
+      if (supplies.coins < price) return;
+      supplies.coins -= price;
+      supplies.ownedGear.push(name);
+    }
     supplies.equipped = name;
     scoped = false;
     syncScope();
@@ -2785,6 +2814,14 @@ function start() {
   gunsButton.addEventListener('click', openGear);
   gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(); });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+  motorcycleBuy.addEventListener('click', () => {
+    if (!gunsMenu.open || supplies.motorcycle || supplies.coins < motorcyclePrice) return;
+    supplies.coins -= motorcyclePrice;
+    supplies.motorcycle = true;
+    saveSupplies();
+    syncGear();
+    syncScope();
+  });
 
   function nearCabin() {
     return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 20;
@@ -2877,7 +2914,7 @@ function start() {
   }
 
   function toggleStand() {
-    if (!inField()) return;
+    if (!inField() || riding) return;
     if (player.stand) {
       removeStand();
       syncCampButtons();
@@ -2919,9 +2956,14 @@ function start() {
     const fieldVisible = !showingMap && !showingAnimals;
     scopeMask.hidden = !fieldVisible || !scoped;
     binocularMask.hidden = !fieldVisible || !binoculars;
-    crosshair.hidden = !fieldVisible || binoculars;
-    heldGear.hidden = !fieldVisible || scoped || binoculars;
-    touchShoot.disabled = binoculars;
+    crosshair.hidden = !fieldVisible || binoculars || riding;
+    heldGear.hidden = !fieldVisible || scoped || binoculars || riding;
+    touchShoot.disabled = binoculars || riding;
+    motorcycleView.hidden = !fieldVisible || !riding;
+    motorcycleButton.hidden = !supplies.motorcycle;
+    const rideAction = riding ? 'Dismount' : 'Ride';
+    motorcycleButton.textContent = touchMode.matches ? rideAction : `${rideAction} (B)`;
+    motorcycleButton.setAttribute('aria-pressed', riding);
     const gearZoom = equipment[equipmentKind()].zoom;
     scopeButton.textContent = scoped ? 'Exit zoom' : gearZoom ? `Zoom ${gearZoom}×` : 'Zoom';
     scopeButton.setAttribute('aria-pressed', scoped);
@@ -2929,14 +2971,14 @@ function start() {
   }
 
   function toggleScope() {
-    if (!inField()) return;
+    if (!inField() || riding) return;
     scoped = !scoped;
     binoculars = false;
     syncScope();
   }
 
   function toggleBinoculars() {
-    if (!inField()) return;
+    if (!inField() || riding) return;
     binoculars = !binoculars;
     scoped = false;
     firingPointer = null;
@@ -2944,18 +2986,37 @@ function start() {
     syncScope();
   }
 
+  function toggleMotorcycle() {
+    if (!inField() || !supplies.motorcycle) return;
+    if (!riding && (player.level !== 0 || player.stairs || player.stand || jumpHeight > 0 ||
+        !canRide(player.x, player.z))) {
+      tellPlayer('Find dry ground outdoors to ride.');
+      return;
+    }
+    riding = !riding;
+    stance = '';
+    syncStance();
+    scoped = false;
+    binoculars = false;
+    firingPointer = null;
+    keys.delete('KeyF');
+    footDistance = 0;
+    syncScope();
+  }
+  motorcycleButton.addEventListener('click', toggleMotorcycle);
+
   function syncStance() {
     for (const [name, mode] of Object.entries(movementModes)) mode.button.setAttribute('aria-pressed', stance === name);
   }
 
   function changeStance(name) {
-    if (!inField()) return;
+    if (!inField() || riding) return;
     stance = stance === name ? '' : name;
     syncStance();
   }
 
   function jump() {
-    if (!inField() || player.stand || jumpHeight > 0 || jumpVelocity !== 0 || swimming()) return;
+    if (!inField() || riding || player.stand || jumpHeight > 0 || jumpVelocity !== 0 || swimming()) return;
     if (stance === 'crawl' || stance === 'crouch') {
       stance = '';
       syncStance();
@@ -3231,7 +3292,7 @@ function start() {
   }
 
   function sleep() {
-    if (!inField() || (!beds.some(near) && !campsites.some(near))) return;
+    if (!inField() || riding || (!beds.some(near) && !campsites.some(near))) return;
     freeMouse();
     clearInput();
     restTime = 1.1;
@@ -3338,12 +3399,13 @@ function start() {
       return;
     }
     const mode = Object.keys(movementModes).find(name => movementModes[name].keys.includes(event.code));
-    if (inField() && (mode || ['KeyF', 'KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'KeyQ', 'Enter', 'Space'].includes(event.code))) {
+    if (inField() && (mode || ['KeyB', 'KeyF', 'KeyG', 'KeyR', 'KeyT', 'KeyY', 'KeyH', 'KeyN', 'KeyQ', 'Enter', 'Space'].includes(event.code))) {
       if ((event.code === 'Enter' || event.code === 'Space') && event.target?.closest?.('button, a')) return;
       event.preventDefault();
       if (event.repeat) return;
       if (mode) changeStance(mode);
-      if (event.code === 'KeyF' && !binoculars) {
+      if (event.code === 'KeyB') toggleMotorcycle();
+      if (event.code === 'KeyF' && !binoculars && !riding) {
         if (equipment[equipmentKind()].automatic) keys.add('KeyF');
         startFieldAudio();
         shoot();
@@ -3576,6 +3638,12 @@ function start() {
     return shoreline(player.x, player.z, lake) < 2 && ground(player.x, player.z) < lake.level - .8;
   }
 
+  function canRide(x, z) {
+    const offPorch = Math.abs(x - doorX) > camp.halfWidth + 1.6 || z > porch.bottom || z < camp.cabinZ - camp.halfDepth;
+    return offPorch && canWalk(x, z, true) &&
+      (shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level);
+  }
+
   function fieldEye() {
     let floor = ground(player.x, player.z);
     const dx = Math.abs(player.x - camp.cabinX), dz = player.z - camp.cabinZ;
@@ -3618,15 +3686,19 @@ function start() {
     const habitat = creature.animal.habitat;
     if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
     if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
-    if (habitat === habitats.islandAndPlains) {
-      if (shoreline(x, z, island) < -.62) return true;
-      if (z < lake.z) return false;
-    }
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
 
+  function startFleeing(creature, seconds) {
+    creature.fleeTime = Math.max(creature.fleeTime, seconds);
+    creature.fleeX = player.x;
+    creature.fleeZ = player.z;
+  }
+
   function updateWildlife(step, movingStance = stance) {
+    const playerEye = fieldEye();
+    const fleeTurns = [0, .55, -.55, 1.15, -1.15, 1.75, -1.75, 2.55, -2.55, Math.PI];
     for (const creature of wildlife) {
       if (creature.respawn > 0) {
         creature.respawn = Math.max(0, creature.respawn - step);
@@ -3634,9 +3706,10 @@ function start() {
         continue;
       }
       creature.strike = Math.max(0, creature.strike - step);
+      creature.fleeTime = Math.max(0, creature.fleeTime - step);
       const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
       creature.moving = false;
-      if (distance > 73) continue;
+      if (distance > 73 && creature.fleeTime === 0) continue;
       const pack = creature.pack;
       const defensive = pack || creature.animal.build === bear;
       const stealth = movingStance === 'crawl' ? .55 : movingStance === 'crouch' ? .76 : movingStance === 'sprint' ? 1.20 : 1;
@@ -3651,6 +3724,8 @@ function start() {
         creature.strike = 1.25;
         if (health === 0) {
           Object.assign(player, campStart);
+          riding = false;
+          syncScope();
           health = 100;
           jumpHeight = 0;
           jumpVelocity = 0;
@@ -3666,21 +3741,45 @@ function start() {
       const heard = activeCall && activeCall.call.name === creature.animal.name &&
         Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < 54;
       const called = heard && inHabitat(creature, activeCall.x, activeCall.z);
-      const evading = !defensive && alerted && distance < 5;
+      if (creature.animal.skittish) {
+        const matchingCall = called && ownSoundTime > 0 && ownSound === `Your ${activeCall.call.name.toLowerCase()} call`;
+        const heardPlayer = !matchingCall && noiseLevel > 8 && distance < noiseLevel * .36;
+        let sawPlayer = false;
+        if (!heardPlayer && distance < 23 * stealth * grassCover) {
+          const from = [creature.x, ground(creature.x, creature.z) + 2.45 * creature.animal.fieldScale, creature.z];
+          const delta = playerEye.map((value, axis) => value - from[axis]);
+          const length = Math.hypot(...delta);
+          const facing = Math.cos(creature.yaw) * delta[0] + Math.sin(creature.yaw) * delta[2];
+          sawPlayer = length < .3 || ((distance < 5 || facing > -.38 * distance) &&
+            clearView(from, delta.map(value => value / length), length));
+        }
+        if (heardPlayer || sawPlayer) startFleeing(creature, 4);
+      }
+      const panicked = creature.fleeTime > 0;
+      const evading = panicked || (!defensive && alerted && distance < 5);
       const cycle = pack ? 11 : 15;
       creature.activity = (creature.activity + step) % cycle;
       if (!chasing && !called && !evading && creature.activity > (pack ? 5 : 2.7)) continue;
       let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
       let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
       if (evading) {
-        goalX = creature.x + (creature.x - player.x);
-        goalZ = creature.z + (creature.z - player.z);
+        goalX = creature.x + (creature.x - (panicked ? creature.fleeX : player.x));
+        goalZ = creature.z + (creature.z - (panicked ? creature.fleeZ : player.z));
       }
       if (creature.animal.habitat === habitats.mountainPath) goalX = trail(goalZ);
       const dx = goalX - creature.x, dz = goalZ - creature.z;
-      if (Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
-      const yaw = Math.atan2(dz, dx);
-      const speed = chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
+      if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
+      let yaw = Math.atan2(dz, dx);
+      const speed = panicked ? 7.1 : chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
+      if (panicked) {
+        const turn = fleeTurns.find(offset => {
+          const angle = yaw + offset;
+          const x = creature.x + Math.cos(angle) * .65;
+          const z = creature.z + Math.sin(angle) * .65;
+          return inHabitat(creature, x, z) && canWalk(x, z, true);
+        });
+        yaw += turn ?? 0;
+      }
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
       const oldX = creature.x, oldZ = creature.z;
@@ -3701,13 +3800,13 @@ function start() {
   }
 
   function startShot(pointerId) {
-    if (binoculars || firingPointer !== null) return;
+    if (binoculars || riding || firingPointer !== null) return;
     if (equipment[equipmentKind()].automatic) firingPointer = pointerId;
     shoot();
   }
 
   function shoot() {
-    if (!inField() || binoculars || shotCooldown > 0) return;
+    if (!inField() || binoculars || riding || shotCooldown > 0) return;
     const { kind = 'rifle', noise } = gearByName.get(supplies.equipped);
     const { supply, unit, cooldown } = equipment[kind];
     if (supplies[supply] === 0) {
@@ -3739,7 +3838,8 @@ function start() {
       hitTime = .18;
       crosshair.dataset.hit = 'true';
       if (target.endurance > 0) {
-        tellPlayer(`${target.animal.name} hit`);
+        if (target.animal.skittish) startFleeing(target, 8);
+        tellPlayer(target.animal.skittish ? `${target.animal.name} hit and bolted!` : `${target.animal.name} hit`);
         saveSupplies();
         return;
       }
@@ -3750,6 +3850,7 @@ function start() {
       target.x = target.homeX;
       target.z = target.homeZ;
       target.strike = 0;
+      target.fleeTime = 0;
       target.endurance = target.strength;
       const rack = target.antlerPoints ? ` · ${target.antlerPoints} antler pts` : '';
       tellPlayer(`${target.animal.name}${rack} · +${coins} coins · +${target.animal.points} pts`);
@@ -3894,18 +3995,27 @@ function start() {
     const strafe = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + stick.x;
     const movement = Math.hypot(forward, strafe);
     const movingStance = stance === 'crouch' && movement > 0 ? 'crawl' : stance;
-    eyeHeight = mix(eyeHeight, movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
+    eyeHeight = mix(eyeHeight, riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
     updateWildlife(step, movingStance);
     if (!movement) return;
-    const distance = step * (swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5) / Math.max(1, movement);
+    const distance = step * (riding ? 16 : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5) / Math.max(1, movement);
     const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
     const x = player.x + (forward * sine + strafe * cosine) * distance;
     const z = player.z + (-forward * cosine + strafe * sine) * distance;
     const lastX = player.x, lastZ = player.z;
-    if (canWalk(x, player.z)) player.x = x;
-    if (canWalk(player.x, z)) player.z = z;
+    const canMove = riding ? canRide : canWalk;
+    if (canMove(x, player.z)) player.x = x;
+    if (canMove(player.x, z)) player.z = z;
     const moved = Math.hypot(player.x - lastX, player.z - lastZ);
-    if (moved > 0 && jumpHeight === 0) {
+    if (moved > 0 && riding) {
+      noiseLevel = 100;
+      footDistance += moved;
+      if (footDistance > 2) {
+        footDistance = 0;
+        markOwnSound('Motorcycle', .45);
+        playRustle(.075, 0, false);
+      }
+    } else if (moved > 0 && jumpHeight === 0) {
       const movingNoise = movingStance === 'crawl' ? 15 : movingStance === 'sprint' ? 90 : 53;
       noiseLevel = Math.max(noiseLevel, movingNoise);
       footDistance += moved;
@@ -3915,11 +4025,11 @@ function start() {
         playRustle(movingNoise * .0014, 0, shoreline(player.x, player.z, grassField) < 0 || movingStance === 'crawl');
       }
     }
-    if (player.stairs && !insideFlight(player.stairs, player.x, player.z)) {
+    if (!riding && player.stairs && !insideFlight(player.stairs, player.x, player.z)) {
       const [bottom,top] = flightEnds(player.stairs);
       player.level = Math.abs(player.z-top) < Math.abs(player.z-bottom) ? player.stairs.top : player.stairs.bottom;
       player.stairs = null;
-    } else if (!player.stairs) player.stairs = connectedFlight(player.x, player.z) ?? null;
+    } else if (!riding && !player.stairs) player.stairs = connectedFlight(player.x, player.z) ?? null;
     syncCampButtons();
   }
 
