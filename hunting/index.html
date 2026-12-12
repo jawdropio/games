@@ -48,9 +48,16 @@
     header a, header button { padding: 8px; font-size: 13px; }
   }
   @media (max-width: 360px) {
-    header { padding: 10px; }
+    header { padding: 9px 6px; }
     header a, header button { padding: 7px 5px; }
     .header-actions { gap: 4px; }
+    header h1 { font-size: 14px; letter-spacing: .06em; }
+  }
+  @media (max-width: 315px) {
+    header { flex-wrap: wrap; row-gap: 5px; }
+    .header-actions { flex-basis: 100%; justify-content: flex-end; }
+    .map-view { padding-top: 88px; }
+    .map-frame { width: min(calc(100vw - 24px), calc(100vh - 102px)); }
   }
   @media (max-width: 680px) and (orientation: portrait) {
     .animal-stats { top: max(118px, 23vh); left: 10px; width: clamp(116px, 32vw, 148px); padding: 8px 10px; }
@@ -73,13 +80,16 @@
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
+  #guns-menu { inset: clamp(54px, 10vh, 80px) clamp(10px, 3vw, 28px) auto auto; margin: 0; width: min(228px, 88vw); padding: 16px; text-align: left; }
+  #guns-menu h2 { margin-bottom: 4px; font-size: 19px; }
+  #guns-menu p { margin: 0 0 14px; color: #d7dbc6; }
 </style>
 </head>
 <body>
 <canvas id="world" aria-label="3D animal preview"></canvas>
 <section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
   <div class="map-frame">
-    <canvas id="terrain-map" width="640" height="640" aria-label="Map showing the lake, its wooded island, the lakeside plains, and your location"></canvas>
+    <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
     <h2 id="map-title">Trail map</h2>
     <p class="map-legend"><span></span> You</p>
   </div>
@@ -90,6 +100,7 @@
   <div class="header-actions">
     <button id="view" type="button">Forest</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
+    <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Guns</button>
     <button id="pause" type="button">Pause</button>
   </div>
 </header>
@@ -122,6 +133,11 @@
   <h2>Paused</h2>
   <button id="resume" type="button">Resume</button>
 </dialog>
+<dialog id="guns-menu" aria-labelledby="guns-title">
+  <h2 id="guns-title">Guns</h2>
+  <p>No guns yet.</p>
+  <button id="guns-close" type="button">Close</button>
+</dialog>
 <script>
 const canvas = document.querySelector('#world');
 const pauseButton = document.querySelector('#pause');
@@ -131,6 +147,8 @@ const viewButton = document.querySelector('#view');
 const mapButton = document.querySelector('#map-toggle');
 const mapView = document.querySelector('#map-view');
 const terrainMap = document.querySelector('#terrain-map');
+const gunsButton = document.querySelector('#guns-toggle');
+const gunsMenu = document.querySelector('#guns-menu');
 
 function start() {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
@@ -354,11 +372,14 @@ function start() {
   let modelMesh = false;
   const obstacles = [];
   const trees = [];
-  const lake = { x: 32, z: -26, radiusX: 30, radiusZ: 29, level: .65 };
-  const island = { x: 31, z: -28, radiusX: 11, radiusZ: 13 };
+  const mapEdge = 112;
+  const mapSpan = mapEdge * 2;
+  const mountainEdge = -mapEdge + mapSpan * 3 / 7;
+  const lake = { x: 0, z: 0, radiusX: 32, radiusZ: 30, level: .65 };
+  const island = { x: 0, z: 0, radiusX: 11, radiusZ: 13 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
-  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11);
+  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11) - 54 * Math.exp(-((z / 38) ** 2));
   const grid = 2;
   let seed = 18247;
   function random() {
@@ -378,13 +399,14 @@ function start() {
 
   function elevation(x, z) {
     const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
-    const floor = .72 * Math.sin(z * .085) + .3 * Math.sin(z * .18);
-    const bumps = 1.3 * Math.sin(x * .19 + z * .08) + .8 * Math.cos(z * .23 - x * .13);
-    const terrain = floor + bumps * valley
-      + hill(x, z, -34, -32, 11, 24) + hill(x, z, 35, -53, 15, 26)
-      + hill(x, z, -64, -104, 33, 32) + hill(x, z, 53, -109, 40, 39)
-      + hill(x, z, 1, -132, 29, 31) + hill(x, z, 48, 42, 19, 35)
-      + hill(x, z, -49, 41, 22, 34);
+    const floor = 1.3 + .55 * Math.sin(z * .085) + .24 * Math.sin(z * .18);
+    const bumps = .78 * Math.sin(x * .19 + z * .08) + .64 * Math.cos(z * .23 - x * .13);
+    const mountains = clamp((mountainEdge - z) / 25, 0, 1);
+    const range = 12 + hill(x, z, -57, -53, 26, 24) + hill(x, z, 48, -55, 36, 28)
+      + hill(x, z, -76, -94, 50, 29) + hill(x, z, -25, -90, 36, 21)
+      + hill(x, z, 24, -97, 51, 27) + hill(x, z, 82, -94, 47, 27);
+    const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
+    const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
     const bank = shoreline(x, z, lake);
     if (bank > 12) return terrain;
     if (bank >= 0) return mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
@@ -430,16 +452,16 @@ function start() {
     const distance = Math.abs(x - trail(z));
     const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
     const path = clamp((3 - distance) / 1.1, 0, 1);
-    const color = [.29 + noise, .40 + noise, .235 + noise];
+    const color = z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 19) / 17, 0, 1);
+    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
     triangle(a, b, c, color.map((value, i) => mix(mix(mix(value, dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
   }
 
-  for (let z = -178; z < 178; z += grid) {
-    for (let x = -178; x < 178; x += grid) {
+  for (let z = -mapEdge; z < mapEdge; z += grid) {
+    for (let x = -mapEdge; x < mapEdge; x += grid) {
       const a = [x, elevation(x, z), z];
       const b = [x, elevation(x, z + grid), z + grid];
       const c = [x + grid, elevation(x + grid, z), z];
@@ -504,17 +526,17 @@ function start() {
     obstacles.push({ x, z, radius: size * .83 });
   }
 
-  for (const [x, z, height] of [[-4.8, -5, 7], [5.3, -9, 6.5], [-12, -12, 8], [1.8, -16, 7.7], [-7, -24, 8.5]]) pine(x, z, height);
-  rock(3.7, -3.5, 1.25);
-  rock(-9.4, -9.6, 1.04);
+  for (const [x, z, height] of [[-17, 44, 7.3], [-5, 39, 6.0], [-24, 37, 7.8]]) pine(x, z, height);
+  rock(trail(48) + 4.3, 48, 1.25);
+  rock(trail(38) - 4.5, 38, 1.04);
   for (let i = 0; i < 760; i++) {
-    const x = (random() - .5) * 229;
-    const z = (random() - .60) * 210;
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x, z - 6) < 10) continue;
+    const x = (random() - .5) * (mapSpan - 4);
+    const z = (random() - .5) * (mapSpan - 4);
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - trail(52), z - 52) < 10) continue;
     const bank = shoreline(x, z, lake);
-    if (bank < 4 || (bank < 21 && random() < .82)) continue;
+    if (bank < 4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
-    if (random() < .84) pine(x, z, 3.5 + random() * 6);
+    if (random() < (ground(x, z) > 25 ? .38 : .68)) pine(x, z, 3.5 + random() * 6);
     else rock(x, z, .55 + random() * 1.6);
   }
 
@@ -546,10 +568,8 @@ function start() {
   modelMesh = true;
 
   const mapSize = terrainMap.width;
-  const mapSpan = 214;
-  const mapCenterZ = -3;
   const mapX = x => (x / mapSpan + .5) * mapSize;
-  const mapZ = z => ((z - mapCenterZ) / mapSpan + .5) * mapSize;
+  const mapZ = z => (z / mapSpan + .5) * mapSize;
   let mapArtwork;
 
   function paintMap() {
@@ -558,18 +578,20 @@ function start() {
     const context = artwork.getContext('2d');
     const pixels = context.createImageData(mapSize, mapSize);
     for (let row = 0; row < mapSize; row += 2) {
-      const z = (row / mapSize - .5) * mapSpan + mapCenterZ;
+      const z = (row / mapSize - .5) * mapSpan;
       for (let col = 0; col < mapSize; col += 2) {
         const x = (col / mapSize - .5) * mapSpan;
         const y = ground(x, z);
         const shore = shoreline(x, z, lake);
         const wet = shore < 2 && y < lake.level;
-        const ridge = Math.min(1, Math.max(0, y / 28));
+        const ridge = clamp(y / 52, 0, 1);
         const contour = y > 3 && Math.abs(y / 3.8 - Math.round(y / 3.8)) < .067;
         const light = clamp(3 + (y - ground(x - 1.35, z - 1.35)) * 23, -16, 17);
         const depth = clamp((lake.level - y) / 4.8, 0, 1);
-        let rgb = [84 + ridge * 41, 108 + ridge * 22, 72 + ridge * 17];
-        if (shore > 0 && shore < 19) rgb = [108, 127, 76];
+        let rgb = z < mountainEdge
+          ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
+          : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
+        if (shoreline(x, z, island) < -1) rgb = [76, 108, 66];
         if (!wet && Math.min(Math.abs(shore), Math.abs(shoreline(x, z, island))) < 1.2) rgb = [156, 145, 102];
         if (wet) rgb = [51 - depth * 24, 112 - depth * 29, 120 - depth * 13];
         if (!wet) rgb = rgb.map(channel => channel + light - (contour ? 13 : 0));
@@ -588,7 +610,7 @@ function start() {
 
     context.beginPath();
     let onDryTrail = false;
-    for (let z = -111; z < 104; z++) {
+    for (let z = -mapEdge; z <= mapEdge; z++) {
       const x = trail(z);
       const dry = shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level;
       if (dry && onDryTrail) context.lineTo(mapX(x), mapZ(z));
@@ -627,9 +649,10 @@ function start() {
       context.fillText(text, mapX(x), mapZ(z));
     }
     label('Wooded island', island.x, island.z);
-    label('Lake', 40, -8);
-    label('Lakeside plains', 48, 17);
-    label('N ↑', 93, -91);
+    label('Lake', 15, 21);
+    label('Lakeside plains', 42, 55);
+    label('Mountains', 33, -54);
+    label('N ↑', 96, -97);
     return artwork;
   }
 
@@ -1026,7 +1049,7 @@ function start() {
     vertices.length = 0;
   }
 
-  const player = { x: trail(6), z: 6, yaw: -.48, pitch: -.015 };
+  const player = { x: trail(52), z: 52, yaw: -.48, pitch: -.015 };
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
   const animalName = document.querySelector('#animal-name');
@@ -1099,6 +1122,12 @@ function start() {
 
   mapButton.addEventListener('click', toggleMap);
 
+  gunsButton.addEventListener('click', () => {
+    clearInput();
+    gunsMenu.showModal();
+  });
+  document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+
   function selectAnimal(animal) {
     selectedAnimal = animal;
     animalName.textContent = animal.name;
@@ -1152,6 +1181,7 @@ function start() {
 
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
   window.addEventListener('keydown', event => {
+    if (gunsMenu.open) return;
     if (!paused && (event.code === 'KeyM' || (event.code === 'Escape' && showingMap))) {
       event.preventDefault();
       if (!event.repeat) toggleMap();
@@ -1206,7 +1236,7 @@ function start() {
   }
 
   function canWalk(x, z) {
-    if (Math.hypot(x, z) > 104) return false;
+    if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
     return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
   }
 
@@ -1215,7 +1245,7 @@ function start() {
   }
 
   function update(step) {
-    if (paused || showingMap) return;
+    if (paused || showingMap || gunsMenu.open) return;
     const horizontal = lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
     const vertical = -lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4;
     lookX = 0;
@@ -1370,6 +1400,7 @@ try {
   pauseButton.hidden = true;
   viewButton.hidden = true;
   mapButton.hidden = true;
+  gunsButton.hidden = true;
   gallery.hidden = true;
   document.querySelector('.touch').hidden = true;
   document.querySelector('.desktop').hidden = true;
