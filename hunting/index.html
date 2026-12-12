@@ -150,6 +150,7 @@ function start() {
     varying mediump vec3 vNormal;
     varying mediump float vHeight;
     varying mediump float vRadius;
+    varying mediump vec3 vGrainPosition;
     void main() {
       vec3 position = aPosition;
       vNormal = aNormal;
@@ -164,6 +165,7 @@ function start() {
       }
       vHeight = position.y;
       vRadius = length(position.xz);
+      vGrainPosition = aPosition;
       vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
@@ -172,12 +174,30 @@ function start() {
     }
   `, `
     precision mediump float;
-    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius;
+    uniform float uStorm, uTime, uFlash, uPulse, uStageRadius, uCoat;
     varying vec3 vColor;
     varying vec3 vOffset;
     varying vec3 vNormal;
     varying float vHeight;
     varying float vRadius;
+    varying vec3 vGrainPosition;
+    float grainHash(vec3 p) {
+      p = fract(p * vec3(.1031, .1030, .0973));
+      p += dot(p, p.yzx + 19.19);
+      return fract((p.x + p.y) * p.z);
+    }
+    float grain(vec3 p) {
+      vec3 cell = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3. - 2. * f);
+      float low = mix(
+        mix(grainHash(cell), grainHash(cell + vec3(1, 0, 0)), f.x),
+        mix(grainHash(cell + vec3(0, 1, 0)), grainHash(cell + vec3(1, 1, 0)), f.x), f.y);
+      float high = mix(
+        mix(grainHash(cell + vec3(0, 0, 1)), grainHash(cell + vec3(1, 0, 1)), f.x),
+        mix(grainHash(cell + vec3(0, 1, 1)), grainHash(cell + vec3(1, 1, 1)), f.x), f.y);
+      return mix(low, high, f.z);
+    }
     void main() {
       if (uStorm > .5) {
         vec3 normal = normalize(vNormal);
@@ -185,7 +205,13 @@ function start() {
         float key = max(0., dot(normal, normalize(vec3(.7, .9, .8))));
         float back = max(0., dot(normal, normalize(vec3(-.5, .5, -.8))));
         float rim = pow(1. - max(0., dot(normal, view)), 2.8);
-        vec3 light = vColor * (vec3(.38, .42, .51) + key * vec3(.76, .69, .60))
+        vec3 surface = vColor;
+        if (uCoat > .5) {
+          float mottling = grain(vGrainPosition * vec3(5., 9., 8.)) - .5;
+          float strands = grain(vGrainPosition * vec3(15., 46., 48.)) - .5;
+          surface *= 1. + .18 * mottling + .13 * strands;
+        }
+        vec3 light = surface * (vec3(.38, .42, .51) + key * vec3(.76, .69, .60))
                      + vec3(.23, .35, .51) * rim * (.25 + .65 * back + .35 * uFlash);
         light += uFlash * (.085 + back * .16);
         float ringLight = exp(-abs(vRadius - uStageRadius * (.40 + uPulse * .58)) * 29.);
@@ -210,7 +236,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -268,11 +294,16 @@ function start() {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const face = modelMesh ? unit([nx, ny, nz]) : null;
     const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
     const shade = .62 + .44 * light;
     for (const point of [a, b, c]) {
-      if (modelMesh) vertices.push(...point, ...color, ...(smoothNormal ? smoothNormal(point) : unit([nx, ny, nz])));
-      else vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+      if (modelMesh) {
+        const normal = smoothNormal ? unit(smoothNormal(point).map((value, i) => mix(face[i], value, .34))) : face;
+        vertices.push(...point, ...color, ...normal);
+      } else {
+        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+      }
     }
   }
 
@@ -386,7 +417,7 @@ function start() {
       return unit([nx * cosine - ny * sine, nx * sine + ny * cosine, (p[2] - z) / (rz * rz)]);
     }
     let previous;
-    const bands = 12, segments = 20;
+    const bands = 7, segments = 12;
     for (let band = 1; band < bands; band++) {
       const latitude = band * Math.PI / bands - Math.PI / 2;
       const ringRadius = Math.cos(latitude);
@@ -417,8 +448,9 @@ function start() {
     const across = unit(cross(axis, Math.abs(axis[1]) > .8 ? [1, 0, 0] : [0, 1, 0]));
     const around = cross(across, axis);
     function edge(center, radius) {
-      return Array.from({ length: 12 }, (_, index) => {
-        const angle = index * 2 * Math.PI / 12;
+      const segments = 8;
+      return Array.from({ length: segments }, (_, index) => {
+        const angle = index * 2 * Math.PI / segments;
         return center.map((value, i) => value + radius * (across[i] * Math.cos(angle) + around[i] * Math.sin(angle)));
       });
     }
@@ -890,6 +922,7 @@ function start() {
       const progress = reducedMotion.matches ? 1 : preview.reveal;
       gl.uniform1f(scene.uniforms.uPulse, progress);
       gl.uniform1f(scene.uniforms.uStageRadius, selectedAnimal.stage);
+      gl.uniform1f(scene.uniforms.uCoat, 0);
       gl.drawArrays(gl.TRIANGLES, 0, stageVertices);
       const spin = progress * progress * (3 - 2 * progress);
       const lift = Math.sin(Math.PI * progress) ** 2 * .48;
@@ -897,6 +930,7 @@ function start() {
       gl.uniform1f(scene.uniforms.uTurn, spin * 2 * Math.PI);
       gl.uniform1f(scene.uniforms.uLift, lift);
       gl.uniform1f(scene.uniforms.uBreath, reducedMotion.matches ? 0 : .013);
+      gl.uniform1f(scene.uniforms.uCoat, 1);
       gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
       gl.disableVertexAttribArray(scene.normal);
     } else {
