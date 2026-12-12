@@ -2272,12 +2272,13 @@ function start() {
   const habitats = {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
     lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
-    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
+    islandAndPlains: { label: 'Lake island & south plains', rarity: 'Uncommon' }
   };
   const animals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.lakeIsland, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.lakeIsland, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Moose', habitat: habitats.islandAndPlains, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.islandAndPlains, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
     { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, fieldScale: .73, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
     { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, fieldScale: .48, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
     { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, antlerRange: [6, 8], health: 70, speed: 64, alertness: 86, build: deer, fieldScale: .60, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
@@ -2398,7 +2399,10 @@ function start() {
   for (const [build, x, z] of [
     [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
     [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
-    [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273]
+    [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273],
+    // More sightings on the island and in the plains north of the cabin.
+    [elk, -41, 130], [elk, -49, 138], [elk, -65, 325], [elk, -52, 332], [elk, -112, 270],
+    [moose, -18, 144], [moose, 117, 91], [moose, 5, 331], [moose, 32, 241], [moose, 48, 253]
   ]) wildlife.push(makeWildlife(build, x, z, 0, null));
 
   function makeWildlife(build, x, z, slot, pack) {
@@ -3588,8 +3592,13 @@ function start() {
   }
 
   function inHabitat(creature, x, z) {
-    if (creature.animal.habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
-    if (creature.animal.habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    const habitat = creature.animal.habitat;
+    if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
+    if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    if (habitat === habitats.islandAndPlains) {
+      if (shoreline(x, z, island) < -.62) return true;
+      if (z < lake.z) return false;
+    }
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
@@ -4165,13 +4174,13 @@ function start() {
     requestAnimationFrame(frame);
   }
   for (const creature of wildlife) {
-    if (canWalk(creature.x, creature.z) && inHabitat(creature, creature.x, creature.z)) continue;
+    if (canWalk(creature.x, creature.z, true) && inHabitat(creature, creature.x, creature.z)) continue;
     for (let attempt = 0; attempt < 32; attempt++) {
       const angle = attempt * Math.PI * .38;
       const radius = .5 + attempt * .14;
       const x = creature.homeX + Math.cos(angle) * radius;
       const z = creature.homeZ + Math.sin(angle) * radius;
-      if (!canWalk(x, z) || !inHabitat(creature, x, z)) continue;
+      if (!canWalk(x, z, true) || !inHabitat(creature, x, z)) continue;
       creature.x = creature.homeX = x;
       creature.z = creature.homeZ = z;
       break;
