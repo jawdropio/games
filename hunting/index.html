@@ -5,13 +5,458 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HUNTING</title>
 <style>
-  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; display:grid; place-items:center; text-align:center; }
-  a { position:fixed; top:12px; left:12px; color:#a99ee0; text-decoration:none; font-weight:700; }
-  h1 { font-size:48px; margin:0 0 12px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  header { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: clamp(12px, 3vw, 28px); pointer-events: none; }
+  h1 { margin: 0; font-size: clamp(18px, 4vw, 31px); font-weight: 900; letter-spacing: .12em; text-shadow: 0 2px 12px #17352f; }
+  a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
+  a:hover, button:hover { background: #31483b; }
+  .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
+  .touch { display: none; }
+  [hidden] { display: none !important; }
+  .movement { position: absolute; left: 14px; bottom: 14px; display: grid; grid-template-columns: repeat(3, 44px); gap: 4px; touch-action: none; }
+  .movement button { height: 44px; padding: 0; font-size: 20px; }
+  .movement button:first-child { grid-column: 2; }
+  .movement button:nth-child(2) { grid-column: 1; }
+  body[data-touch="true"] .desktop { display: none; }
+  body[data-touch="true"] .touch { display: block; }
+  body[data-touch="true"] .hint { left: auto; right: 14px; bottom: 16px; transform: none; }
+  dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
+  dialog h2 { margin: 0 0 16px; }
+  dialog::backdrop { background: #101c17a6; }
 </style>
 </head>
 <body>
-<a href="../">← Arcade</a>
-<div><h1>🔥 HUNTING</h1><p>🚧 Under construction. Tell your buddy what to build!</p></div>
+<canvas id="world" aria-label="First-person 3D forest"></canvas>
+<header>
+  <a href="../">← Arcade</a>
+  <h1>HUNTING</h1>
+  <button id="pause" type="button">Pause</button>
+</header>
+<p class="hint desktop">WASD to move · Drag or use arrows to look</p>
+<div class="touch">
+  <div class="movement" aria-label="Movement controls">
+    <button type="button" data-key="KeyW" aria-label="Move forward">↑</button>
+    <button type="button" data-key="KeyA" aria-label="Move left">←</button>
+    <button type="button" data-key="KeyS" aria-label="Move backward">↓</button>
+    <button type="button" data-key="KeyD" aria-label="Move right">→</button>
+  </div>
+  <p class="hint">Drag the forest to look</p>
+</div>
+<dialog id="menu">
+  <h2>Paused</h2>
+  <button id="resume" type="button">Resume</button>
+</dialog>
+<script>
+const canvas = document.querySelector('#world');
+const pauseButton = document.querySelector('#pause');
+const menu = document.querySelector('#menu');
+
+function start() {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) throw new Error('WebGL unavailable');
+
+  function program(vertexSource, fragmentSource) {
+    const result = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(result, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(result);
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result));
+    return result;
+  }
+
+  const sky = program(`
+    attribute vec2 aPosition;
+    varying vec2 vScreen;
+    void main() {
+      vScreen = aPosition;
+      gl_Position = vec4(aPosition, 0., 1.);
+    }
+  `, `
+    precision mediump float;
+    uniform vec3 uRight, uUp, uForward;
+    uniform vec2 uLens;
+    varying vec2 vScreen;
+    void main() {
+      vec3 ray = normalize(uForward + uRight * vScreen.x / uLens.x + uUp * vScreen.y / uLens.y);
+      vec3 horizon = vec3(.77, .81, .74);
+      vec3 color = mix(horizon, vec3(.33, .61, .69), smoothstep(-.04, .7, ray.y));
+      float sun = max(0., dot(ray, normalize(vec3(-.48, .42, -.76))));
+      color = mix(color, vec3(1., .76, .46), pow(sun, 20.) * .32);
+      color = mix(color, vec3(1., .92, .73), smoothstep(.9984, .9989, sun));
+      gl_FragColor = vec4(color, 1.);
+    }
+  `);
+  const world = program(`
+    attribute vec3 aPosition, aColor;
+    uniform vec3 uEye, uRight, uUp, uForward;
+    uniform vec2 uLens;
+    varying vec3 vColor;
+    varying vec3 vOffset;
+    void main() {
+      vOffset = aPosition - uEye;
+      float depth = dot(vOffset, uForward);
+      gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
+                        depth * 1.0005 - .16, depth);
+      vColor = aColor;
+    }
+  `, `
+    precision mediump float;
+    varying vec3 vColor;
+    varying vec3 vOffset;
+    void main() {
+      float fog = smoothstep(25., 165., length(vOffset));
+      gl_FragColor = vec4(mix(vColor, vec3(.77, .81, .74), fog), 1.);
+    }
+  `);
+
+  function upload(data) {
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+    return buffer;
+  }
+
+  const locations = new Map();
+  for (const shader of [sky, world]) {
+    const uniforms = {};
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens']) {
+      uniforms[name] = gl.getUniformLocation(shader, name);
+    }
+    locations.set(shader, {
+      position: gl.getAttribLocation(shader, 'aPosition'),
+      color: gl.getAttribLocation(shader, 'aColor'),
+      uniforms
+    });
+  }
+
+  const skyBuffer = upload([-1, -1, 3, -1, -1, 3]);
+  const vertices = [];
+  const obstacles = [];
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const mix = (a, b, amount) => a + (b - a) * amount;
+  const trail = z => 7 * Math.sin(z * .056) + 5 * Math.sin(z * .11);
+  const grid = 2;
+  let seed = 18247;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  function hill(x, z, cx, cz, height, width) {
+    return height * Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / width ** 2);
+  }
+
+  function elevation(x, z) {
+    const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
+    const floor = .72 * Math.sin(z * .085) + .3 * Math.sin(z * .18);
+    const bumps = 1.3 * Math.sin(x * .19 + z * .08) + .8 * Math.cos(z * .23 - x * .13);
+    return floor + bumps * valley
+      + hill(x, z, -34, -32, 11, 24) + hill(x, z, 35, -53, 15, 26)
+      + hill(x, z, -64, -104, 33, 32) + hill(x, z, 53, -109, 40, 39)
+      + hill(x, z, 1, -132, 29, 31) + hill(x, z, 48, 42, 19, 35)
+      + hill(x, z, -49, 41, 22, 34);
+  }
+
+  // Use the same triangle underfoot that WebGL draws.
+  function ground(x, z) {
+    const left = Math.floor(x / grid) * grid;
+    const back = Math.floor(z / grid) * grid;
+    const dx = (x - left) / grid;
+    const dz = (z - back) / grid;
+    const a = elevation(left, back);
+    const b = elevation(left, back + grid);
+    const c = elevation(left + grid, back);
+    const d = elevation(left + grid, back + grid);
+    if (dx + dz <= 1) return a + dx * (c - a) + dz * (b - a);
+    return d + (1 - dx) * (b - d) + (1 - dz) * (c - d);
+  }
+
+  function triangle(a, b, c, color) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
+    const shade = .62 + .44 * light;
+    for (const point of [a, b, c]) {
+      vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+    }
+  }
+
+  function land(a, b, c) {
+    const x = (a[0] + b[0] + c[0]) / 3;
+    const z = (a[2] + b[2] + c[2]) / 3;
+    const distance = Math.abs(x - trail(z));
+    const noise = random() * .045 + .02 * Math.sin(x * .33 + z * .16);
+    const path = clamp((3 - distance) / 1.1, 0, 1);
+    const color = [.29 + noise, .40 + noise, .235 + noise];
+    const dirt = [.66 + noise, .52 + noise, .34 + noise];
+    const stone = clamp(((a[1] + b[1] + c[1]) / 3 - 19) / 17, 0, 1);
+    triangle(a, b, c, color.map((value, i) => mix(mix(value, dirt[i], path), [.43, .46, .40][i], stone)));
+  }
+
+  for (let z = -178; z < 178; z += grid) {
+    for (let x = -178; x < 178; x += grid) {
+      const a = [x, elevation(x, z), z];
+      const b = [x, elevation(x, z + grid), z + grid];
+      const c = [x + grid, elevation(x + grid, z), z];
+      const d = [x + grid, elevation(x + grid, z + grid), z + grid];
+      land(a, b, c);
+      land(c, b, d);
+    }
+  }
+
+  function ring(x, y, z, radius, sides, angle, roughness = 0, depth = 1) {
+    return Array.from({ length: sides }, (_, index) => {
+      const turn = angle + index * 2 * Math.PI / sides;
+      const r = radius * (1 - roughness * random());
+      return [x + Math.cos(turn) * r, y, z + Math.sin(turn) * r * depth];
+    });
+  }
+
+  function sides(bottom, top, color) {
+    for (let i = 0; i < bottom.length; i++) {
+      const next = (i + 1) % bottom.length;
+      triangle(bottom[i], top[i], bottom[next], color);
+      triangle(bottom[next], top[i], top[next], color);
+    }
+  }
+
+  function cap(edge, center, color, underside = false) {
+    for (let i = 0; i < edge.length; i++) {
+      const next = (i + 1) % edge.length;
+      triangle(center, edge[underside ? i : next], edge[underside ? next : i], color);
+    }
+  }
+
+  function pine(x, z, height) {
+    const y = ground(x, z);
+    const angle = random() * Math.PI;
+    const trunk = [ .36, .26, .16 ];
+    const bark = height * .049;
+    sides(ring(x, y - .4, z, bark, 7, angle), ring(x, y + height * .78, z, bark * .65, 7, angle), trunk);
+    const tint = random() * .075;
+    for (let tier = 0; tier < 3; tier++) {
+      const baseY = y + height * (.22 + tier * .20);
+      const base = ring(x, baseY, z, height * (.23 - tier * .046), 7, angle + tier * .4, .13);
+      const tip = [x + height * .045, baseY + height * (.47 - tier * .03), z];
+      const needles = [.14 + tint + tier * .021, .32 + tint + tier * .037, .23 + tint];
+      cap(base, tip, needles);
+      cap(base, [x, baseY + height * .02, z], needles, true);
+    }
+    obstacles.push({ x, z, radius: bark + .13 });
+  }
+
+  function rock(x, z, size) {
+    const y = ground(x, z);
+    const angle = random() * Math.PI;
+    const color = [.43 + random() * .09, .46, .43];
+    const bottom = ring(x, y - size * .55, z, size * .69, 7, angle, .21, .82);
+    const middle = ring(x, y + size * .37, z, size, 7, angle + .17, .24, .82);
+    const top = ring(x - size * .16, y + size * .78, z, size * .54, 7, angle + .38, .32, .82);
+    sides(bottom, middle, color);
+    sides(middle, top, color);
+    cap(top, [x - size * .14, y + size * .88, z], color);
+    obstacles.push({ x, z, radius: size * .83 });
+  }
+
+  for (const [x, z, height] of [[-4.8, -5, 7], [5.3, -9, 6.5], [-12, -12, 8], [1.8, -16, 7.7], [-7, -24, 8.5]]) pine(x, z, height);
+  rock(3.7, -3.5, 1.25);
+  rock(-9.4, -9.6, 1.04);
+  for (let i = 0; i < 760; i++) {
+    const x = (random() - .5) * 229;
+    const z = (random() - .60) * 210;
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x, z - 6) < 10) continue;
+    if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
+    if (random() < .84) pine(x, z, 3.5 + random() * 6);
+    else rock(x, z, .55 + random() * 1.6);
+  }
+
+  const worldBuffer = upload(vertices);
+  const vertexCount = vertices.length / 6;
+  const player = { x: trail(6), z: 6, yaw: -.48, pitch: -.015 };
+  const keys = new Set();
+  const touches = new Map();
+  let drag = null;
+  let lookX = 0;
+  let lookY = 0;
+  let paused = false;
+  const touchMode = matchMedia('(pointer: coarse)');
+  const updateTouchMode = () => { document.body.dataset.touch = touchMode.matches; };
+  updateTouchMode();
+  touchMode.addEventListener('change', updateTouchMode);
+
+  function clearInput() {
+    keys.clear();
+    touches.clear();
+    drag = null;
+    lookX = 0;
+    lookY = 0;
+  }
+
+  function setPaused(value) {
+    paused = value;
+    clearInput();
+    if (paused) menu.showModal();
+    else menu.close();
+  }
+
+  pauseButton.addEventListener('click', () => setPaused(true));
+  document.querySelector('#resume').addEventListener('click', () => setPaused(false));
+  menu.addEventListener('cancel', event => {
+    event.preventDefault();
+    setPaused(false);
+  });
+
+  const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  window.addEventListener('keydown', event => {
+    if (event.code === 'KeyP' || event.code === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat) setPaused(!paused);
+    }
+    if (controls.has(event.code)) {
+      event.preventDefault();
+      if (!paused) keys.add(event.code);
+    }
+  });
+  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('blur', clearInput);
+
+  canvas.addEventListener('pointerdown', event => {
+    if (paused || drag || event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    lookX += event.clientX - drag.x;
+    lookY += event.clientY - drag.y;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  canvas.addEventListener('lostpointercapture', event => {
+    if (drag?.id === event.pointerId) drag = null;
+  });
+
+  for (const button of document.querySelectorAll('.movement button')) {
+    button.addEventListener('pointerdown', event => {
+      if (paused) return;
+      button.setPointerCapture(event.pointerId);
+      touches.set(event.pointerId, button.dataset.key);
+    });
+    button.addEventListener('lostpointercapture', event => touches.delete(event.pointerId));
+  }
+
+  function pressed(key) {
+    return Number(keys.has(key) || Array.from(touches.values()).includes(key));
+  }
+
+  function canWalk(x, z) {
+    if (Math.hypot(x, z) > 104) return false;
+    return !obstacles.some(other => (x - other.x) ** 2 + (z - other.z) ** 2 < (other.radius + .28) ** 2);
+  }
+
+  function update(step) {
+    if (paused) return;
+    player.yaw += lookX * .004 + (pressed('ArrowRight') - pressed('ArrowLeft')) * step * 1.7;
+    player.pitch = clamp(player.pitch - lookY * .004 + (pressed('ArrowUp') - pressed('ArrowDown')) * step * 1.4, -1.25, 1.25);
+    lookX = 0;
+    lookY = 0;
+    const forward = pressed('KeyW') - pressed('KeyS');
+    const strafe = pressed('KeyD') - pressed('KeyA');
+    if (!forward && !strafe) return;
+    const distance = step * 5 / Math.hypot(forward, strafe);
+    const sine = Math.sin(player.yaw), cosine = Math.cos(player.yaw);
+    const x = player.x + (forward * sine + strafe * cosine) * distance;
+    const z = player.z + (-forward * cosine + strafe * sine) * distance;
+    if (canWalk(x, player.z)) player.x = x;
+    if (canWalk(player.x, z)) player.z = z;
+  }
+
+  function draw() {
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
+    const height = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+    const sp = Math.sin(player.pitch), cp = Math.cos(player.pitch);
+    const right = [cy, 0, sy];
+    const up = [-sy * sp, cp, cy * sp];
+    const forward = [sy * cp, sp, -cy * cp];
+    const verticalLens = 1 / Math.tan(Math.PI / 5.5);
+
+    function camera(shader) {
+      gl.useProgram(shader);
+      const { uniforms, position, color } = locations.get(shader);
+      gl.uniform3fv(uniforms.uRight, right);
+      gl.uniform3fv(uniforms.uUp, up);
+      gl.uniform3fv(uniforms.uForward, forward);
+      gl.uniform2f(uniforms.uLens, verticalLens * height / width, verticalLens);
+      return { uniforms, position, color };
+    }
+
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    const background = camera(sky);
+    gl.bindBuffer(gl.ARRAY_BUFFER, skyBuffer);
+    gl.enableVertexAttribArray(background.position);
+    gl.vertexAttribPointer(background.position, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disableVertexAttribArray(background.position);
+
+    gl.enable(gl.DEPTH_TEST);
+    const scene = camera(world);
+    gl.uniform3f(scene.uniforms.uEye, player.x, ground(player.x, player.z) + 1.66, player.z);
+    gl.bindBuffer(gl.ARRAY_BUFFER, worldBuffer);
+    gl.enableVertexAttribArray(scene.position);
+    gl.enableVertexAttribArray(scene.color);
+    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 24, 12);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.disableVertexAttribArray(scene.position);
+    gl.disableVertexAttribArray(scene.color);
+  }
+
+  const step = 1 / 60;
+  let previous = performance.now();
+  let accumulated = 0;
+  function frame(now) {
+    accumulated += Math.min((now - previous) / 1000, .1);
+    previous = now;
+    while (accumulated >= step) {
+      update(step);
+      accumulated -= step;
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+try {
+  start();
+} catch (error) {
+  console.error(error);
+  pauseButton.hidden = true;
+  document.querySelector('.touch').hidden = true;
+  document.querySelector('.desktop').hidden = true;
+  const message = document.createElement('p');
+  message.className = 'hint';
+  message.textContent = 'This browser could not start the 3D forest.';
+  document.body.append(message);
+}
+</script>
 </body>
 </html>
