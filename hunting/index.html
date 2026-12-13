@@ -611,8 +611,24 @@ function start() {
         gl_FragColor = vec4(litFog(light, uEye, -view, length(vOffset), uTime, uFlash), 1.);
         return;
       }
-      float fog = smoothstep(25., 165., length(vOffset));
+      float distanceFromEye = length(vOffset);
+      float fog = smoothstep(25., 165., distanceFromEye);
       vec3 color = vColor;
+      // Mountain faces pack their rock coverage into the integer part of blue.
+      if (color.b >= 2.) {
+        float rockCoverage = (floor(color.b) - 1.) * .25;
+        color.b = fract(color.b);
+        if (distanceFromEye < 120.) {
+          vec3 p = vGrainPosition;
+          float rockDetail = grain(p * vec3(.48, .68, .48));
+          float layers = sin(p.y * 2.15 + p.x * .19 + p.z * .14 + rockDetail * 3.);
+          float seam = smoothstep(.70, .94, layers);
+          float roughness = (rockDetail - .5) * .59 + layers * .064 - seam * .27;
+          float detail = rockCoverage * (1. - smoothstep(45., 120., distanceFromEye));
+          color *= 1. + roughness * detail;
+          color += vec3(.08, .032, -.018) * smoothstep(.53, .85, rockDetail) * detail;
+        }
+      }
       if (uWildlifeShade > .5) {
         float sun = max(0., dot(normalize(vNormal), normalize(vec3(-.42, .8, -.43))));
         color *= .56 + .48 * sun;
@@ -699,15 +715,11 @@ function start() {
     { from: camp.z, to: mapEdge, point: z => [southTrail(z), z] },
     { from: -mapEdge, to: -campAreaEdge, point: z => [trail(z), z] }
   ];
-  const backcountryRegions = [
-    { name: 'North Peak Range', x: 70, z: -906, ground: [.32, .36, .33], mapColor: [105, 113, 108] },
-    { name: 'West Pine Woods', x: -841, z: 12, ground: [.24, .39, .23], mapColor: [72, 112, 75] },
-    { name: 'East Bluff Country', x: 849, z: 46, ground: [.48, .40, .27], mapColor: [143, 116, 75] },
-    { name: 'South Rolling Hills', x: 29, z: 927, ground: [.43, .50, .25], mapColor: [124, 145, 79] }
-  ];
-  function backcountryAt(x, z) {
-    return backcountryRegions[Math.abs(z) >= Math.abs(x) ? (z < 0 ? 0 : 3) : (x < 0 ? 1 : 2)];
-  }
+  const plainsColor = [.39, .49, .26];
+  const foothillsColor = [.32, .36, .33];
+  const plainsMapColor = [124, 147, 83];
+  const foothillsMapColor = [105, 113, 108];
+  const northFoothills = z => clamp((-z - campAreaEdge) / 285, 0, 1);
 
   function backcountryTrailGap(x, z) {
     let gap = Math.abs(z - eastWestTrail(x));
@@ -785,21 +797,22 @@ function start() {
     return clamp(1 - Math.hypot((x + 301) / 56, (z + 155) / 47), 0, 1);
   }
 
+  function mountainRidges(x, z) {
+    const ridge = 1 - Math.abs(Math.sin(x * .043 + z * .021 + 1.4 * Math.sin(z * .018)));
+    const gully = 1 - Math.abs(Math.sin(z * .064 - x * .035 + .9 * Math.cos(x * .037)));
+    const ledges = 1.25 * Math.sin(x * .34 + z * .25) * Math.cos(x * .19 - z * .29);
+    return 16 * ridge ** 2 - 9 * gully ** 5 + ledges;
+  }
+
   function backcountryElevation(x, z) {
-    const rolling = 8 + 5 * Math.sin(x * .013 + z * .005) + 4 * Math.cos(z * .018 - x * .009);
-    const north = clamp((-z - 418) / 385, 0, 1);
-    const west = clamp((-x - 422) / 360, 0, 1);
-    const east = clamp((x - 422) / 340, 0, 1);
-    const south = clamp((z - 416) / 365, 0, 1);
-    const peaks = hill(x, z, -478, -865, 82, 195) + hill(x, z, 347, -999, 110, 208)
-      + hill(x, z, 776, -840, 71, 188) + 24 * Math.sin(x * .011 - z * .007) ** 2;
-    const woods = 14 * Math.sin(z * .009 + x * .017) ** 2 + hill(x, z, -970, -89, 27, 235);
-    const bluffs = 38 * Math.sin(x * .013 + 1.7 * Math.sin(z * .006)) ** 4
-      + hill(x, z, 1000, -224, 44, 180);
-    const hills = 18 * Math.sin(z * .012 - x * .005) ** 2 + 13 * Math.cos(z * .006 + x * .015) ** 2;
-    const relief = north * peaks + west * woods + east * bluffs + south * hills;
+    const plains = 2.2 + .95 * Math.sin(x * .013 + z * .005) + .72 * Math.cos(z * .018 - x * .009);
+    const north = northFoothills(z);
+    if (!north) return plains;
+    const peaks = hill(x, z, -478, -865, 113, 182) + hill(x, z, 347, -999, 149, 199)
+      + hill(x, z, 776, -840, 87, 173) + 24 * Math.sin(x * .011 - z * .007) ** 2;
     const trailBlend = clamp(backcountryTrailGap(x, z) / 35, 0, 1);
-    return rolling + relief * mix(.59, 1, trailBlend * trailBlend * (3 - 2 * trailBlend));
+    const trailClearance = trailBlend * trailBlend * (3 - 2 * trailBlend);
+    return plains + north * (8 + peaks * mix(.59, 1, trailClearance) + mountainRidges(x, z) * trailClearance);
   }
 
   // Leave clearings between denser groves and keep trunks far enough apart to walk through.
@@ -848,7 +861,7 @@ function start() {
     const range = 12 + hill(x, z, -270, -240, 42, 80) + hill(x, z, 242, -226, 47, 88)
       + hill(x, z, -310, -347, 65, 83) + hill(x, z, -111, -345, 50, 69)
       + hill(x, z, 93, -362, 66, 78) + hill(x, z, 305, -347, 59, 87);
-    const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
+    const crags = mountainRidges(x, z) * valley;
     let terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
     const outside = Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge;
     if (outside > 0) {
@@ -932,19 +945,20 @@ function start() {
     obstacleCells.get(key).push(obstacle);
   }
 
-  function triangle(a, b, c, color, smoothNormal) {
+  function triangle(a, b, c, color, smoothNormal, rockCoverage = 0) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const face = modelMesh ? unit([nx, ny, nz]) : null;
     const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
-    const shade = .62 + .44 * light;
+    const shade = mix(.62 + .44 * light, .41 + .67 * light, rockCoverage);
+    const rockMarker = rockCoverage > 0 ? 1 + Math.ceil(rockCoverage * 4) : 0;
     for (const point of [a, b, c]) {
       if (modelMesh) {
         const normal = smoothNormal ? unit(smoothNormal(point).map((value, i) => mix(face[i], value, .34))) : face;
         vertices.push(...point, ...color, ...normal);
       } else {
-        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade + rockMarker);
       }
     }
   }
@@ -971,7 +985,8 @@ function start() {
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
-    const color = outside ? backcountryAt(x, z).ground.map((value, i) => mix(baseColor[i], value + noise, outside)) : baseColor;
+    const foothills = northFoothills(z);
+    const color = outside ? plainsColor.map((value, i) => mix(baseColor[i], mix(value, foothillsColor[i], foothills) + noise, outside)) : baseColor;
     let shade = 0;
     if (wooded) {
       const shadows = shadeCells.get(`${Math.floor(x / shadeCellSize)},${Math.floor(z / shadeCellSize)}`);
@@ -981,15 +996,19 @@ function start() {
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = wooded || springBank || grove ? 0 :
-      clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1) * (1 - clamp(valley * 2.8, 0, 1));
+    const height = (a[1] + b[1] + c[1]) / 3;
+    const relief = Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]);
+    const mountain = z < mountainEdge && !wooded && !springBank && !grove;
+    const stone = mountain ? clamp((height - 12) / 42 + (relief - 2) / 9, 0, 1) * (1 - clamp(valley * 2.8, 0, 1)) : 0;
+    const rockWarmth = .5 + .5 * Math.sin(x * .023 - z * .021 + height * .17);
+    const rockColor = [mix(.34, .49, rockWarmth), mix(.37, .45, rockWarmth), mix(.38, .39, rockWarmth)];
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
     const valleyGreen = [.22 + noise, .50 + noise, .27 + noise];
     triangle(a, b, c, color.map((value, i) => {
-      const groundColor = mix(mix(value * (1 - shade), valleyGreen[i], clamp(valley * 1.6, 0, 1)), [.43, .46, .40][i], stone);
+      const groundColor = mix(mix(value * (1 - shade), valleyGreen[i], clamp(valley * 1.6, 0, 1)), rockColor[i], stone);
       return mix(mix(groundColor, dirt[i], path), [.58, .51, .34][i], sand);
-    }));
+    }), null, stone * (1 - path) * (1 - sand));
   }
 
   function landCell(x, z) {
@@ -1922,24 +1941,24 @@ function start() {
       if (Math.max(Math.abs(cx), Math.abs(cz)) < campAreaEdge) continue;
       const center = [cx, ground(cx, cz), cz];
       const props = [];
-      const region = backcountryAt(cx, cz);
       for (let dz = 8; dz < backcountryTileSize; dz += 16) {
         for (let dx = 8; dx < backcountryTileSize; dx += 16) {
           const px = x + dx + (patchNoise(x + dx, z + dz) - .5) * 12;
           const pz = z + dz + (patchNoise(z + dz, x + dx) - .5) * 12;
-          if (backcountryTrailGap(px, pz) < 8) continue;
+          const foothills = northFoothills(pz);
+          if (!foothills || backcountryTrailGap(px, pz) < 8) continue;
           const choice = patchNoise(px - 11, pz + 19);
           const cover = woodlandCover(px, pz);
-          if (region === backcountryRegions[1] ? choice < .18 + cover * .78 : choice < cover * .43) {
+          if (choice < cover * .34 && center[1] < 78) {
             const height = mix(6.5, 26, patchNoise(px + 16, pz - 23));
-            const kind = region === backcountryRegions[3] && choice < .12 ? 'oak' : choice < .27 ? 'fir' : 'pine';
+            const kind = choice < .14 ? 'fir' : 'pine';
             const bark = height * .041;
             const tree = { x: px, z: pz, height, kind, bark };
             props.push(tree);
             trees.push(tree);
             addObstacle(px, pz, bark + .13);
-          } else if (choice > (region === backcountryRegions[2] ? .68 : .88)) {
-            const size = mix(.8, 3.6, patchNoise(px + 43, pz - 9));
+          } else if (choice > mix(.96, .73, foothills)) {
+            const size = mix(.8, 4.7, patchNoise(px + 43, pz - 9));
             props.push({ x: px, z: pz, size });
             addObstacle(px, pz, size * .83);
           }
@@ -1974,7 +1993,10 @@ function start() {
         for (let dx = 3; dx < backcountryTileSize; dx += 6) {
           const x = tile.x + dx + mix(-2.8, 2.8, random());
           const z = tile.z + dz + mix(-2.8, 2.8, random());
-          if (backcountryTrailGap(x, z) > 6 && random() > .46) grass(x, z, mix(.24, .64, random()), 4);
+          const cover = woodlandCover(x, z);
+          if (backcountryTrailGap(x, z) > 6 && random() < cover * mix(1.45, .54, northFoothills(z))) {
+            grass(x, z, mix(.28, .83, random()), 4);
+          }
         }
       }
     });
@@ -2226,6 +2248,7 @@ function start() {
     const pixels = context.createImageData(mapSize, mapSize);
     const edge = shownMapEdge();
     const span = edge * 2;
+    const pixelStep = span / mapSize;
     for (let row = 0; row < mapSize; row += 2) {
       const z = (row / mapSize - .5) * span;
       for (let col = 0; col < mapSize; col += 2) {
@@ -2235,13 +2258,16 @@ function start() {
         const wet = shore < 2 && y < lake.level;
         const ridge = clamp(y / 52, 0, 1);
         const contour = y > 3 && Math.abs(y / 3.8 - Math.round(y / 3.8)) < .067;
-        const light = clamp(3 + (y - ground(x - 1.35, z - 1.35)) * 23, -16, 17);
+        const light = clamp((y - ground(x - pixelStep, z - pixelStep)) / pixelStep * 31, -37, 32);
         const depth = clamp((lake.level - y) / 4.8, 0, 1);
         let rgb = z < mountainEdge
           ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
           : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
         const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
-        if (outside) rgb = backcountryAt(x, z).mapColor.map((channel, i) => mix(rgb[i], channel + ridge * 52, outside));
+        if (outside) {
+          const foothills = northFoothills(z);
+          rgb = plainsMapColor.map((value, i) => mix(rgb[i], mix(value, foothillsMapColor[i], foothills) + ridge * 52, outside));
+        }
         if (shoreline(x, z, island) < -1) rgb = [76, 108, 66];
         if (shoreline(x, z, grassField) < 0) {
           const grain = patchNoise(col, row) * 12;
@@ -2337,7 +2363,10 @@ function start() {
     }
     label('N ↑', -edge + span * .058, -edge + span * .121, 21);
     if (!showCampMap) {
-      for (const region of backcountryRegions) label(region.name, region.x, region.z, 22);
+      label('North Peak Range', 70, -906, 22);
+      label('Western Plains', -841, 12, 22);
+      label('Eastern Plains', 849, 46, 22);
+      label('Southern Plains', 29, 927, 22);
       label('Lake', lake.x, lake.z, 19);
       label('Trophy Grove', trophyGrove.x - 68, trophyGrove.z - 51, 17);
       context.fillStyle = '#ffcf67';
