@@ -240,7 +240,7 @@
   #gun-list small { display: block; margin-top: 2px; color: #bdc2b4; font-size: 11px; }
   #gun-list .gun-description { flex: 1; margin: 0; color: #ece4cc; font-size: 13px; }
   .gun-price { color: #ffce4f; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .gun-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+  .gun-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 </style>
 </head>
 <body>
@@ -668,6 +668,7 @@ function start() {
   const mapEdge = 416;
   const mapSpan = mapEdge * 2;
   const mountainEdge = -mapEdge + mapSpan * 3 / 7;
+  const lionTrailSites = [-78, -153, -219, -273];
   const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
   const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
   const grassField = { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
@@ -2142,6 +2143,12 @@ function start() {
     label('Lakeside plains', 230, 283);
     label('Deer meadow', grassField.x, grassField.z);
     label('Mountains', 102, -301);
+    const lionTrailMarkerZ = lionTrailSites[2];
+    context.fillStyle = '#e0b481';
+    context.beginPath();
+    context.arc(mapX(trail(lionTrailMarkerZ)), mapZ(lionTrailMarkerZ), 5, 0, Math.PI * 2);
+    context.fill();
+    label('Lion trail', trail(lionTrailMarkerZ) + 67, lionTrailMarkerZ - 5);
     label('N ↑', -mapEdge + 32, -mapEdge + 34);
     context.fillStyle = '#8de0d4';
     context.beginPath();
@@ -2614,11 +2621,11 @@ function start() {
     [raccoon, { head: [.54, .76], leg: .35, rear: -.69, heart: [.32, .72, .25, .22] }]
   ]);
   const hitEffects = {
-    head: { label: 'Head hit', damage: Infinity },
-    heart: { label: 'Heart hit', damage: Infinity },
-    leg: { label: 'Leg hit', damage: 20 },
-    body: { label: 'Body hit', damage: 55 },
-    rear: { label: 'Rear hit', damage: 9 }
+    head: { label: 'Head hit', multiplier: 1.65 },
+    heart: { label: 'Heart hit', multiplier: 1.7 },
+    leg: { label: 'Leg hit', multiplier: .60 },
+    body: { label: 'Body hit', multiplier: 1 },
+    rear: { label: 'Rear hit', multiplier: .25 }
   };
 
   function antlersOnSide(points, side) {
@@ -2644,11 +2651,15 @@ function start() {
     { name: 'Crossbow', kind: 'crossbow', focus: 93, bonus: 88, noise: 34, perk: 'Keeps a trail streak active for extra time.' }
   ];
   const classicGearCount = gear.length;
+  for (const [index, item] of gear.entries()) {
+    item.damage = Math.round(mix(20, 84, index / (classicGearCount - 1)));
+  }
   const motorcycleGear = 'Thunder Drum';
   gear.push(
-    { name: motorcycleGear, kind: 'heavy', variant: 'Heavy blaster', focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
-    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', focus: 100, bonus: 60, noise: 75, perk: 'Press Enter or tap Zoom 6× to see across the forest.' }
+    { name: motorcycleGear, kind: 'heavy', variant: 'Heavy blaster', damage: 88, focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
+    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', damage: 118, focus: 100, bonus: 60, noise: 75, perk: 'Press Enter or tap Zoom 6× to see across the forest.' }
   );
+  const maxGearDamage = Math.max(...gear.map(item => item.damage));
   const gearByName = new Map(gear.map(item => [item.name, item]));
   const starterGear = gear[0].name;
   const equipment = {
@@ -2669,7 +2680,7 @@ function start() {
   const gearSignIn = document.querySelector('#gear-sign-in');
   const motorcycleBuy = document.querySelector('#motorcycle-buy');
   const motorcyclePrice = 400_000;
-  for (const [index, {name, variant, focus, bonus, noise, perk}] of gear.entries()) {
+  for (const [index, {name, variant, damage, focus, bonus, noise, perk}] of gear.entries()) {
     const price = index === 0 ? 0 : Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
     const item = document.createElement('li');
     const heading = document.createElement('div');
@@ -2692,10 +2703,10 @@ function start() {
     description.textContent = perk;
     const ratings = document.createElement('div');
     ratings.className = 'gun-stats';
-    for (const [label, value] of [['Focus', focus], ['Bonus', bonus], ['Noise', noise]]) {
+    for (const [label, value, max = 100] of [['Damage', damage, maxGearDamage], ['Focus', focus], ['Bonus', bonus], ['Noise', noise]]) {
       const stat = document.createElement('div');
       stat.innerHTML = `<div class="stat-label"><span>${label}</span><strong>${value}</strong></div>
-        <div class="stat-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><span class="stat-fill" style="width:${value}%"></span></div>`;
+        <div class="stat-track" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${value}"><span class="stat-fill" style="width:${value / max * 100}%"></span></div>`;
       ratings.append(stat);
     }
     const equip = document.createElement('button');
@@ -2751,12 +2762,15 @@ function start() {
   for (const [build, x, z] of [
     [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
     [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
-    [fox, -139, 238], [raccoon, 92, 271], [mountainLion, trail(-273), -273],
+    [fox, -139, 238], [raccoon, 92, 271],
     [elk, -41, 130], [elk, -49, 138], [elk, 54, 111], [elk, 63, 103], [elk, 109, -62],
     [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
     [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
     [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
   ]) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
+  for (const [slot, z] of lionTrailSites.entries()) {
+    wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z, slot));
+  }
   const deerHerd = [[-23, -11], [-15, -8], [-8, -16], [-4, -5], [5, -13], [11, 0], [17, -11], [23, -3]]
     .map(([x, z], slot) => makeWildlife(regularByBuild.get(deer), grassField.x + x, grassField.z + z, slot));
   for (const creature of deerHerd) creature.herd = true;
@@ -3451,15 +3465,17 @@ function start() {
         friend.lastInput = session.clock;
         setFriendName(friend, message.name);
       }
-      if (message.type === 'shot' && friend.name && session.clock - friend.lastInput < .6 &&
-          friend.cooldown <= 0 && Object.hasOwn(equipment, message.kind) &&
+      const shotGear = message.type === 'shot' && (message.gear === undefined
+        ? gear.find(item => (item.kind ?? 'rifle') === message.kind)
+        : gearByName.get(message.gear));
+      if (shotGear && friend.name && session.clock - friend.lastInput < .6 && friend.cooldown <= 0 &&
           [message.yaw, message.pitch].every(Number.isFinite)) {
-        const { cooldown } = equipment[message.kind];
+        const { cooldown } = equipment[shotGear.kind ?? 'rifle'];
         friend.cooldown = Math.max(0, cooldown - .026);
-        friend.noise = 90;
+        friend.noise = Math.max(friend.noise, shotGear.noise);
         const eye = [friend.x, ground(friend.x, friend.z) + friend.eyeHeight, friend.z];
         const aim = cameraAim({ yaw: message.yaw % (2 * Math.PI), pitch: clamp(message.pitch, -1.25, 1.25) });
-        link.send({ type: 'result', ...resolveShot(eye, aim, message.kind) });
+        link.send({ type: 'result', ...resolveShot(eye, aim, shotGear) });
       }
       return;
     }
@@ -4530,7 +4546,7 @@ function start() {
   function inHabitat(creature, x, z) {
     const habitat = creature.animal.habitat;
     if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
-    if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 4.5;
     if (habitat === habitats.trophyGrove) {
       return Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius && !inSpringWater(x, z);
     }
@@ -4647,13 +4663,14 @@ function start() {
       const cycle = pack ? 11 : 15;
       creature.activity = (creature.activity + step) % cycle;
       if (!chasing && !called && !panicked && creature.activity > (pack ? 5 : 2.7)) continue;
-      let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (pack ? 4.1 : 3.2);
+      const mountainPatrol = creature.animal.habitat === habitats.mountainPath;
+      let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (mountainPatrol ? 9 : pack ? 4.1 : 3.2);
       let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
       if (panicked) {
         goalX = creature.x + (creature.x - creature.fleeX);
         goalZ = creature.z + (creature.z - creature.fleeZ);
       }
-      if (creature.animal.habitat === habitats.mountainPath) goalX = trail(goalZ);
+      if (mountainPatrol) goalX = trail(goalZ) + (panicked ? 0 : Math.sin(time) * 2.2);
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
@@ -4697,7 +4714,8 @@ function start() {
 
   function shoot() {
     if (!inField() || binoculars || shotCooldown > 0) return;
-    const { kind = 'rifle', noise } = currentGear();
+    const weapon = currentGear();
+    const { kind = 'rifle', noise } = weapon;
     const { supply, unit, cooldown } = equipment[kind];
     if (supplies[supply] === 0) {
       firingPointer = null;
@@ -4713,14 +4731,14 @@ function start() {
     markOwnSound(supply === 'ammo' ? 'Your shot' : 'Your bow release', 2.4);
     playRustle(noise * .0024, 0, supply !== 'ammo');
     if (guestOnline()) {
-      online.link.send({ type: 'shot', kind, yaw: player.yaw, pitch: player.pitch });
+      online.link.send({ type: 'shot', gear: weapon.name, kind, yaw: player.yaw, pitch: player.pitch });
       saveSupplies();
     } else {
-      applyShotResult(resolveShot(fieldEye(), cameraAim(), kind));
+      applyShotResult(resolveShot(fieldEye(), cameraAim(), weapon));
     }
   }
 
-  function resolveShot(eye, aim, kind) {
+  function resolveShot(eye, aim, { kind = 'rifle', damage: baseDamage }) {
     const range = kind === 'sniper' ? 108 : 65;
     let nearest = range;
     let target = null;
@@ -4735,12 +4753,13 @@ function start() {
       }
     }
     if (target && clearView(eye, aim, nearest)) {
-      const { label, damage } = hitEffects[region];
+      const { label, multiplier } = hitEffects[region];
+      const damage = Math.round(baseDamage * multiplier);
       target.endurance -= damage;
       if (target.endurance > 0) {
         if (region === 'leg') target.legInjury = true;
         startFleeing(target, 8, eye[0], eye[2]);
-        return { hit: true, text: `${target.animal.name} · ${label} · ${region === 'leg' ? 'Runs slower' : 'Bolted!'}` };
+        return { hit: true, text: `${target.animal.name} · ${label} · −${damage} HP · ${region === 'leg' ? 'Runs slower' : 'Bolted!'}` };
       }
       const coins = animalCoins(target.animal, target.antlerPoints);
       const points = target.animal.points;
