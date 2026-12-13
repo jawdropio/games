@@ -322,7 +322,7 @@
 <div class="trail-actions" aria-label="Trail actions" hidden>
   <button id="animal-call" type="button" aria-haspopup="dialog" aria-controls="call-menu">Call (H)</button>
   <button id="pitch-tent" type="button">Pitch tent (Y)</button>
-  <button id="tree-stand" type="button" aria-pressed="false">Tree stand (T)</button>
+  <button id="tree-stand" type="button" aria-pressed="false">Tree seat (T)</button>
   <button id="change-light" type="button">Wait for night</button>
   <button id="scope" type="button" aria-pressed="false">Zoom</button>
   <button id="binoculars" type="button" aria-pressed="false">Binoculars (Q)</button>
@@ -725,6 +725,7 @@ function start() {
   const obstacleCells = new Map();
   const islandTrees = [];
   const standTreeHeight = 22;
+  const islandSeatTreeHeight = 12;
   const shadeCells = new Map();
   const shadeCellSize = 16;
   let seed = 18247;
@@ -1678,52 +1679,34 @@ function start() {
   placeTree(camp.cabinX - 22, camp.cabinZ - 12, 9.4, 'fir');
   placeTree(camp.cabinX + 13, camp.cabinZ - 16, 8.0, 'pine');
   placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
-  function makeTreeStand(tree, origin) {
-    const { x, z, bark } = tree;
-    const base = ground(x, z);
-    const stand = {
-      x: x + 1.84, z, left: x + .40, right: x + 3.27, back: z - 1.28, front: z + 1.36,
-      floor: base + 5.05, ladderX: x + 1.97, ladderZ: z + 1.53,
-      trunkX: x, trunkRadius: bark, origin
-    };
-    stand.mesh = buildProp(() => {
-      const { left, right, back, front, floor, ladderX, ladderZ } = stand;
-      const planks = [.53, .364, .222], dark = [.31, .22, .144], trim = [.60, .44, .275];
-      box(x - .46, floor - .24, z - .65, left + .82, floor + .02, z + .65, trim);
-      for (let edge = left; edge < right; edge += .27) {
-        const tint = Math.floor((edge - left) / .27) % 3 * .036;
-        box(edge, floor - .14, back, Math.min(edge + .261, right), floor, front, planks.map(channel => channel + tint));
+  function treeSeatPosition(tree, origin) {
+    const angle = Math.atan2(origin.z - tree.z, origin.x - tree.x);
+    const x = Math.cos(angle), z = Math.sin(angle);
+    const gap = tree.bark + .69;
+    return { x: tree.x + x * gap, z: tree.z + z * gap, yaw: Math.atan2(x, -z), angle,
+      floor: ground(tree.x, tree.z) + clamp(tree.height * .22, 2.9, 4.8), origin };
+  }
+
+  function makeTreeSeat(seat) {
+    const mesh = buildProp(() => {
+      const wood = [.55, .37, .21], brace = [.29, .24, .16], cushion = [.31, .41, .29];
+      box(-.54, -.14, -.41, .43, -.03, .41, wood);
+      box(-.39, -.035, -.34, .32, 0, .34, cushion);
+      box(-.53, -.03, -.40, -.43, .57, .40, wood);
+      box(-.81, -.18, -.35, -.47, -.065, .35, brace);
+      for (const z of [-.30, .30]) {
+        triangle([-.79, -.48, z], [.29, -.14, z], [-.79, -.14, z], brace);
+        triangle([-.79, -.14, z], [.29, -.14, z], [-.79, -.48, z], brace);
       }
-      for (const end of [back, front]) {
-        box(left - .07, floor - .35, end - .11, right + .08, floor - .14, end + .11, dark);
-        for (const x0 of [left, right]) box(x0 - .06, floor - .15, end - .06, x0 + .06, floor + 1.03, end + .06, dark);
-      }
-      for (const x0 of [left, right]) {
-        box(x0 - .045, floor + .80, back, x0 + .045, floor + .94, front, trim);
-        box(x0 - .035, floor + .40, back, x0 + .035, floor + .49, front, dark);
-      }
-      box(left, floor + .80, back - .05, right, floor + .94, back + .05, trim);
-      box(left, floor + .80, front - .054, ladderX - .46, floor + .94, front + .053, trim);
-      box(ladderX + .46, floor + .80, front - .054, right, floor + .94, front + .053, trim);
-      const ladderBase = ground(ladderX, ladderZ);
-      for (const side of [-1, 1]) {
-        const railX = ladderX + side * .41;
-        box(railX - .06, ladderBase - .06, ladderZ - .07, railX + .06, floor + .88, ladderZ + .07, dark);
-      }
-      for (let y = ladderBase + .27; y < floor + .06; y += .31) {
-        box(ladderX - .38, y, ladderZ - .105, ladderX + .38, y + .088, ladderZ + .05, trim);
-      }
-      for (const end of [back + .24, front - .24]) {
-        const upper = [right - .23, floor - .25, end], lower = [left - .10, floor - 2.45, end];
-        const a = [lower[0], lower[1], end - .10], b = [upper[0], upper[1], end - .10];
-        const c = [upper[0] - .27, upper[1], end - .10], d = [lower[0] - .13, lower[1] + .25, end - .10];
-        triangle(a,b,c,dark);
-        triangle(a,c,d,dark);
-        triangle([a[0],a[1],end + .10],[c[0],c[1],end + .10],[b[0],b[1],end + .10],dark);
-        triangle([a[0],a[1],end + .10],[d[0],d[1],end + .10],[c[0],c[1],end + .10],dark);
+      const cosine = Math.cos(seat.angle), sine = Math.sin(seat.angle);
+      for (let i = 0; i < vertices.length; i += 6) {
+        const x = vertices[i], z = vertices[i + 2];
+        vertices[i] = seat.x + x * cosine - z * sine;
+        vertices[i + 1] += seat.floor;
+        vertices[i + 2] = seat.z + x * sine + z * cosine;
       }
     });
-    return stand;
+    return { ...seat, mesh };
   }
 
   placeTree(camp.cabinX - 27, camp.cabinZ + 9, 22.6, 'pine');
@@ -3527,7 +3510,7 @@ function start() {
   }
 
   function syncStandButton() {
-    const action = player.stand ? 'Remove stand' : 'Tree stand';
+    const action = player.stand ? 'Climb down' : 'Tree seat';
     standButton.textContent = touchMode.matches ? action : `${action} (T)`;
     standButton.setAttribute('aria-pressed', Boolean(player.stand));
   }
@@ -3594,6 +3577,7 @@ function start() {
     player.stand = null;
     player.x = origin.x;
     player.z = origin.z;
+    eyeHeight = 1.66;
     gl.deleteBuffer(mesh.buffer);
     syncStandButton();
   }
@@ -3609,29 +3593,35 @@ function start() {
         (shoreline(player.x, player.z, lake) < 0 && ground(player.x, player.z) < lake.level + .05) ||
         Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 17 ||
         Math.hypot(player.x - tower.x, player.z - tower.north) < 6) {
-      tellPlayer('Place your stand on dry ground outside.');
+      tellPlayer('Find a tree on dry ground outdoors.');
       return;
     }
     const origin = { x: player.x, z: player.z };
-    let tree = null, distance = 3.6;
+    let seat = null, distance = 3.6;
     for (const candidate of trees) {
-      if (candidate.height < standTreeHeight) continue;
       const gap = Math.hypot(candidate.x - origin.x, candidate.z - origin.z);
-      if (gap >= distance || !canWalk(candidate.x + 1.84, candidate.z + .88) ||
-          !canWalk(candidate.x + 1.97, candidate.z + 1.53)) continue;
+      if (gap >= distance) continue;
+      const onIsland = shoreline(candidate.x, candidate.z, island) < 0;
+      if (candidate.height < (onIsland ? islandSeatTreeHeight : standTreeHeight)) continue;
+      const position = treeSeatPosition(candidate, origin);
+      if (!canWalk(position.x, position.z, true)) continue;
       distance = gap;
-      tree = candidate;
+      seat = position;
     }
-    if (!tree) {
-      tellPlayer('Get close to a huge tree with room for a stand.');
+    if (!seat) {
+      tellPlayer('Get close to a medium island tree or a huge tree.');
       return;
     }
-    const stand = makeTreeStand(tree, origin);
-    player.stand = stand;
-    player.x = stand.x;
-    player.z = stand.front - .48;
+    player.stand = makeTreeSeat(seat);
+    player.x = seat.x;
+    player.z = seat.z;
+    player.yaw = seat.yaw;
+    player.pitch = 0;
+    stance = '';
+    eyeHeight = .96;
     jumpHeight = 0;
     jumpVelocity = 0;
+    syncStance();
     syncStandButton();
     syncCampButtons();
   }
@@ -3734,7 +3724,7 @@ function start() {
   }
 
   function changeStance(name) {
-    if (!inField() || riding) return;
+    if (!inField() || riding || player.stand) return;
     stance = stance === name ? '' : name;
     syncStance();
   }
@@ -4419,11 +4409,7 @@ function start() {
 
   function canWalk(x, z, fieldObject = false) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
-    if (!fieldObject && player.stand) {
-      const { left, right, back, front, trunkX, trunkRadius, z: treeZ } = player.stand;
-      return x >= left + .17 && x <= right - .17 && z >= back + .17 && z <= front - .17
-        && Math.hypot(x - trunkX, z - treeZ) > trunkRadius + .16;
-    }
+    if (!fieldObject && player.stand) return false;
     const lx = x - camp.cabinX, dx = Math.abs(lx), dz = z - camp.cabinZ;
     const inside = dx < camp.halfWidth + .35 && Math.abs(dz) < camp.halfDepth + .35;
     if (fieldObject) {
@@ -4955,9 +4941,10 @@ function start() {
     const [forward, strafe] = movementInput();
     const movement = Math.hypot(forward, strafe);
     const movingStance = stance === 'crouch' && movement > 0 ? 'crawl' : stance;
-    eyeHeight = mix(eyeHeight, riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
+    const postureHeight = player.stand ? .96 : riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66;
+    eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
-    if (!movement) return;
+    if (!movement || player.stand) return;
     const speed = riding ? rideModes[rideMode][Number.isFinite(waterSurface(player.x, player.z)) ? 'water' : 'land']
       : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5;
     const moved = moveOnGround(player, forward, strafe, step * speed,
