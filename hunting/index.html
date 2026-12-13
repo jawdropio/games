@@ -139,6 +139,9 @@
     aspect-ratio: 1.75; pointer-events: none; transform: rotate(13deg);
     filter: drop-shadow(2px 5px 8px #08110bb3);
   }
+  .held-gear[data-riding="true"] { left: 57%; bottom: 9%; width: min(46vw, 47vh, 480px); }
+  .held-gear[data-riding="true"]::before { content: ""; position: absolute; left: 57%; top: 54%; width: 13%; height: 46%; background: linear-gradient(90deg, #172128, #4a5a61 40%, #222f38); border-radius: 5px; }
+  .held-gear[data-riding="true"] .held-hand { display: none; }
   .held-gear > span { position: absolute; display: block; }
   .held-barrel { left: 4%; top: 28%; width: 57%; height: 13%; border-radius: 10% 3% 6% 10%; background: var(--metal); }
   .held-barrel::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 13%; border-radius: 35%; background: radial-gradient(ellipse at 27% 50%, #080f14 15%, #46565c 23%, #182329 38%, transparent 44%), var(--metal); }
@@ -2541,8 +2544,9 @@ function start() {
     { name: 'Crossbow', kind: 'crossbow', focus: 93, bonus: 88, noise: 34, perk: 'Keeps a trail streak active for extra time.' }
   ];
   const classicGearCount = gear.length;
+  const motorcycleGear = 'Thunder Drum';
   gear.push(
-    { name: 'Thunder Drum', kind: 'heavy', variant: 'Heavy blaster', focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
+    { name: motorcycleGear, kind: 'heavy', variant: 'Heavy blaster', focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
     { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', focus: 100, bonus: 60, noise: 75, perk: 'Press Enter or tap Zoom 6× to see across the forest.' }
   );
   const gearByName = new Map(gear.map(item => [item.name, item]));
@@ -2942,6 +2946,7 @@ function start() {
     scoped = false;
     binoculars = false;
     syncScope();
+    showSupplies();
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
@@ -3507,10 +3512,11 @@ function start() {
     const fieldVisible = !showingMap && !showingAnimals;
     scopeMask.hidden = !fieldVisible || !scoped;
     binocularMask.hidden = !fieldVisible || !binoculars;
-    crosshair.hidden = !fieldVisible || binoculars || riding;
-    heldGear.hidden = !fieldVisible || scoped || binoculars || riding;
-    touchShoot.disabled = binoculars || riding;
-    motorcycleView.hidden = !fieldVisible || !riding;
+    crosshair.hidden = !fieldVisible || binoculars;
+    heldGear.hidden = !fieldVisible || scoped || binoculars;
+    heldGear.dataset.riding = String(riding);
+    touchShoot.disabled = binoculars;
+    motorcycleView.hidden = !fieldVisible || !riding || scoped || binoculars;
     motorcycleButton.hidden = !supplies.motorcycle || !!guestOnline();
     standButton.hidden = pitchButton.hidden = nightButton.hidden = callButton.hidden = !!guestOnline();
     document.querySelector('#jump').hidden = !!guestOnline();
@@ -3524,14 +3530,14 @@ function start() {
   }
 
   function toggleScope() {
-    if (!inField() || riding) return;
+    if (!inField()) return;
     scoped = !scoped;
     binoculars = false;
     syncScope();
   }
 
   function toggleBinoculars() {
-    if (!inField() || riding) return;
+    if (!inField()) return;
     binoculars = !binoculars;
     scoped = false;
     firingPointer = null;
@@ -3555,6 +3561,7 @@ function start() {
     keys.delete('KeyF');
     footDistance = 0;
     syncScope();
+    showSupplies();
   }
   motorcycleButton.addEventListener('click', toggleMotorcycle);
 
@@ -3870,8 +3877,12 @@ function start() {
     messageTime = 2.5;
   }
 
+  function currentGear() {
+    return gearByName.get(riding ? motorcycleGear : supplies.equipped);
+  }
+
   function equipmentKind() {
-    return gearByName.get(supplies.equipped).kind ?? 'rifle';
+    return currentGear().kind ?? 'rifle';
   }
 
   function showText(element, value) {
@@ -3901,7 +3912,7 @@ function start() {
     const { supply, unit } = equipment[kind];
     if (heldGear.dataset.kind !== kind) heldGear.dataset.kind = kind;
     showText(touchShoot, equipment[kind].automatic ? 'Hold Shoot' : 'Shoot');
-    showText(equippedLabel, supplies.equipped);
+    showText(equippedLabel, riding ? `${motorcycleGear} · Mounted` : supplies.equipped);
     const balance = coinBalance();
     showText(fieldStock, `${balance} · ${supplies[supply]} ${unit}`);
     showText(shopStock, `${balance} · ${supplies.ammo} rounds · ${supplies.arrows} arrows · ${supplies.bolts} bolts`);
@@ -4064,7 +4075,7 @@ function start() {
       if (event.repeat) return;
       if (mode) changeStance(mode);
       if (event.code === 'KeyB') toggleMotorcycle();
-      if (event.code === 'KeyF' && !binoculars && !riding) {
+      if (event.code === 'KeyF' && !binoculars) {
         if (equipment[equipmentKind()].automatic) keys.add('KeyF');
         startFieldAudio();
         shoot();
@@ -4499,14 +4510,14 @@ function start() {
   }
 
   function startShot(pointerId) {
-    if (binoculars || riding || firingPointer !== null) return;
+    if (binoculars || firingPointer !== null) return;
     if (equipment[equipmentKind()].automatic) firingPointer = pointerId;
     shoot();
   }
 
   function shoot() {
-    if (!inField() || binoculars || riding || shotCooldown > 0) return;
-    const { kind = 'rifle', noise } = gearByName.get(supplies.equipped);
+    if (!inField() || binoculars || shotCooldown > 0) return;
+    const { kind = 'rifle', noise } = currentGear();
     const { supply, unit, cooldown } = equipment[kind];
     if (supplies[supply] === 0) {
       firingPointer = null;
@@ -4713,19 +4724,11 @@ function start() {
     eyeHeight = mix(eyeHeight, riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
     if (!movement) return;
-    const speed = riding ? 16 : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5;
+    const speed = riding ? 19 : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5;
     const moved = moveOnGround(player, forward, strafe, step * speed,
       riding ? canRide : guestOnline() ? canWalkOutside : canWalk);
     if (guestOnline()) online.lastMove = performance.now();
-    if (moved > 0 && riding) {
-      noiseLevel = 100;
-      footDistance += moved;
-      if (footDistance > 2) {
-        footDistance = 0;
-        markOwnSound('Motorcycle', .45);
-        playRustle(.075, 0, false);
-      }
-    } else if (moved > 0 && jumpHeight === 0) {
+    if (moved > 0 && !riding && jumpHeight === 0) {
       const movingNoise = movingStance === 'crawl' ? 15 : movingStance === 'sprint' ? 90 : 53;
       noiseLevel = Math.max(noiseLevel, movingNoise);
       footDistance += moved;
