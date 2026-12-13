@@ -42,6 +42,7 @@
   .habitat-stats dd { margin: 0; font-weight: 700; }
   #animal-coins { color: #ffce4f; }
   #animal-rarity[data-tier="rare"] { color: #ffce4f; }
+  #animal-rarity[data-tier="legendary"] { color: #ffe29c; }
   #animal-rarity[data-tier="uncommon"] { color: #aadbc7; }
   #animal-rarity[data-tier="common"] { color: #d1dded; }
   .stat + .stat { margin-top: 10px; }
@@ -642,6 +643,7 @@ function start() {
   const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
   const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
   const grassField = { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
+  const trophySpring = { x: 388, z: -388, radiusX: 8.7, radiusZ: 6.5, level: 31.1 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
@@ -731,7 +733,7 @@ function start() {
     }
     if (crowded) continue;
     const size = patchNoise(sample, 62);
-    const height = size < .88 ? mix(7.5, 20, size / .88) : mix(standTreeHeight, 29, (size - .88) / .12);
+    const height = size < .69 ? mix(7.5, 21, size / .69) : mix(standTreeHeight, 32, (size - .69) / .31);
     const tree = { x, z, height, spacing };
     islandTrees.push(tree);
     const key = `${col},${row}`;
@@ -764,6 +766,13 @@ function start() {
       const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
       const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
       const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
+      const springDistance = Math.hypot(x - trophySpring.x, z - trophySpring.z);
+      if (springDistance < 43) {
+        const blend = clamp((springDistance - 20) / 23, 0, 1);
+        const shore = shoreline(x, z, trophySpring);
+        const basin = trophySpring.level + clamp(shore * .20, -1.24, 1.12);
+        return mix(basin, natural, blend * blend * (3 - 2 * blend));
+      }
       return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
@@ -843,7 +852,10 @@ function start() {
     const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
-    const color = wooded ? [.22 + noise, .38 + noise, .235 + noise]
+    const springBank = Math.abs(x - trophySpring.x) < 16 && Math.abs(z - trophySpring.z) < 13
+      && shoreline(x, z, trophySpring) < 3;
+    const color = springBank ? [.34 + noise, .49 + noise, .36 + noise]
+      : wooded ? [.22 + noise, .38 + noise, .235 + noise]
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     let shade = 0;
@@ -855,7 +867,7 @@ function start() {
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = wooded ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const stone = wooded || springBank ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
     triangle(a, b, c, color.map((value, i) => mix(mix(mix(value * (1 - shade), dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
@@ -1654,11 +1666,15 @@ function start() {
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24) continue;
+    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
+        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24 || Math.hypot(x - trophySpring.x, z - trophySpring.z) < 26) continue;
     const bank = shoreline(x, z, lake);
     if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
-    if (random() < (ground(x, z) > 25 ? .38 : .68)) placeTree(x, z, 3.5 + random() * 6);
+    if (random() < (ground(x, z) > 25 ? .38 : .68)) {
+      const size = random();
+      placeTree(x, z, size < .72 ? mix(4, 13, size / .72) : mix(standTreeHeight, 29, (size - .72) / .28));
+    }
     else placeRock(x, z, .55 + random() * 1.6);
   }
 
@@ -1671,8 +1687,13 @@ function start() {
         shoreline(x, z, lake) < 5 || Math.abs(x - trail(z)) < 7 ||
         Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 35 || shoreline(x, z, grassField) < 1 ||
         obstacles.some(other => Math.hypot(x - other.x, z - other.z) < 5.5 + other.radius)) continue;
-    placeTree(x, z, mix(5.4, 17.2, patchNoise(sample, 93)));
+    const size = patchNoise(sample, 93);
+    placeTree(x, z, size < .64 ? mix(6.4, 18, size / .64) : mix(standTreeHeight, 31, (size - .64) / .36));
     planted++;
+  }
+  for (const [x, z, size] of [[-6, -5, 1.2], [-2, -7, 1.6], [.8, -7.3, 2.5], [3.6, -6.9, 1.7],
+    [8.3, 1.9, .85], [5.7, 5.0, .74], [-8.1, 2.6, .91]]) {
+    placeRock(trophySpring.x + x, trophySpring.z + z, size);
   }
 
   function grass(x, z, size, blades, sample = random) {
@@ -1744,6 +1765,8 @@ function start() {
       triangle(c, b, d, color);
     }
   }
+  const springRim = ring(trophySpring.x, trophySpring.level, trophySpring.z, 12.3, 26, .15, 10 / 12.3);
+  cap(springRim, [trophySpring.x, trophySpring.level, trophySpring.z], [.17, .56, .55]);
   const waterCount = vertices.length / 6;
   const waterBuffer = upload(vertices);
   vertices.length = 0;
@@ -2012,7 +2035,12 @@ function start() {
     label('Lakeside plains', 230, 283);
     label('Deer meadow', grassField.x, grassField.z);
     label('Mountains', 102, -301);
-    label('N ↑', mapEdge - 32, -mapEdge + 34);
+    label('N ↑', -mapEdge + 32, -mapEdge + 34);
+    context.fillStyle = '#8de0d4';
+    context.beginPath();
+    context.arc(mapX(trophySpring.x), mapZ(trophySpring.z), 6, 0, Math.PI * 2);
+    context.fill();
+    label('Trophy Spring', trophySpring.x - 112, trophySpring.z + 6);
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
     label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
@@ -2190,9 +2218,12 @@ function start() {
       branch(upper, [.52, 3.55, side * .53], .041, .012, ivory);
       branch(fork, [1.16, 3.22, side * .31], .037, .010, ivory);
       branch(upper, [.78, 3.52, side * .37], .035, .009, ivory);
-      if (Math.floor((points + Number(side === 1)) / 2) === 4) {
+      const tines = antlersOnSide(points, side);
+      if (tines >= 4) {
         branch(upper, [.61, 3.43, side * .68], .033, .009, ivory);
       }
+      if (tines >= 5) branch(upper, [.40, 3.39, side * .61], .028, .007, ivory);
+      if (tines >= 6) branch(fork, [.98, 3.19, side * .49], .027, .007, ivory);
     }
   }
 
@@ -2299,9 +2330,12 @@ function start() {
       for (let i = 0; i < rack.length - 1; i++) branch(rack[i], rack[i + 1], radii[i], radii[i + 1], antler);
       branch(rack[1], [1.35, 3.59, .45 * side], .055, .010, antler);
       branch(rack[2], [.73, 3.98, .76 * side], .047, .009, antler);
-      const tines = Math.floor((points + Number(side === 1)) / 2);
+      const tines = antlersOnSide(points, side);
       if (tines >= 4) branch(rack[3], [.13, 4.21, 1.01 * side], .030, .008, antler);
       if (tines >= 5) branch(rack[3], [-.04, 4.04, 1.24 * side], .028, .008, antler);
+      if (tines >= 6) branch(rack[2], [.48, 3.93, 1.09 * side], .031, .008, antler);
+      if (tines >= 7) branch(rack[3], [-.31, 4.24, 1.28 * side], .027, .008, antler);
+      if (tines >= 8) branch(rack[1], [1.07, 3.60, .75 * side], .031, .008, antler);
     }
   }
 
@@ -2369,7 +2403,7 @@ function start() {
     }
   }
 
-  function moose() {
+  function moose(points = 10) {
     const coat = 0x654737, ridge = 0x4a3430, legs = 0x826b54, antler = 0xd2b489;
     part(-.31, 1.87, 0, 1.38, .69, .60, coat, .15);
     part(.49, 2.22, 0, .67, .71, .56, ridge, -.27);
@@ -2413,15 +2447,23 @@ function start() {
       sides(back, front, bone);
       cap(back, [.33, 3.70, 1.16 * side], bone, true);
       cap(front, [.59, 3.70, 1.16 * side], bone);
+      const extra = antlersOnSide(points, side) - 5;
+      for (let tine = 0; tine < extra; tine++) {
+        const spread = .79 + .27 * tine;
+        const y = 3.83 + Math.sin(tine * 1.1) * .23;
+        branch([.44, y - .13, spread * side],
+          [.63 - tine * .12, y + .48 + tine * .035, (spread + .16) * side], .052, .012, antler);
+      }
     }
   }
 
   const habitats = {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
     lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
-    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
+    trophySpring: { label: 'Trophy Spring', rarity: 'Legendary' }
   };
-  const animals = [
+  const regularAnimals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
     { name: 'Moose', habitat: habitats.lakeIsland, skittish: true, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
     { name: 'Elk', habitat: habitats.lakeIsland, skittish: true, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
@@ -2430,10 +2472,32 @@ function start() {
     { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, antlerRange: [6, 8], health: 70, speed: 64, alertness: 86, build: deer, fieldScale: .60, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
     { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, fieldScale: .33, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
     { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, fieldScale: .35, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
-  ].sort((a, b) => b.points - a.points);
+  ];
+  const trophyAnimals = [
+    { species: 'Elk', antlerPoints: 15, points: 500, sizeCoins: 1800, health: 275, speed: 92, spawn: [-14, 7] },
+    { species: 'Moose', antlerPoints: 18, points: 650, sizeCoins: 2200, health: 330, speed: 84, spawn: [13, -8] },
+    { species: 'Deer', antlerPoints: 12, points: 350, sizeCoins: 1250, health: 195, speed: 96, spawn: [-4, 15] }
+  ].map(trophy => {
+    const base = regularAnimals.find(animal => animal.name === trophy.species);
+    return {
+      ...base, ...trophy, name: `Trophy ${base.name}`, habitat: habitats.trophySpring, skittish: true,
+      antlerRange: undefined, rarityCoins: 0, fieldScale: base.fieldScale * 1.18, alertness: 98
+    };
+  });
+  const animals = [...regularAnimals, ...trophyAnimals].sort((a, b) => b.points - a.points);
   const coinsPerAntlerPoint = 8;
   const animalCoins = (animal, points = animal.antlerPoints ?? 0) =>
     animal.sizeCoins + (animal.rarityCoins ?? 0) + points * coinsPerAntlerPoint;
+  const maxAnimalReward = Math.max(...animals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints)));
+  const maxAnimalPoints = animals[0].points;
+
+  function antlersOnSide(points, side) {
+    return side < 0 ? Math.floor(points / 2) : Math.ceil(points / 2);
+  }
+
+  function antlerPair(points) {
+    return `${antlersOnSide(points, -1)}×${antlersOnSide(points, 1)}`;
+  }
   const gear = [
     { name: 'Winchester Model 70', variant: '.243 Win / .308 Win', focus: 60, bonus: 25, noise: 64, perk: 'Highlights the next trail marker in gold.' },
     { name: 'Remington 700', variant: '.243 Win / .308 Win', focus: 76, bonus: 31, noise: 76, perk: 'Keeps discovered tracks visible a little longer.' },
@@ -2465,7 +2529,7 @@ function start() {
     bow: { supply: 'arrows', unit: 'arrows', cooldown: .48 },
     crossbow: { supply: 'bolts', unit: 'bolts', cooldown: .51 }
   };
-  const animalValues = animals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
+  const animalValues = regularAnimals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
@@ -2521,7 +2585,7 @@ function start() {
     const shadow = ring(-.15, -.022, 0, animal.stage * .57, 40, .1, 0, .40);
     cap(shadow, [-.15, -.022, 0], fur(0x303c4b));
     animal.stageVertices = vertices.length / 9;
-    animal.build();
+    animal.build(animal.antlerPoints);
     animal.buffer = upload(vertices);
     animal.vertexCount = vertices.length / 9;
     animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
@@ -2540,9 +2604,10 @@ function start() {
   };
   const player = { ...campStart };
   const antlerMeshes = new Map();
+  const regularByBuild = new Map(regularAnimals.map(animal => [animal.build, animal]));
   const packs = [{ x: 157, z: 259, phase: .25 }, { x: -138, z: 258, phase: 3.2 }];
   const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
-    makeWildlife(wolf, pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
+    makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
   ));
   for (const [build, x, z] of [
     [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
@@ -2552,11 +2617,15 @@ function start() {
     [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
     [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
     [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
-  ]) wildlife.push(makeWildlife(build, x, z, 0, null));
+  ]) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
   const deerHerd = [[-23, -11], [-15, -8], [-8, -16], [-4, -5], [5, -13], [11, 0], [17, -11], [23, -3]]
-    .map(([x, z], slot) => makeWildlife(deer, grassField.x + x, grassField.z + z, slot, null));
+    .map(([x, z], slot) => makeWildlife(regularByBuild.get(deer), grassField.x + x, grassField.z + z, slot));
   for (const creature of deerHerd) creature.herd = true;
   wildlife.push(...deerHerd);
+  for (const animal of trophyAnimals) {
+    const [x, z] = animal.spawn;
+    wildlife.push(makeWildlife(animal, trophySpring.x + x, trophySpring.z + z));
+  }
   let herdPresent = false;
   let meadowVisited = false;
   const friendMesh = buildProp(() => {
@@ -2567,11 +2636,11 @@ function start() {
     box(.06, 0, -.17, .29, .67, .17, [.22, .28, .27]);
   });
 
-  function makeWildlife(build, x, z, slot, pack) {
-    const animal = animals.find(entry => entry.build === build);
+  function makeWildlife(animal, x, z, slot = 0, pack = null) {
+    const strength = animal.build === bear || animal.build === wolf ? 1 : animal.health;
     const creature = {
-      animal, x, z, homeX: x, homeZ: z, strength: build === bear || build === wolf ? 1 : animal.health,
-      endurance: build === bear || build === wolf ? 1 : animal.health, slot, pack,
+      animal, x, z, homeX: x, homeZ: z, strength,
+      endurance: strength, slot, pack,
       yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
       sightCheck: patchNoise(x, -z) * .12, moving: false
@@ -3529,7 +3598,7 @@ function start() {
     const x = player.x, z = player.z;
     let animal = null, nearest = 54;
     for (const creature of wildlife) {
-      if (creature.respawn > 0 || creature.animal.name !== call.name) continue;
+      if (creature.respawn > 0 || (creature.animal.species ?? creature.animal.name) !== call.name) continue;
       const distance = Math.hypot(x - creature.x, z - creature.z);
       if (distance >= nearest) continue;
       nearest = distance;
@@ -3631,7 +3700,7 @@ function start() {
 
   function canSetCamp(x, z) {
     if (Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 26 || Math.max(Math.abs(x), Math.abs(z)) > mapEdge - 6) return false;
-    const dry = (x, z) => shoreline(x, z, lake) > 0 || ground(x, z) > lake.level + .3;
+    const dry = (x, z) => !inSpringWater(x, z) && (shoreline(x, z, lake) > 0 || ground(x, z) > lake.level + .3);
     if (!dry(x, z) || !canWalk(x, z, true)) return false;
     for (const offset of campTentLayout) {
       const cx = x + offset.x, cz = z + offset.z;
@@ -3804,13 +3873,15 @@ function start() {
     coinValue.textContent = range
       ? `${animalCoins(animal, range[0])}–${animalCoins(animal, range[1])} coins` : `${animalCoins(animal)} coins`;
     antlerStat.hidden = !animal.antlerPoints;
-    antlerPoints.textContent = range ? range.join('–') : animal.antlerPoints ?? '';
+    antlerPoints.textContent = range ? range.map(antlerPair).join('–') : animal.antlerPoints ? antlerPair(animal.antlerPoints) : '';
     for (const stat of stats) {
       const value = animal[stat.key];
       stat.value.textContent = value + stat.unit;
+      const max = Math.max(stat.max, ...trophyAnimals.map(trophy => trophy[stat.key]));
+      stat.meter.setAttribute('aria-valuemax', max);
       stat.meter.setAttribute('aria-valuenow', value);
       stat.meter.setAttribute('aria-valuetext', stat.value.textContent);
-      stat.fill.style.width = (100 * value / stat.max) + '%';
+      stat.fill.style.width = (100 * value / max) + '%';
     }
     for (const option of animals) option.button.setAttribute('aria-pressed', option === animal);
     preview.yaw = -.60;
@@ -4118,13 +4189,19 @@ function start() {
     return true;
   }
 
+  function inSpringWater(x, z) {
+    return Math.abs(x - trophySpring.x) < 12 && Math.abs(z - trophySpring.z) < 10 &&
+      ground(x, z) < trophySpring.level;
+  }
+
   function swimming({ x, z } = player) {
+    if (inSpringWater(x, z)) return ground(x, z) < trophySpring.level - .8;
     return shoreline(x, z, lake) < 2 && ground(x, z) < lake.level - .8;
   }
 
   function canRide(x, z) {
     const offPorch = Math.abs(x - doorX) > camp.halfWidth + 1.6 || z > porch.bottom || z < camp.cabinZ - camp.halfDepth;
-    return offPorch && canWalk(x, z, true) &&
+    return offPorch && canWalk(x, z, true) && !inSpringWater(x, z) &&
       (shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level);
   }
 
@@ -4147,7 +4224,8 @@ function start() {
       const rise = clamp((porch.bottom - player.z) / (porch.bottom - porch.landing), 0, 1);
       floor = Math.max(ground(player.x, player.z), mix(porch.ground, cabinFloor, rise));
     }
-    const waterEye = swimming() ? lake.level + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
+    const waterLevel = inSpringWater(player.x, player.z) ? trophySpring.level : lake.level;
+    const waterEye = swimming() ? waterLevel + .86 + (reducedMotion.matches ? 0 : .055 * Math.sin(lakeTime * 5)) : -Infinity;
     return [player.x, Math.max(floor + eyeHeight + jumpHeight, waterEye), player.z];
   }
 
@@ -4170,6 +4248,9 @@ function start() {
     const habitat = creature.animal.habitat;
     if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
     if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
+    if (habitat === habitats.trophySpring) {
+      return Math.hypot(x - trophySpring.x, z - trophySpring.z) < 25 && !inSpringWater(x, z);
+    }
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
@@ -4245,7 +4326,7 @@ function start() {
         continue;
       }
       const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
-      const heard = activeCall && activeCall.call.name === creature.animal.name &&
+      const heard = activeCall && activeCall.call.name === (creature.animal.species ?? creature.animal.name) &&
         Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < 54;
       const called = heard && inHabitat(creature, activeCall.x, activeCall.z);
       if (creature.animal.skittish || creature.herd) {
@@ -4282,7 +4363,8 @@ function start() {
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
-      const speed = panicked ? 7.1 : chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
+      const fleeSpeed = creature.animal.habitat === habitats.trophySpring ? 8.8 : 7.1;
+      const speed = panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
       if (panicked) {
         const turn = fleeTurns.find(offset => {
           const angle = yaw + offset;
@@ -4362,13 +4444,13 @@ function start() {
       }
       const coins = animalCoins(target.animal, target.antlerPoints);
       const points = target.animal.points;
-      target.respawn = 35;
+      target.respawn = target.animal.habitat === habitats.trophySpring ? 105 : 35;
       target.x = target.homeX;
       target.z = target.homeZ;
       target.strike = 0;
       target.fleeTime = 0;
       target.endurance = target.strength;
-      const rack = target.antlerPoints ? ` · ${target.antlerPoints} antler pts` : '';
+      const rack = target.antlerPoints ? ` · ${antlerPair(target.antlerPoints)} antlers` : '';
       return { hit: true, coins, points, text: `${target.animal.name}${rack} · +${coins} coins · +${points} pts` };
     }
     return { hit: false, text: 'Missed' };
@@ -4378,8 +4460,8 @@ function start() {
     if (hit === true) {
       hitTime = .18;
       crosshair.dataset.hit = 'true';
-      if (Number.isSafeInteger(coins) && coins > 0 && coins <= 1000 &&
-          Number.isSafeInteger(points) && points > 0 && points <= 300) {
+      if (Number.isSafeInteger(coins) && coins > 0 && coins <= maxAnimalReward &&
+          Number.isSafeInteger(points) && points > 0 && points <= maxAnimalPoints) {
         supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coins);
         supplies.points += points;
       }
