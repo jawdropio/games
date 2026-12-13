@@ -25,10 +25,15 @@
   .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
   .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
   #view { position: absolute; right: 10px; bottom: 10px; padding: 6px 9px; font-size: 12px; }
-  .gallery-title { position: absolute; top: clamp(72px, 13%, 110px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
+  .gallery-title { position: absolute; top: clamp(94px, 14%, 116px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
   .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
-  .animals { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(810px, calc(100% - 20px)); display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .gallery-picker { position: absolute; bottom: clamp(8px, 3vh, 26px); left: 50%; transform: translateX(-50%); width: min(810px, calc(100% - 20px)); }
+  .gallery-tabs { display: flex; justify-content: center; gap: 6px; margin-bottom: 6px; }
+  .gallery-tabs button { padding: 5px 12px; font-size: 13px; }
+  .gallery-tabs button[aria-pressed="true"] { color: #172720; background: #f1ca87; }
+  .animals { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .animals[data-collection="trophies"] { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 510px; margin-inline: auto; }
   .animals button { min-width: 0; min-height: 48px; padding: 6px 4px; border-color: #8ba4be66; background: #101b29ed; color: #edf4fb; font-size: clamp(11px, 1.7vw, 14px); line-height: 1.15; }
   .animals button:hover { background: #263a50; }
   .animals button span { display: block; margin-top: 3px; color: #b8cce2; font-size: 11px; }
@@ -80,7 +85,7 @@
   .touch { display: none; }
   #pause { position: absolute; right: 14px; bottom: 14px; font-size: 12px; }
   .online-controls { position: absolute; z-index: 2; top: max(57px, 8vh); left: clamp(10px, 2vw, 22px); }
-  #online-play { padding: 5px 8px; font-size: 12px; }
+  #online-play, #accounts { padding: 5px 8px; font-size: 12px; }
   #online-status { max-width: 43vw; margin: 4px 0 0; padding: 4px 7px; border-radius: 6px; background: #192e27ed; font-size: 12px; }
   #nickname-menu input { width: 100%; padding: 8px; margin: 8px 0 12px; border-radius: 6px; font: inherit; }
   .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
@@ -262,7 +267,13 @@
     </dl>
     <div class="stat-list"></div>
   </aside>
-  <div class="animals" aria-label="Animals ranked by points"></div>
+  <div class="gallery-picker">
+    <div class="gallery-tabs" role="group" aria-label="Animal collections">
+      <button id="wildlife-gallery" type="button" aria-pressed="true">Wildlife</button>
+      <button id="trophy-gallery" type="button" aria-pressed="false">Trophies</button>
+    </div>
+    <div class="animals" aria-label="Animals ranked by points"></div>
+  </div>
 </section>
 <p class="hint desktop" hidden>WASD or arrows move · Shift crouch · X sprint</p>
 <div class="touch" hidden>
@@ -317,6 +328,7 @@
 <button id="pause" type="button" hidden>Pause</button>
 <div class="online-controls">
   <button id="online-play" type="button">🔗 Play online</button>
+  <button id="accounts" type="button">Accounts</button>
   <p id="online-status" role="status" hidden></p>
 </div>
 <dialog id="nickname-menu" aria-labelledby="nickname-title">
@@ -328,8 +340,8 @@
     <input id="coin-code" type="password" minlength="4" maxlength="32" autocomplete="off" required>
     <p id="nickname-error" role="status" hidden></p>
     <button type="submit">Continue</button>
+    <button id="guest-play" type="button" hidden>Play as guest</button>
     <button id="nickname-close" type="button">Cancel</button>
-    <a id="nickname-arcade" href="../">← Arcade</a>
   </form>
 </dialog>
 <dialog id="menu">
@@ -644,6 +656,7 @@ function start() {
   const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
   const grassField = { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
   const trophySpring = { x: 388, z: -388, radiusX: 8.7, radiusZ: 6.5, level: 31.1 };
+  const trophyGrove = { x: 359, z: -371, radius: 22, level: 36.2 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
@@ -766,14 +779,20 @@ function start() {
       const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
       const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
       const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
+      let surface = mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+      const groveDistance = Math.hypot(x - trophyGrove.x, z - trophyGrove.z);
+      if (groveDistance < 36) {
+        const blend = clamp((groveDistance - 19) / 17, 0, 1);
+        surface = mix(trophyGrove.level + .45 * Math.sin(x * .21 + z * .1), surface, blend * blend * (3 - 2 * blend));
+      }
       const springDistance = Math.hypot(x - trophySpring.x, z - trophySpring.z);
       if (springDistance < 43) {
         const blend = clamp((springDistance - 20) / 23, 0, 1);
         const shore = shoreline(x, z, trophySpring);
         const basin = trophySpring.level + clamp(shore * .20, -1.24, 1.12);
-        return mix(basin, natural, blend * blend * (3 - 2 * blend));
+        return mix(basin, surface, blend * blend * (3 - 2 * blend));
       }
-      return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+      return surface;
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
     const inland = -shoreline(x, z, island);
@@ -852,9 +871,10 @@ function start() {
     const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
+    const grove = Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius;
     const springBank = Math.abs(x - trophySpring.x) < 16 && Math.abs(z - trophySpring.z) < 13
       && shoreline(x, z, trophySpring) < 3;
-    const color = springBank ? [.34 + noise, .49 + noise, .36 + noise]
+    const color = springBank || grove ? [.34 + noise, .49 + noise, .36 + noise]
       : wooded ? [.22 + noise, .38 + noise, .235 + noise]
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
@@ -867,7 +887,7 @@ function start() {
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = wooded || springBank ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const stone = wooded || springBank || grove ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
     triangle(a, b, c, color.map((value, i) => mix(mix(mix(value * (1 - shade), dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
@@ -1667,7 +1687,8 @@ function start() {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
     if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
-        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24 || Math.hypot(x - trophySpring.x, z - trophySpring.z) < 26) continue;
+        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24 || Math.hypot(x - trophySpring.x, z - trophySpring.z) < 26 ||
+        Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius + 2) continue;
     const bank = shoreline(x, z, lake);
     if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
@@ -2041,6 +2062,11 @@ function start() {
     context.arc(mapX(trophySpring.x), mapZ(trophySpring.z), 6, 0, Math.PI * 2);
     context.fill();
     label('Trophy Spring', trophySpring.x - 112, trophySpring.z + 6);
+    context.fillStyle = '#ffcf67';
+    context.beginPath();
+    context.arc(mapX(trophyGrove.x), mapZ(trophyGrove.z), 6, 0, Math.PI * 2);
+    context.fill();
+    label('Trophy Grove', trophyGrove.x - 110, trophyGrove.z + 23);
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
     label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
@@ -2461,17 +2487,17 @@ function start() {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
     lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
     lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
-    trophySpring: { label: 'Trophy Spring', rarity: 'Legendary' }
+    trophyGrove: { label: 'Trophy Grove', rarity: 'Legendary' }
   };
   const regularAnimals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
-    { name: 'Moose', habitat: habitats.lakeIsland, skittish: true, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .87, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
-    { name: 'Elk', habitat: habitats.lakeIsland, skittish: true, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .74, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
-    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, fieldScale: .73, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
-    { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, fieldScale: .48, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
+    { name: 'Moose', habitat: habitats.lakeIsland, skittish: true, points: 225, sizeCoins: 200, antlerPoints: 10, health: 155, speed: 55, alertness: 76, build: moose, fieldScale: .96, center: [.18, 2.11, 0], distance: 8.25, stage: 2.93 },
+    { name: 'Elk', habitat: habitats.lakeIsland, skittish: true, points: 150, sizeCoins: 130, antlerPoints: 8, antlerRange: [6, 10], health: 130, speed: 58, alertness: 78, build: elk, fieldScale: .80, center: [.02, 2.09, 0], distance: 7.45, stage: 2.60 },
+    { name: 'Bear', habitat: habitats.lakeIsland, points: 80, sizeCoins: 260, health: 150, speed: 48, alertness: 68, build: bear, fieldScale: .86, center: [.13, 1.03, 0], distance: 5.7, stage: 2.28 },
+    { name: 'Wolf', habitat: habitats.lakePlains, points: 150, sizeCoins: 65, health: 85, speed: 62, alertness: 91, build: wolf, fieldScale: .60, center: [-.20, 1.11, 0], distance: 6.0, stage: 2.56 },
     { name: 'Deer', habitat: habitats.lakePlains, points: 60, sizeCoins: 80, antlerPoints: 6, antlerRange: [6, 8], health: 70, speed: 64, alertness: 86, build: deer, fieldScale: .60, center: [.10, 1.68, 0], distance: 6.7, stage: 2.30 },
-    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, fieldScale: .33, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
-    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, fieldScale: .35, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
+    { name: 'Fox', habitat: habitats.lakePlains, points: 40, sizeCoins: 40, health: 40, speed: 49, alertness: 89, build: fox, fieldScale: .38, center: [-.40, .87, 0], distance: 5.65, stage: 2.60 },
+    { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, fieldScale: .25, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
   ];
   const trophyAnimals = [
     { species: 'Elk', antlerPoints: 15, points: 500, sizeCoins: 1800, health: 275, speed: 92, spawn: [-14, 7] },
@@ -2480,8 +2506,8 @@ function start() {
   ].map(trophy => {
     const base = regularAnimals.find(animal => animal.name === trophy.species);
     return {
-      ...base, ...trophy, name: `Trophy ${base.name}`, habitat: habitats.trophySpring, skittish: true,
-      antlerRange: undefined, rarityCoins: 0, fieldScale: base.fieldScale * 1.18, alertness: 98
+      ...base, ...trophy, name: `Trophy ${base.name}`, habitat: habitats.trophyGrove, skittish: true,
+      antlerRange: undefined, rarityCoins: 0, fieldScale: base.fieldScale * 1.44, distance: base.distance * .9, alertness: 98
     };
   });
   const animals = [...regularAnimals, ...trophyAnimals].sort((a, b) => b.points - a.points);
@@ -2624,7 +2650,7 @@ function start() {
   wildlife.push(...deerHerd);
   for (const animal of trophyAnimals) {
     const [x, z] = animal.spawn;
-    wildlife.push(makeWildlife(animal, trophySpring.x + x, trophySpring.z + z));
+    wildlife.push(makeWildlife(animal, trophyGrove.x + x, trophyGrove.z + z));
   }
   let herdPresent = false;
   let meadowVisited = false;
@@ -2640,6 +2666,7 @@ function start() {
     const strength = animal.build === bear || animal.build === wolf ? 1 : animal.health;
     const creature = {
       animal, x, z, homeX: x, homeZ: z, strength,
+      scale: animal.fieldScale * (animal.species ? 1 : mix(.94, 1.06, patchNoise(x + 17, z - 23))),
       endurance: strength, slot, pack,
       yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
@@ -2670,6 +2697,8 @@ function start() {
   }
   const preview = { yaw: -.60, pitch: -.18, reveal: 0, stormTime: 0, turn: 0, turnSpeed: 0, turnDelay: 0 };
   const animalList = document.querySelector('.animals');
+  const wildlifeGalleryButton = document.querySelector('#wildlife-gallery');
+  const trophyGalleryButton = document.querySelector('#trophy-gallery');
   const animalName = document.querySelector('#animal-name');
   const animalPoints = document.querySelector('#animal-points');
   const animalRarity = document.querySelector('#animal-rarity');
@@ -2695,6 +2724,7 @@ function start() {
   }
   const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .trail-actions, .sound-tracker');
   const onlineButton = document.querySelector('#online-play');
+  const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
   const nicknameMenu = document.querySelector('#nickname-menu');
   const nicknameInput = document.querySelector('#nickname');
@@ -2746,14 +2776,14 @@ function start() {
   const legacySaveKey = 'hunting-camp-supplies';
   const lastNicknameKey = 'hunting-last-nickname';
   const legacyOwnerKey = 'hunting-legacy-owner';
+  const guestSaveKey = 'hunting-guest-save';
   const sessionSaves = new Map();
   const legacySave = readAccountSave(legacySaveKey);
   let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
   let legacyOwner = cleanNickname(legacySave?.nickname) || cleanNickname(readAccountSave(legacyOwnerKey));
   const supplies = loadAccountSupplies();
-  let profileReady = false;
   let campsite = null;
-  let selectedAnimal = animals[0];
+  let selectedAnimal = animals.find(animal => !animal.species);
   let showingAnimals = true;
   let showingMap = false;
   let lakeTime = 0;
@@ -3022,7 +3052,7 @@ function start() {
   }
 
   function inField() {
-    return profileReady && !paused && !showingAnimals && !showingMap &&
+    return !paused && !showingAnimals && !showingMap &&
       !gunsMenu.open && !ammoMenu.open && !callMenu.open && !nicknameMenu.open && restTime === 0;
   }
 
@@ -3040,7 +3070,7 @@ function start() {
   }
 
   function accountKey(nickname) {
-    return `hunting-profile:${nickname.toLowerCase()}`;
+    return nickname ? `hunting-profile:${nickname.toLowerCase()}` : guestSaveKey;
   }
 
   function readAccountSave(key) {
@@ -3091,6 +3121,7 @@ function start() {
     online = null;
     session.link.close();
     onlineButton.textContent = '🔗 Play online';
+    accountsButton.hidden = false;
     if (!session.link.isHost) {
       for (const creature of wildlife) {
         creature.x = creature.homeX;
@@ -3107,7 +3138,7 @@ function start() {
 
   const profileSubmit = nicknameMenu.querySelector('button[type="submit"]');
   const nicknameCancel = document.querySelector('#nickname-close');
-  const nicknameArcade = document.querySelector('#nickname-arcade');
+  const guestPlay = document.querySelector('#guest-play');
   const changeNickname = document.querySelector('#change-nickname');
 
   function refreshNicknameForm() {
@@ -3119,8 +3150,10 @@ function start() {
   }
 
   function openNickname() {
-    nicknameCancel.hidden = !profileReady;
-    nicknameArcade.hidden = profileReady;
+    if (online || onlineButton.disabled) return;
+    freeMouse();
+    clearInput();
+    guestPlay.hidden = !supplies.nickname;
     nicknameInput.value = lastNickname;
     coinCodeInput.value = '';
     refreshNicknameForm();
@@ -3138,17 +3171,23 @@ function start() {
   }
 
   nicknameCancel.addEventListener('click', () => {
-    if (profileReady && !profileSubmit.disabled) nicknameMenu.close();
+    if (!profileSubmit.disabled) nicknameMenu.close();
   });
   nicknameMenu.addEventListener('cancel', event => {
-    if (!profileReady || profileSubmit.disabled) event.preventDefault();
+    if (profileSubmit.disabled) event.preventDefault();
   });
   nicknameInput.addEventListener('input', refreshNicknameForm);
   coinCodeInput.addEventListener('input', () => { nicknameError.hidden = true; });
   changeNickname.addEventListener('click', () => {
-    if (online) return;
     setPaused(false);
     openNickname();
+  });
+  accountsButton.addEventListener('click', openNickname);
+  guestPlay.addEventListener('click', () => {
+    if (profileSubmit.disabled) return;
+    startGuest();
+    nicknameMenu.close();
+    syncView();
   });
   nicknameMenu.querySelector('form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -3177,8 +3216,8 @@ function start() {
       if (existing && hash !== existing.hash) throw new Error('That nickname code does not match.');
 
       const isBonus = name.toUpperCase() === bonusNickname;
-      const owner = cleanNickname(readAccountSave(legacyOwnerKey)) || legacyOwner;
-      const previousProgress = saved ?? (legacySave && (!owner || accountKey(owner) === key) ? legacySave : null);
+      const owner = readAccountSave(legacyOwnerKey) || legacyOwner;
+      const previousProgress = saved ?? (legacySave && (!owner || (owner !== guestSaveKey && accountKey(owner) === key)) ? legacySave : null);
       const nextNickname = isBonus ? bonusNickname : cleanNickname(saved?.nickname) || name;
       const next = loadAccountSupplies(previousProgress, nextNickname, { salt, hash, millionCoinBoost: isBonus });
       if (isBonus && (!saved || !existing?.millionCoinBoost)) next.coins = Math.max(next.coins, coinBoost);
@@ -3205,8 +3244,6 @@ function start() {
     }
     campsite = nextCamp;
     Object.assign(supplies, next);
-    lastNickname = supplies.nickname;
-    profileReady = true;
     resetPlayerAtCamp();
     health = 100;
     shotCooldown = shotFlash = hitTime = 0;
@@ -3215,8 +3252,20 @@ function start() {
     showingMap = false;
     document.documentElement.removeAttribute('data-profile');
     const progressSaved = saveSupplies();
-    const nicknameSaved = writeAccountSave(lastNicknameKey, lastNickname);
-    showOnlineStatus(progressSaved && nicknameSaved ? '' : 'This browser blocked saves. Try Full screen to keep your account.');
+    if (supplies.nickname) {
+      lastNickname = supplies.nickname;
+      writeAccountSave(lastNicknameKey, lastNickname);
+    }
+    showOnlineStatus(progressSaved ? '' : 'This browser blocked saves. Try Full screen to keep your progress.');
+  }
+
+  function startGuest() {
+    let saved = readAccountSave(guestSaveKey);
+    if (!saved && legacySave && !legacyOwner && !readAccountSave(legacyOwnerKey)) {
+      saved = legacySave;
+      writeAccountSave(legacyOwnerKey, guestSaveKey);
+    }
+    activateAccount(loadAccountSupplies(saved));
   }
 
   onlineButton.addEventListener('click', async () => {
@@ -3224,18 +3273,20 @@ function start() {
       endOnline('You left the online game.');
       return;
     }
-    if (!profileReady || onlineButton.disabled) return;
+    if (onlineButton.disabled) return;
     freeMouse();
     clearInput();
     onlineButton.disabled = true;
     try {
       const link = await Jaw.init({ game: 'hunting' }).link.lobby({ players: 2 });
       if (!link) return;
-      const session = { link, name: supplies.nickname, time: 0, clock: 0, friend: {
+      const name = supplies.nickname || `Guest ${1000 + Math.floor(Math.random() * 9000)}`;
+      const session = { link, name, time: 0, clock: 0, friend: {
         ...campStart, name: '', x: campStart.x + 4, forward: 0, strafe: 0, stance: '', noise: 0,
         eyeHeight: 1.66, cooldown: 0, lastInput: -1
       } };
       online = session;
+      accountsButton.hidden = true;
       link.on('message', (message, from) => {
         if (online !== session || !message || typeof message !== 'object') return;
         if (link.isHost && from !== link.players[0]) return;
@@ -3818,7 +3869,7 @@ function start() {
   }
 
   function unlimitedCoins() {
-    return profileReady && supplies.nickname === bonusNickname && supplies.coinCode !== null;
+    return supplies.nickname === bonusNickname && supplies.coinCode !== null;
   }
 
   function coinBalance() {
@@ -3852,7 +3903,7 @@ function start() {
 
   function saveSupplies() {
     showSupplies();
-    return profileReady && writeAccountSave(accountKey(supplies.nickname), supplies);
+    return writeAccountSave(accountKey(supplies.nickname), supplies);
   }
 
   function grabTent() {
@@ -3945,7 +3996,19 @@ function start() {
     animalList.append(button);
     animal.button = button;
   }
-  selectAnimal(selectedAnimal);
+
+  function showGallery(trophies) {
+    wildlifeGalleryButton.setAttribute('aria-pressed', !trophies);
+    trophyGalleryButton.setAttribute('aria-pressed', trophies);
+    animalList.dataset.collection = trophies ? 'trophies' : 'wildlife';
+    animalList.setAttribute('aria-label', trophies ? 'Trophy animals' : 'Wildlife');
+    for (const animal of animals) animal.button.hidden = Boolean(animal.species) !== trophies;
+    const next = selectedAnimal.button.hidden ? animals.find(animal => !animal.button.hidden) : selectedAnimal;
+    selectAnimal(next);
+  }
+  wildlifeGalleryButton.addEventListener('click', () => showGallery(false));
+  trophyGalleryButton.addEventListener('click', () => showGallery(true));
+  showGallery(false);
 
   function setPaused(value) {
     paused = value;
@@ -3953,7 +4016,7 @@ function start() {
     clearInput();
     if (paused) {
       changeNickname.hidden = Boolean(online);
-      changeNickname.textContent = `Switch account · ${supplies.nickname}`;
+      changeNickname.textContent = `Switch account · ${supplies.nickname || 'Guest'}`;
       menu.showModal();
     }
     else menu.close();
@@ -4290,8 +4353,8 @@ function start() {
     const habitat = creature.animal.habitat;
     if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
     if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 2.4;
-    if (habitat === habitats.trophySpring) {
-      return Math.hypot(x - trophySpring.x, z - trophySpring.z) < 25 && !inSpringWater(x, z);
+    if (habitat === habitats.trophyGrove) {
+      return Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius && !inSpringWater(x, z);
     }
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
@@ -4378,7 +4441,7 @@ function start() {
         creature.sightCheck = Math.max(0, creature.sightCheck - step);
         if (!heardPlayer && creature.sightCheck === 0 && distance < 23 * stealth * grassCover) {
           creature.sightCheck = .12;
-          const from = [creature.x, ground(creature.x, creature.z) + 2.45 * creature.animal.fieldScale, creature.z];
+          const from = [creature.x, ground(creature.x, creature.z) + 2.45 * creature.scale, creature.z];
           const delta = playerEye.map((value, axis) => value - from[axis]);
           const length = Math.hypot(...delta);
           const facing = Math.cos(creature.yaw) * delta[0] + Math.sin(creature.yaw) * delta[2];
@@ -4405,7 +4468,7 @@ function start() {
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
-      const fleeSpeed = creature.animal.habitat === habitats.trophySpring ? 8.8 : 7.1;
+      const fleeSpeed = creature.animal.habitat === habitats.trophyGrove ? 8.8 : 7.1;
       const speed = panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : evading ? 4.1 : (pack ? 2.15 : 1.4);
       if (panicked) {
         const turn = fleeTurns.find(offset => {
@@ -4486,7 +4549,7 @@ function start() {
       }
       const coins = animalCoins(target.animal, target.antlerPoints);
       const points = target.animal.points;
-      target.respawn = target.animal.habitat === habitats.trophySpring ? 105 : 35;
+      target.respawn = target.animal.habitat === habitats.trophyGrove ? 105 : 35;
       target.x = target.homeX;
       target.z = target.homeZ;
       target.strike = 0;
@@ -4523,7 +4586,7 @@ function start() {
 
   function hitAnimal(eye, aim, creature, limit) {
     const floor = ground(creature.x, creature.z);
-    const scale = creature.animal.fieldScale;
+    const scale = creature.scale;
     const center = [creature.x - eye[0], floor + scale - eye[1], creature.z - eye[2]];
     const along = center.reduce((total, value, index) => total + value * aim[index], 0);
     const radius = creature.model.hitRadius * scale;
@@ -4939,7 +5002,7 @@ function start() {
       const animalRange = zoomAmount() >= 4 ? 122 : 78;
       for (const creature of wildlife) {
         if (creature.respawn > 0 || (creature.herd && !herdPresent)) continue;
-        const scale = creature.animal.fieldScale;
+        const scale = creature.scale;
         const floor = ground(creature.x, creature.z);
         if (!visible(creature.x, floor + scale, creature.z, creature.model.hitRadius * scale, animalRange)) continue;
         const { buffer, stageVertices, vertexCount } = creature.model;
@@ -5019,11 +5082,6 @@ function start() {
   }
 
   function frame(now) {
-    if (!profileReady) {
-      previous = now;
-      requestAnimationFrame(frame);
-      return;
-    }
     const elapsed = Math.min((now - previous) / 1000, .1);
     previous = now;
     const covered = paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open;
@@ -5062,7 +5120,9 @@ function start() {
       break;
     }
   }
-  openNickname();
+  startGuest();
+  syncView();
+  draw();
   requestAnimationFrame(frame);
 }
 
