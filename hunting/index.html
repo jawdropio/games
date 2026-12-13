@@ -153,6 +153,9 @@
   .motorcycle-view[data-mode="helicopter"] { width: min(87vw, 640px); height: min(19vh, 154px); }
   .motorcycle-view[data-mode="helicopter"]::before { inset: 0 5% 0; height: auto; border-radius: 0; clip-path: polygon(0 0, 5% 0, 17% 73%, 83% 73%, 95% 0, 100% 0, 90% 100%, 10% 100%); background: linear-gradient(#607784, #293942 52%, #141f26); }
   .motorcycle-view[data-mode="helicopter"]::after { inset: 44% 13% 0; border-radius: 34% 34% 0 0; background: radial-gradient(circle at 31% 39%, #91e5ba 4%, #263c44 12%, transparent 13%), radial-gradient(circle at 69% 39%, #fbd497 4%, #263c44 12%, transparent 13%), linear-gradient(#40535f, #131e25 58%); box-shadow: inset 0 3px #8fa5aa; }
+  .motorcycle-view[data-mode="atv"] { width: min(70vw, 510px); height: min(19vh, 146px); }
+  .motorcycle-view[data-mode="atv"]::before { inset: 10% 2% -29%; border-radius: 40% 40% 12% 12%; background: radial-gradient(ellipse at 17% 54%, #81948b 0 11%, #293735 16% 24%, transparent 25%), radial-gradient(ellipse at 84% 54%, #81948b 0 11%, #293735 16% 24%, transparent 25%), linear-gradient(#232a28 12%, #84927c 21%, #536148 53%, #24312a 83%); border: 3px solid #3d4539; }
+  .motorcycle-view[data-mode="atv"]::after { inset: 21% 32% 13%; border-radius: 15%; background: radial-gradient(ellipse, #96b28c 0 26%, #111b19 29% 44%, #4b5350 48% 53%, #202b26 56%); box-shadow: 0 3px 8px #121712; }
   .crosshair { position: absolute; z-index: 1; inset: 50% auto auto 50%; width: 19px; height: 19px; transform: translate(-50%, -50%); color: #fff8db; pointer-events: none; filter: drop-shadow(0 1px 2px #14231a); }
   .crosshair::before, .crosshair::after { content: ""; position: absolute; background: currentColor; border-radius: 2px; }
   .crosshair::before { inset: 8px 0; }
@@ -292,6 +295,9 @@
       <option value="island">Island Plains</option>
       <option value="forest">Pinewood Plains</option>
       <option value="lake">Big Lake Plains</option>
+      <option value="golden-savanna">Golden Savanna</option>
+      <option value="acacia-savanna">Acacia Savanna</option>
+      <option value="waterhole-savanna">Waterhole Savanna</option>
     </select>
     <button id="map-travel-button" type="submit">Travel</button>
   </form>
@@ -453,7 +459,10 @@ const gunsButton = document.querySelector('#guns-toggle');
 const gunsMenu = document.querySelector('#guns-menu');
 const playButton = document.querySelector('#play');
 const ammoMenu = document.querySelector('#ammo-menu');
-const mapNames = { island: 'Island Plains', forest: 'Pinewood Plains', lake: 'Big Lake Plains' };
+const mapNames = {
+  island: 'Island Plains', forest: 'Pinewood Plains', lake: 'Big Lake Plains',
+  'golden-savanna': 'Golden Savanna', 'acacia-savanna': 'Acacia Savanna', 'waterhole-savanna': 'Waterhole Savanna'
+};
 const requestedMap = new URLSearchParams(window.location.search).get('map');
 const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
 
@@ -580,7 +589,7 @@ function start() {
     uniform mediump float uStorm, uTime;
     uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale, uDrink;
     uniform vec3 uAnimalPosition, uSceneryOffset;
-    uniform float uPropScaleY, uPropBaseY;
+    uniform float uPropScaleY, uPropBaseY, uSceneryYaw;
     varying mediump vec3 vColor;
     varying mediump vec3 vOffset;
     varying mediump vec3 vNormal;
@@ -588,6 +597,10 @@ function start() {
     varying mediump vec3 vGrainPosition;
     void main() {
       vec3 position = aPosition + uSceneryOffset;
+      if (uSceneryYaw != 0.) {
+        float sine = sin(uSceneryYaw), cosine = cos(uSceneryYaw);
+        position.xz = mat2(cosine, sine, -sine, cosine) * aPosition.xz + uSceneryOffset.xz;
+      }
       position.y += (aPosition.y - uPropBaseY) * (uPropScaleY - 1.);
       vNormal = aNormal;
       if (uStorm > .5) {
@@ -740,7 +753,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -761,9 +774,16 @@ function start() {
   const mapSpan = mapEdge * 2;
   const originalMap = mapId === 'island';
   const forestMap = mapId === 'forest';
+  const savannaSettings = {
+    'golden-savanna': { lakeX: -114, lakeZ: 19, lakeWidth: 92, lakeDepth: 57, trees: .13, scatter: 0 },
+    'acacia-savanna': { lakeX: 115, lakeZ: -93, lakeWidth: 102, lakeDepth: 68, trees: .29, scatter: 1 },
+    'waterhole-savanna': { lakeX: 0, lakeZ: 3, lakeWidth: 144, lakeDepth: 96, trees: .18, scatter: 2 }
+  }[mapId];
+  const savanna = Boolean(savannaSettings);
   const mountainEdge = originalMap ? -campAreaEdge / 7 : -mapEdge;
   const lionTrailSites = [-78, -153, -219, -273];
-  const lake = originalMap ? { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 }
+  const lake = savanna ? { x: savannaSettings.lakeX, z: savannaSettings.lakeZ, radiusX: savannaSettings.lakeWidth, radiusZ: savannaSettings.lakeDepth, level: .65 }
+    : originalMap ? { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 }
     : forestMap ? { x: -128, z: -37, radiusX: 92, radiusZ: 70, level: .65 }
       : { x: 27, z: -45, radiusX: 374, radiusZ: 254, level: .65 };
   const island = originalMap ? { x: 0, z: 0, radiusX: 200, radiusZ: 170 } : null;
@@ -772,7 +792,7 @@ function start() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) -
-    (originalMap ? 325 : forestMap ? -88 : 409) * Math.exp(-(((z - (mapId === 'lake' ? lake.z : 0)) / 242) ** 2));
+    (savanna ? -156 : originalMap ? 325 : forestMap ? -88 : 409) * Math.exp(-(((z - (mapId === 'lake' ? lake.z : 0)) / 242) ** 2));
   const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
   const eastWestTrail = x => 329 + 29 * Math.sin((x + 36) / 164) + 24 * Math.sin(x / 329);
   const southTrail = z => trail(camp.z) + 46 * Math.sin((z - camp.z) / 195) + 31 * Math.sin((z - camp.z) / 94);
@@ -781,9 +801,9 @@ function start() {
     { from: camp.z, to: mapEdge, point: z => [southTrail(z), z] },
     { from: -mapEdge, to: -campAreaEdge, point: z => [trail(z), z] }
   ];
-  const plainsColor = [.39, .49, .26];
+  const plainsColor = savanna ? [.57, .49, .24] : [.39, .49, .26];
   const foothillsColor = [.32, .36, .33];
-  const plainsMapColor = [124, 147, 83];
+  const plainsMapColor = savanna ? [159, 138, 67] : [124, 147, 83];
   const foothillsMapColor = [105, 113, 108];
   const northFoothills = z => originalMap ? clamp((-z - campAreaEdge) / 285, 0, 1) : 0;
 
@@ -875,6 +895,7 @@ function start() {
   function backcountryElevation(x, z) {
     const plains = 2.2 + .95 * Math.sin(x * .013 + z * .005) + .72 * Math.cos(z * .018 - x * .009);
     if (forestMap) return plains + 3.6 * Math.sin(x * .009 + z * .014) ** 2;
+    if (savanna) return plains + 2.8 * Math.sin(z * .009 + x * .006 + savannaSettings.scatter) ** 2;
     const north = northFoothills(z);
     if (!north) return plains;
     const peaks = hill(x, z, -478, -865, 113, 182) + hill(x, z, 347, -999, 149, 199)
@@ -996,6 +1017,7 @@ function start() {
   }
 
   function triangle(a, b, c, color, smoothNormal, rockCoverage = 0) {
+    if (typeof color === 'function') color = color(...a.map((value, i) => (value + b[i] + c[i]) / 3));
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -1026,6 +1048,7 @@ function start() {
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
     const baseColor = wooded ? [.22 + noise, .38 + noise, .235 + noise]
+      : savanna ? [.57 + noise, .49 + noise, .24 + noise]
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
     const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
@@ -1099,12 +1122,14 @@ function start() {
     pine: { width: .25, start: .36, tiers: 3, color: [.14, .35, .23], bark: [.37, .26, .17], map: '#497853' },
     fir: { width: .16, start: .26, tiers: 4, color: [.12, .29, .29], bark: [.27, .24, .18], map: '#3f7167' },
     oak: { width: .31, color: [.34, .49, .15], bark: [.43, .29, .18], map: '#6e8843' },
-    birch: { width: .19, color: [.64, .64, .21], bark: [.69, .65, .54], map: '#b0a34e' }
+    birch: { width: .19, color: [.64, .64, .21], bark: [.69, .65, .54], map: '#b0a34e' },
+    acacia: { width: .54, color: [.35, .43, .17], bark: [.41, .32, .21], map: '#687e3a' }
   };
 
   function growTree(x, z, height, kind, existingTree) {
     const y = ground(x, z);
     const choice = patchNoise(x + 24, z - 61);
+    if (savanna) kind = 'acacia';
     kind ??= y > 26 && shoreline(x, z, island) >= 0
       ? (choice < .69 ? 'fir' : 'pine')
       : choice < .33 ? 'pine' : choice < .59 ? 'fir' : choice < .83 ? 'oak' : 'birch';
@@ -1146,16 +1171,17 @@ function start() {
         const turn = angle + lobe * 2.4;
         const offset = width * (lobe === 0 ? .18 : mix(.45, .69, random()));
         const cx = crownX + Math.cos(turn) * offset, cz = crownZ + Math.sin(turn) * offset;
-        const middle = y + height * (lobe === 0 ? .82 : mix(.66, .76, random()));
+        const middle = y + height * (kind === 'acacia' ? mix(.78, .89, random()) : lobe === 0 ? .82 : mix(.66, .76, random()));
         const radius = width * mix(.59, .83, random());
-        const base = ring(cx, middle - radius * .44, cz, radius * .69, 6, turn, .24);
+        const base = ring(cx, middle - radius * (kind === 'acacia' ? .15 : .44), cz, radius * .69, 6, turn, .24);
         const widest = ring(cx, middle, cz, radius, 6, turn + .27, .24);
         const leaves = style.color.map(value => value + tint + lobe * .024);
         sides(ring(x, y + height * .45, z, bark * .53, 4, angle),
           ring(cx, middle - radius * .26, cz, bark * .19, 4, turn), style.bark);
         sides(base, widest, leaves);
-        cap(base, [cx, middle - radius * .7, cz], leaves, true);
-        cap(widest, [cx + .15 * radius, Math.min(y + height, middle + radius * (kind === 'birch' ? 1.15 : .81)), cz], leaves);
+        cap(base, [cx, middle - radius * (kind === 'acacia' ? .25 : .7), cz], leaves, true);
+        const crownDepth = kind === 'acacia' ? .15 : kind === 'birch' ? 1.15 : .81;
+        cap(widest, [cx + .15 * radius, Math.min(y + height, middle + radius * crownDepth), cz], leaves);
       }
     }
     if (!existingTree) {
@@ -1802,7 +1828,7 @@ function start() {
   placeTree(camp.cabinX + 25, camp.cabinZ - 5, 6.4, 'birch');
   placeTree(camp.cabinX - 22, camp.cabinZ - 12, 9.4, 'fir');
   placeTree(camp.cabinX + 13, camp.cabinZ - 16, 8.0, 'pine');
-  placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
+  placeRock(trail(camp.z - 5) - (savanna ? 16 : 5.8), camp.z - 5, 1.24);
   function treeSeatPosition(tree, origin) {
     const angle = Math.atan2(origin.z - tree.z, origin.x - tree.x);
     const x = Math.cos(angle), z = Math.sin(angle);
@@ -1851,7 +1877,7 @@ function start() {
   }
 
   for (const tree of islandTrees) placeTree(tree.x, tree.z, tree.height);
-  for (let sample = 0, planted = 0; sample < 1400 && planted < 145; sample++) {
+  for (let sample = 0, planted = 0; sample < 1400 && planted < (savanna ? 30 + 240 * savannaSettings.trees : 145); sample++) {
     const x = mix(-campAreaEdge + 8, campAreaEdge - 8, patchNoise(sample, 97));
     const z = mix(Math.max(-campAreaEdge, mountainEdge) + 8, campAreaEdge - 8, patchNoise(sample, 53));
     const cover = woodlandCover(x, z);
@@ -1895,7 +1921,8 @@ function start() {
       const spread = .13 + .18 * sample();
       const width = size * (.041 + .024 * light);
       const bx = x + dx * spread, bz = z + dz * spread;
-      const color = [.29 + light * .25, .40 + light * .25, .14 + light * .14];
+      const color = savanna ? [.47 + light * .27, .38 + light * .23, .15 + light * .15]
+        : [.29 + light * .25, .40 + light * .25, .14 + light * .14];
       triangle([bx - dz * width, y, bz + dx * width],
         [bx + dx * size * .29, y + size * (.58 + light * .43), bz + dz * size * .29],
         [bx + dz * width, y, bz - dx * width], color);
@@ -1961,12 +1988,12 @@ function start() {
           const px = x + dx + (patchNoise(x + dx, z + dz) - .5) * 12;
           const pz = z + dz + (patchNoise(z + dz, x + dx) - .5) * 12;
           const foothills = northFoothills(pz);
-          if ((!foothills && !forestMap) || backcountryTrailGap(px, pz) < 8) continue;
+          if ((!foothills && !forestMap && !savanna) || backcountryTrailGap(px, pz) < 8) continue;
           const choice = patchNoise(px - 11, pz + 19);
-          const cover = forestMap ? forestCover(px, pz) : woodlandCover(px, pz) * .34;
+          const cover = savanna ? savannaSettings.trees * woodlandCover(px * .4, pz * .4) : forestMap ? forestCover(px, pz) : woodlandCover(px, pz) * .34;
           if (choice < cover && center[1] < 78) {
-            const height = mix(6.5, 26, patchNoise(px + 16, pz - 23));
-            const kind = forestMap && choice > .39 ? 'birch' : choice < .14 ? 'fir' : 'pine';
+            const height = mix(6.5, savanna ? 15 : 26, patchNoise(px + 16, pz - 23));
+            const kind = savanna ? 'acacia' : forestMap && choice > .39 ? 'birch' : choice < .14 ? 'fir' : 'pine';
             const bark = height * (kind === 'birch' ? .025 : .041);
             const tree = { x: px, z: pz, height, kind, bark };
             props.push(tree);
@@ -2245,7 +2272,7 @@ function start() {
   const mapDestination = document.querySelector('#map-destination');
   const travelButton = document.querySelector('#map-travel-button');
   const travelStatus = document.querySelector('#travel-status');
-  const lakeName = originalMap ? 'Lake' : forestMap ? 'Forest Pond' : 'Big Lake';
+  const lakeName = savanna ? 'Waterhole' : originalMap ? 'Lake' : forestMap ? 'Forest Pond' : 'Big Lake';
   mapTitle.textContent = mapNames[mapId];
   mapDestination.value = mapId;
   travelButton.disabled = true;
@@ -2282,7 +2309,7 @@ function start() {
         const depth = clamp((lake.level - y) / 4.8, 0, 1);
         let rgb = z < mountainEdge
           ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
-          : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
+          : savanna ? [158 + ridge * 24, 132 + ridge * 20, 72 + ridge * 13] : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
         const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
         if (outside) {
           const foothills = northFoothills(z);
@@ -2401,7 +2428,7 @@ function start() {
     } else {
       label(lakeName, lake.x, lake.z);
     }
-    label('Deer meadow', grassField.x, grassField.z);
+    label(savanna ? 'Tall grass' : 'Deer meadow', grassField.x, grassField.z);
     if (originalMap) {
       label('Lakeside plains', 230, 283);
       label('Mountains', 102, -301);
@@ -2448,6 +2475,15 @@ function start() {
       context.font = 'bold 13px system-ui';
       context.fillText('Camp', x + 9, z - 7);
     }
+    if (parkedAtv && onMap(parkedAtv)) {
+      const x = mapX(parkedAtv.x), z = mapZ(parkedAtv.z);
+      context.fillStyle = '#293528';
+      context.fillRect(x - 6, z - 5, 12, 10);
+      context.fillStyle = '#d8eb9e';
+      context.fillRect(x - 4, z - 3, 8, 6);
+      context.font = 'bold 14px system-ui';
+      context.fillText('ATV', x + 10, z - 6);
+    }
     const friend = online?.friend;
     if (friend?.name && onMap(friend)) {
       const x = mapX(friend.x), z = mapZ(friend.z);
@@ -2489,7 +2525,8 @@ function start() {
   const charcoal = 0x30282a;
 
   function part(x, y, z, rx, ry, rz, hex, tilt = 0) {
-    const color = fur(hex);
+    const patterned = typeof hex === 'function';
+    const color = patterned ? (px, py, pz) => fur(hex(px, py, pz)) : fur(hex);
     const cosine = Math.cos(tilt), sine = Math.sin(tilt);
     const point = (dx, dy, dz) => [x + dx * cosine - dy * sine, y + dx * sine + dy * cosine, z + dz];
     function normal(p) {
@@ -2499,7 +2536,7 @@ function start() {
       return unit([nx * cosine - ny * sine, nx * sine + ny * cosine, (p[2] - z) / (rz * rz)]);
     }
     let previous;
-    const bands = 7, segments = 12;
+    const bands = patterned ? 14 : 7, segments = patterned ? 24 : 12;
     for (let band = 1; band < bands; band++) {
       const latitude = band * Math.PI / bands - Math.PI / 2;
       const ringRadius = Math.cos(latitude);
@@ -2839,10 +2876,171 @@ function start() {
     }
   }
 
+  function savannaBody(coat, legs, shoulder, rump, length, width, depth, ankle, paw = charcoal) {
+    part(0, (shoulder + rump) * .5, 0, length, depth, width, coat, Math.atan2(shoulder - rump, length * 1.45));
+    for (const side of [-1, 1]) {
+      const z = side * width * .66;
+      for (const [x, height] of [[length * .58, shoulder], [-length * .56, rump]]) {
+        const footX = x + (x > 0 ? .04 : -.11);
+        part(x, height - depth * .45, z, ankle * 2.1, depth * .8, ankle * 1.7, legs);
+        branch([x, height - depth * .48, z], [footX, height * .38, z], ankle * 1.48, ankle * .92, legs);
+        branch([footX, height * .38, z], [footX + .04, .09, z], ankle * .92, ankle * .72, legs);
+        plantedFoot(footX + .04, z, ankle * 1.25, .83, paw);
+      }
+    }
+  }
+
+  function savannaHead(x, y, size, coat, muzzle, longEars = false) {
+    part(x, y, 0, size * .98, size * .72, size * .72, coat);
+    part(x + size * .68, y - size * .17, 0, size * .63, size * .41, size * .53, muzzle, -.22);
+    part(x + size * 1.15, y - size * .18, 0, size * .22, size * .23, size * .43, charcoal);
+    eyes(x + size * .38, y + size * .18, size * .65, size * .17);
+    for (const side of [-1, 1]) {
+      part(x - size * .52, y + size * .53, side * size * .65, size * .24, size * (longEars ? .55 : .33), size * .35, coat, .32);
+      part(x - size * .47, y + size * .57, side * size * .79, size * .14, size * (longEars ? .37 : .22), size * .18, muzzle, .32);
+    }
+  }
+
+  function savannaHorns(points, color, width) {
+    for (const side of [-1, 1]) {
+      let radius = width;
+      for (let i = 1; i < points.length; i++) {
+        const [x, y, z] = points[i - 1], [tx, ty, tz] = points[i];
+        const tip = i === points.length - 1 ? .019 : radius * .71;
+        branch([x, y, z * side], [tx, ty, tz * side], radius, tip, color);
+        radius = tip;
+      }
+    }
+  }
+
+  function savannaTail(start, middle, tip, coat, tassel) {
+    branch(start, middle, .074, .059, coat);
+    branch(middle, tip, .059, .036, coat);
+    part(...tip, .095, .14, .088, tassel, -.52);
+  }
+
+  function savannaSpots(coat, spots, density, size) {
+    return (x, y, z) => {
+      const u = x * density + z * 1.8;
+      const v = y * density - z * 2.3;
+      const col = Math.floor(u), row = Math.floor(v);
+      const dx = u - col - .24 - patchNoise(col, row + 14) * .51;
+      const dy = v - row - .22 - patchNoise(row, col + 38) * .54;
+      return dx * dx + dy * dy < size ? spots : coat;
+    };
+  }
+
+  function lion() {
+    const furColor = 0xba874e;
+    savannaBody(furColor, 0xa8733c, 1.42, 1.29, 1.32, .44, .45, .14, furColor);
+    part(.94, 1.60, 0, .54, .72, .57, 0x624021, -.18);
+    part(1.13, 1.87, 0, .44, .47, .51, 0x85532b);
+    savannaHead(1.38, 1.91, .43, 0xd0a363, 0xe3c79a);
+    savannaTail([-1.13, 1.40, 0], [-1.71, 1.30, .07], [-2.03, 1.59, .15], furColor, 0x5a3d2d);
+  }
+
+  function elephant() {
+    const gray = 0x777376;
+    savannaBody(gray, 0x67676e, 2.34, 2.28, 1.56, .79, .83, .28, 0x66656a);
+    part(1.46, 2.49, 0, .67, .65, .59, 0x878287);
+    eyes(1.74, 2.63, .49, .088);
+    for (const side of [-1, 1]) {
+      part(1.18, 2.42, side * .67, .42, .73, .34, 0x827e83, -.24);
+      part(1.35, 2.45, side * .81, .30, .55, .25, 0x9b8583, -.23);
+    }
+    branch([1.89, 2.37, 0], [2.06, 1.78, 0], .26, .22, gray);
+    branch([2.06, 1.78, 0], [1.96, 1.04, 0], .22, .15, gray);
+    branch([1.96, 1.04, 0], [2.22, .64, .07], .15, .10, gray);
+    part(2.24, .64, .07, .15, .11, .12, 0x646167, .25);
+    savannaHorns([[1.63, 2.13, .46], [2.12, 1.73, .54], [2.59, 1.77, .60]], ivory, .132);
+    savannaTail([-1.37, 2.30, 0], [-1.71, 1.79, .03], [-1.77, 1.17, .13], gray, charcoal);
+  }
+
+  function zebra() {
+    const stripes = (x, y, z) => Math.sin(18 * x + 2.8 * y + 2.9 * Math.sin(y * 3) + 1.4 * Math.cos(z * 8)) > .05 ? 0xede2c7 : 0x272a2b;
+    savannaBody(stripes, 0xc2b9a6, 1.68, 1.65, 1.31, .47, .49, .119);
+    part(.94, 2.06, 0, .43, .68, .31, stripes, -.43);
+    part(.71, 2.27, 0, .19, .59, .12, 0x252325, -.45);
+    savannaHead(1.34, 2.47, .39, 0xcfc9b8, 0x504948, true);
+    savannaTail([-1.19, 1.65, 0], [-1.52, 1.37, .03], [-1.62, .83, .09], 0xbeb5a0, charcoal);
+  }
+
+  function giraffe() {
+    const coat = 0xe2bc76, spots = savannaSpots(coat, 0xa46237, 4.6, .14);
+    savannaBody(spots, coat, 2.62, 2.29, 1.28, .47, .58, .124);
+    part(.98, 3.54, 0, .32, 1.42, .26, spots, -.24);
+    part(.71, 3.66, 0, .12, .94, .11, 0x86552e, -.23);
+    savannaHead(1.36, 4.91, .36, coat, 0xa5794d);
+    savannaHorns([[1.22, 5.13, .15], [1.19, 5.48, .19]], 0x96643a, .073);
+    for (const side of [-1, 1]) part(1.19, 5.47, side * .19, .082, .078, .082, 0x654025);
+    savannaTail([-1.19, 2.30, 0], [-1.48, 1.95, .05], [-1.61, 1.34, .08], coat, charcoal);
+  }
+
+  function wildebeest() {
+    const coat = 0x786e5b;
+    savannaBody(coat, 0x565043, 1.82, 1.50, 1.19, .47, .51, .121);
+    part(.71, 1.86, 0, .38, .63, .35, 0x555046, -.2);
+    part(.67, 2.22, 0, .41, .29, .17, 0x3c3630, -.22);
+    savannaHead(1.18, 1.99, .38, 0x6b6256, 0x3c3630);
+    part(1.23, 1.62, 0, .19, .36, .18, 0x393532, -.12);
+    savannaHorns([[1.02, 2.19, .21], [1.04, 2.12, .58], [.95, 2.34, .73], [.88, 2.50, .60]], 0xaca08b, .113);
+    savannaTail([-1.04, 1.52, 0], [-1.47, 1.27, .06], [-1.60, .88, .14], coat, charcoal);
+  }
+
+  function gazelle() {
+    const coat = 0xc39762;
+    savannaBody(coat, 0xb18253, 1.28, 1.16, .91, .31, .32, .077);
+    part(.17, 1.06, 0, .72, .18, .315, ivory);
+    for (const side of [-1, 1]) part(.07, 1.19, side * .282, .74, .075, .071, 0x654633);
+    part(.69, 1.54, 0, .26, .40, .22, coat, -.46);
+    savannaHead(.96, 1.84, .27, coat, ivory, true);
+    savannaHorns([[.87, 2.00, .12], [.83, 2.31, .18], [.68, 2.58, .22]], 0x443e34, .069);
+    savannaTail([-.78, 1.18, 0], [-1.00, 1.10, .03], [-1.11, .99, .07], coat, charcoal);
+  }
+
+  function impala() {
+    const coat = 0xb57446;
+    savannaBody(coat, 0xa56a3b, 1.47, 1.31, 1.04, .35, .38, .083);
+    part(-.23, 1.15, 0, .74, .19, .32, ivory);
+    part(.78, 1.73, 0, .29, .48, .23, coat, -.42);
+    savannaHead(1.07, 2.04, .31, coat, 0xd7af83, true);
+    savannaHorns([[.98, 2.23, .13], [.83, 2.57, .30], [.91, 2.83, .37], [1.09, 3.03, .30]], 0x47413b, .082);
+    savannaTail([-.90, 1.34, 0], [-1.16, 1.30, .03], [-1.21, 1.09, .08], ivory, charcoal);
+  }
+
+  function capeBuffalo() {
+    const coat = 0x4b4138;
+    savannaBody(coat, 0x453a33, 1.98, 1.71, 1.46, .61, .62, .175);
+    part(.92, 1.92, 0, .58, .56, .49, coat, -.4);
+    savannaHead(1.41, 1.92, .46, 0x55483c, 0x797167);
+    part(1.34, 2.26, 0, .31, .19, .52, 0x7f7462);
+    savannaHorns([[1.32, 2.24, .29], [1.41, 2.08, .71], [1.35, 2.26, 1.08], [1.26, 2.60, .98]], 0x95877a, .184);
+    savannaTail([-1.25, 1.69, 0], [-1.63, 1.45, .05], [-1.72, .95, .12], coat, charcoal);
+  }
+
+  function hyena() {
+    const coat = 0x9b8061;
+    savannaBody(savannaSpots(coat, 0x574534, 6.7, .11), 0x8d7157, 1.41, 1.00, 1.09, .40, .40, .107, 0x6e553f);
+    part(.58, 1.54, 0, .48, .35, .19, 0x5f4b3b, .24);
+    part(.86, 1.43, 0, .37, .35, .29, coat, -.21);
+    savannaHead(1.16, 1.58, .36, coat, 0x5b4d3e);
+    savannaTail([-.92, 1.11, 0], [-1.20, .91, .04], [-1.29, .71, .11], coat, 0x5c493a);
+  }
+
+  function cheetah() {
+    const coat = 0xd0a353;
+    savannaBody(savannaSpots(coat, 0x493427, 8, .115), 0xb68c47, 1.43, 1.25, 1.30, .32, .31, .084, coat);
+    part(.85, 1.52, 0, .33, .34, .25, coat, -.31);
+    savannaHead(1.15, 1.67, .30, coat, ivory);
+    for (const side of [-1, 1]) branch([1.29, 1.73, side * .209], [1.40, 1.53, side * .182], .038, .027, 0x644237);
+    savannaTail([-1.16, 1.24, 0], [-1.85, 1.04, .11], [-2.28, 1.36, .15], coat, charcoal);
+  }
+
   const habitats = {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
     lakeIsland: { label: originalMap ? 'Lake island' : forestMap ? 'Pine woods' : 'Open plains', rarity: 'Uncommon' },
-    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
+    savannaPlains: { label: 'Savanna', rarity: 'Common' }
   };
   const regularAnimals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
@@ -2865,7 +3063,22 @@ function start() {
       antlerRange: undefined, rarityCoins: 0, distance: base.distance * .82, alertness: 98
     };
   });
-  const animals = [...regularAnimals, ...trophyAnimals].sort((a, b) => b.points - a.points);
+  const savannaAnimals = [
+    { name: 'Lion', build: lion, head: [1.30, 1.57], center: [0, 1.08, 0], size: .95, health: 145, speed: 71, value: 290, charge: 23, groups: [[-142, 288, 2], [532, -294, 3], [-906, -610, 2]] },
+    { name: 'Elephant', build: elephant, head: [1.38, 1.89], center: [.26, 1.57, 0], size: 1.26, health: 360, speed: 42, value: 480, charge: 36, groups: [[74, 239, 3], [-350, -275, 3], [648, 420, 3]] },
+    { name: 'Zebra', build: zebra, head: [1.19, 2.12], center: [.10, 1.31, 0], size: .88, health: 115, speed: 68, value: 145, groups: [[-57, 311, 5], [408, 113, 5], [-689, -306, 5]] },
+    { name: 'Giraffe', build: giraffe, head: [1.17, 4.52], center: [.18, 2.69, 0], size: 1.10, health: 198, speed: 58, value: 270, groups: [[155, 299, 3], [295, -371, 3], [-513, 584, 3]] },
+    { name: 'Wildebeest', build: wildebeest, head: [1.04, 1.70], center: [.08, 1.20, 0], size: .89, health: 138, speed: 62, value: 158, groups: [[-239, 168, 4], [510, 285, 4], [211, -785, 4]] },
+    { name: 'Gazelle', build: gazelle, head: [.85, 1.56], center: [.03, 1.10, 0], size: .75, health: 63, speed: 79, value: 78, groups: [[-95, 240, 5], [185, -267, 4], [-629, 200, 4]] },
+    { name: 'Impala', build: impala, head: [.98, 1.76], center: [.06, 1.28, 0], size: .81, health: 78, speed: 76, value: 101, groups: [[218, 190, 4], [-102, -312, 4], [745, -567, 5]] },
+    { name: 'Cape Buffalo', build: capeBuffalo, head: [1.25, 1.55], center: [.12, 1.26, 0], size: 1.03, health: 218, speed: 52, value: 233, charge: 31, groups: [[265, 291, 3], [-367, 40, 4], [-406, -737, 3]] },
+    { name: 'Hyena', build: hyena, head: [1.03, 1.31], center: [0, 1, 0], size: .75, health: 91, speed: 64, value: 138, charge: 15, groups: [[-223, 361, 3], [389, -95, 2], [-905, 334, 3]] },
+    { name: 'Cheetah', build: cheetah, head: [1.02, 1.42], center: [-.09, 1, 0], size: .79, health: 98, speed: 94, value: 207, groups: [[141, 170, 2], [-280, -316, 2], [812, 239, 2]] }
+  ].map(animal => ({
+    ...animal, habitat: habitats.savannaPlains, points: animal.value, sizeCoins: animal.value, alertness: animal.charge ? 82 : 72,
+    fieldScale: animal.size, distance: 3.85 + animal.center[1] * 2.2, stage: animal.center[1] > 2 ? 3.2 : 2.75
+  }));
+  const animals = (savanna ? savannaAnimals : [...regularAnimals, ...trophyAnimals]).sort((a, b) => b.points - a.points);
   const coinsPerAntlerPoint = 8;
   const animalCoins = (animal, points = animal.antlerPoints ?? 0) =>
     animal.sizeCoins + (animal.rarityCoins ?? 0) + points * coinsPerAntlerPoint;
@@ -2882,6 +3095,11 @@ function start() {
     [fox, { head: [.55, 1.19], leg: .49, rear: -.76, heart: [.34, 1.01, .26, .23] }],
     [raccoon, { head: [.54, .76], leg: .35, rear: -.69, heart: [.32, .72, .25, .22] }]
   ]);
+  for (const animal of savannaAnimals) {
+    const [, centerY] = animal.center;
+    animalHitRegions.set(animal.build, { head: animal.head, leg: Math.min(centerY * .55, 1.2), rear: -.72,
+      heart: [.39, Math.min(centerY + .24, 2.45), .34, .32] });
+  }
   const hitEffects = {
     head: { label: 'Head hit', multiplier: 1.65 },
     heart: { label: 'Heart hit', multiplier: 1.7 },
@@ -3011,66 +3229,89 @@ function start() {
   }
 
   const campStart = {
-    x: doorX - .35, z: camp.z,
+    x: savanna ? camp.x - 7 : doorX - .35, z: camp.z,
     yaw: Math.atan2(.35, camp.z - doorZ),
     pitch: 0, level: 0, stairs: null, stand: null
   };
   const player = { ...campStart };
   const antlerMeshes = new Map();
   const regularByBuild = new Map(regularAnimals.map(animal => [animal.build, animal]));
-  const packs = [{ x: 157, z: 259, phase: .25 }, { x: -138, z: 258, phase: 3.2 }];
-  const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
-    makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
-  ));
-  const usualSpawns = [
-    [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
-    [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
-    [fox, -139, 238], [raccoon, 92, 271],
-    [elk, -41, 130], [elk, -49, 138], [elk, 54, 111], [elk, 63, 103], [elk, 109, -62],
-    [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
-    [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
-    [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
-  ];
-  if (originalMap) {
-    for (const [build, x, z] of usualSpawns) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
-    for (const [slot, z] of lionTrailSites.entries()) {
-      wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z, slot));
+  const wildlife = [];
+  const deerHerd = [];
+
+  function populatePlains() {
+    const packs = [{ x: 157, z: 259, phase: .25 }, { x: -138, z: 258, phase: 3.2 }];
+    wildlife.push(...packs.flatMap(pack => [0, 1, 2].map(slot =>
+      makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
+    )));
+    const usualSpawns = [
+      [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
+      [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
+      [fox, -139, 238], [raccoon, 92, 271],
+      [elk, -41, 130], [elk, -49, 138], [elk, 54, 111], [elk, 63, 103], [elk, 109, -62],
+      [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
+      [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
+      [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
+    ];
+    if (originalMap) {
+      for (const [build, x, z] of usualSpawns) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
+      for (const [slot, z] of lionTrailSites.entries()) {
+        wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z, slot));
+      }
     }
-  }
-  const deerHerd = [[-23, -11], [-15, -8], [-8, -16], [-4, -5], [5, -13], [11, 0], [17, -11], [23, -3]]
-    .map(([x, z], slot) => makeWildlife(regularByBuild.get(deer), grassField.x + x, grassField.z + z, slot));
-  for (const creature of deerHerd) creature.herd = true;
-  wildlife.push(...deerHerd);
-  for (const animal of trophyAnimals) {
-    const [x, z] = originalMap ? animal.spawn : animal.species === 'Elk' ? [-193, -441]
-      : animal.species === 'Moose' ? [270, -353] : [grassField.x + 48, grassField.z + 18];
-    wildlife.push(makeWildlife(animal, x, z));
-  }
-  if (originalMap) {
-    for (const z of [-559, -731, -893, -1086]) wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z));
-  }
-  for (const [build, x, z] of [
-    [elk, -171, -602], [elk, -181, -612], [bear, 156, -758], [moose, -295, -983],
-    [elk, 426, -1061], [elk, 441, -1057], [fox, -733, -627], [bear, 812, -755],
-    [deer, -525, 316], [deer, -545, 322], [bear, -688, -22], [moose, -824, -224],
-    [fox, -892, 164], [elk, -969, 297], [elk, -985, 310], [raccoon, -1114, -342],
-    [deer, 511, 373], [deer, 524, 384], [elk, 677, 232], [elk, 692, 219],
-    [fox, 773, 359], [moose, 863, -404], [bear, 1012, -143], [deer, 1101, 455],
-    [deer, 41, 485], [deer, 53, 495], [elk, -92, 664], [elk, -107, 655],
-    [raccoon, 277, 582], [moose, 136, 825], [deer, -326, 958], [deer, -308, 968],
-    [bear, 415, 1046], [fox, -714, 768], [deer, 714, 871], [elk, -810, -992]
-  ]) {
-    const creature = makeWildlife(regularByBuild.get(build), x, z);
-    creature.backcountry = true;
-    wildlife.push(creature);
-  }
-  for (const pack of [{ x: -759, z: 338, phase: 1.4 }, { x: 754, z: 693, phase: 2.5 }]) {
-    for (let slot = 0; slot < 3; slot++) {
-      const creature = makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack);
+    deerHerd.push(...[[-23, -11], [-15, -8], [-8, -16], [-4, -5], [5, -13], [11, 0], [17, -11], [23, -3]]
+      .map(([x, z], slot) => makeWildlife(regularByBuild.get(deer), grassField.x + x, grassField.z + z, slot)));
+    for (const creature of deerHerd) creature.herd = true;
+    wildlife.push(...deerHerd);
+    for (const animal of trophyAnimals) {
+      const [x, z] = originalMap ? animal.spawn : animal.species === 'Elk' ? [-193, -441]
+        : animal.species === 'Moose' ? [270, -353] : [grassField.x + 48, grassField.z + 18];
+      wildlife.push(makeWildlife(animal, x, z));
+    }
+    if (originalMap) {
+      for (const z of [-559, -731, -893, -1086]) wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z));
+    }
+    for (const [build, x, z] of [
+      [elk, -171, -602], [elk, -181, -612], [bear, 156, -758], [moose, -295, -983],
+      [elk, 426, -1061], [elk, 441, -1057], [fox, -733, -627], [bear, 812, -755],
+      [deer, -525, 316], [deer, -545, 322], [bear, -688, -22], [moose, -824, -224],
+      [fox, -892, 164], [elk, -969, 297], [elk, -985, 310], [raccoon, -1114, -342],
+      [deer, 511, 373], [deer, 524, 384], [elk, 677, 232], [elk, 692, 219],
+      [fox, 773, 359], [moose, 863, -404], [bear, 1012, -143], [deer, 1101, 455],
+      [deer, 41, 485], [deer, 53, 495], [elk, -92, 664], [elk, -107, 655],
+      [raccoon, 277, 582], [moose, 136, 825], [deer, -326, 958], [deer, -308, 968],
+      [bear, 415, 1046], [fox, -714, 768], [deer, 714, 871], [elk, -810, -992]
+    ]) {
+      const creature = makeWildlife(regularByBuild.get(build), x, z);
       creature.backcountry = true;
       wildlife.push(creature);
     }
+    for (const pack of [{ x: -759, z: 338, phase: 1.4 }, { x: 754, z: 693, phase: 2.5 }]) {
+      for (let slot = 0; slot < 3; slot++) {
+        const creature = makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack);
+        creature.backcountry = true;
+        wildlife.push(creature);
+      }
+    }
   }
+
+  function populateSavanna() {
+    for (const animal of savannaAnimals) {
+      for (const [group, [x, z, count]] of animal.groups.entries()) {
+        const scatter = savannaSettings.scatter;
+        const centerX = x + scatter * 22 * Math.sin(z * .04);
+        const centerZ = z + scatter * 19 * Math.sin(x * .03);
+        for (let slot = 0; slot < count; slot++) {
+          const angle = slot * 2.4 + group + scatter * .6;
+          const radius = Math.sqrt(slot) * (animal.size * 3.4 + 1.2);
+          wildlife.push(makeWildlife(animal, centerX + Math.cos(angle) * radius, centerZ + Math.sin(angle) * radius, slot));
+        }
+      }
+    }
+  }
+
+  if (savanna) populateSavanna();
+  else populatePlains();
 
   function shorePoint(shape, angle, offset) {
     const x = Math.cos(angle) * shape.radiusX, z = Math.sin(angle) * shape.radiusZ;
@@ -3078,18 +3319,37 @@ function start() {
     return { x: shape.x + x * (1 + offset / radius), z: shape.z + z * (1 + offset / radius), angle };
   }
 
-  const shoreSpecies = originalMap ? [deer, raccoon, fox, deer, raccoon, deer]
+  const shoreSpecies = savanna ? [elephant, zebra, impala, gazelle, giraffe, wildebeest, zebra, capeBuffalo, gazelle, impala, hyena, giraffe]
+    : originalMap ? [deer, raccoon, fox, deer, raccoon, deer]
     : [deer, moose, elk, raccoon, deer, bear, elk, deer, moose, fox, deer, elk, raccoon, deer, moose, fox, deer, elk];
   const shoreVisitors = shoreSpecies.map((build, index) => {
     const angle = originalMap ? .20 + index * .51 : index * Math.PI * 2 / shoreSpecies.length + .24;
     const { x, z } = shorePoint(lake, angle, 13 + index % 4 * 7);
-    const creature = makeWildlife(regularByBuild.get(build), x, z, index);
+    const animal = savanna ? savannaAnimals.find(animal => animal.build === build) : regularByBuild.get(build);
+    const creature = makeWildlife(animal, x, z, index);
     wildlife.push(creature);
     return creature;
   });
   const drinkingSpots = [];
   let herdPresent = false;
   let meadowVisited = false;
+  const atvMesh = savanna ? buildProp(() => {
+    const tires = 0x252827;
+    const green = [.35, .40, .24], frame = [.15, .17, .16];
+    for (const side of [-1, 1]) {
+      for (const z of [-.85, .87]) {
+        part(side * .72, .41, z, .22, .41, .42, tires);
+        part(side * .91, .41, z, .052, .19, .19, 0x69736c);
+        box(side * .65 - .26, .71, z - .39, side * .65 + .26, .84, z + .38, green);
+      }
+    }
+    box(-.57, .37, -1.16, .57, .78, 1.18, frame);
+    box(-.53, .72, -1.14, .53, .96, -.44, green);
+    box(-.29, .77, -.36, .29, .99, .70, [.16, .20, .17]);
+    box(-.08, .88, -.54, .08, 1.23, -.40, frame);
+    box(-.55, 1.18, -.49, .55, 1.28, -.37, frame);
+    for (const x of [-.38, .25]) box(x, .72, -1.18, x + .13, .84, -1.12, [.91, .81, .55]);
+  }) : null;
   const friendMesh = buildProp(() => {
     box(-.33, .67, -.18, .33, 1.47, .18, [.34, .67, .75]);
     box(-.23, 1.47, -.20, .23, 1.90, .20, [.85, .68, .48]);
@@ -3192,6 +3452,7 @@ function start() {
   const motorcycleView = document.querySelector('.motorcycle-view');
   const rideControls = document.querySelector('.ride-controls');
   const rideModes = {
+    atv: { label: 'ATV', land: 24, water: 0, lift: 0 },
     bike: { key: 'Digit1', label: 'Bike', button: document.querySelector('#ride-bike'), land: 19, water: 14, lift: 0 },
     boat: { key: 'Digit2', label: 'Boat', button: document.querySelector('#ride-boat'), land: 6, water: 25, lift: 0 },
     helicopter: { key: 'Digit3', label: 'Helicopter', button: document.querySelector('#ride-helicopter'), land: 29, water: 29, lift: 37 }
@@ -3252,6 +3513,7 @@ function start() {
   let binoculars = false;
   let riding = false;
   let rideMode = 'bike';
+  let parkedAtv = null;
   let flightHeight = 0;
   let stance = '';
   let eyeHeight = 1.66;
@@ -3274,7 +3536,7 @@ function start() {
   let activeCall = null;
   let relockAfterCall = false;
   const animalCallRange = 92;
-  const calls = [
+  const calls = savanna ? savannaAnimals.map((animal, index) => ({ name: animal.name, tones: [175 + index * 24, 224 + index * 31, 168 + index * 21] })) : [
     { name: 'Elk', tones: [290, 535, 420] },
     { name: 'Deer', tones: [210, 265, 195] },
     { name: 'Moose', tones: [118, 170, 106] },
@@ -3444,8 +3706,9 @@ function start() {
   function resetPlayerAtCamp() {
     removeStand();
     Object.assign(player, campStart);
-    riding = false;
-    rideMode = 'bike';
+    riding = savanna;
+    rideMode = savanna ? 'atv' : 'bike';
+    parkedAtv = null;
     flightHeight = 0;
     stance = '';
     eyeHeight = 1.66;
@@ -3666,7 +3929,8 @@ function start() {
         creature.drinkTime = creature.drinkPose = 0;
       }
       herdPresent = meadowVisited = false;
-      Object.assign(player, campStart);
+      if (savanna) resetPlayerAtCamp();
+      else Object.assign(player, campStart);
       syncView();
     }
     showOnlineStatus(message);
@@ -3828,7 +4092,7 @@ function start() {
       const name = supplies.nickname || `Guest ${1000 + Math.floor(Math.random() * 9000)}`;
       const session = { link, name, time: 0, clock: 0, friend: {
         ...campStart, name: '', x: campStart.x + 4, forward: 0, strafe: 0, stance: '', noise: 0,
-        eyeHeight: 1.66, cooldown: 0, lastInput: -1
+        eyeHeight: 1.66, cooldown: 0, lastInput: -1, riding: savanna
       } };
       online = session;
       accountsButton.hidden = true;
@@ -3839,13 +4103,8 @@ function start() {
       });
       link.on('leave', () => { if (online === session) endOnline('Your friend left the hunt.'); });
       link.on('close', () => { if (online === session) endOnline('The host left the hunt.'); });
-      removeStand();
-      Object.assign(player, campStart);
+      resetPlayerAtCamp();
       if (!link.isHost) player.x += 4;
-      riding = false;
-      stance = '';
-      jumpHeight = jumpVelocity = 0;
-      syncStance();
       showingAnimals = showingMap = false;
       syncView();
       onlineButton.textContent = 'Leave online';
@@ -3869,6 +4128,7 @@ function start() {
         friend.strafe = clamp(message.strafe, -1, 1);
         friend.yaw = message.yaw % (2 * Math.PI);
         friend.pitch = clamp(message.pitch, -1.25, 1.25);
+        friend.riding = savanna && message.atv === true;
         friend.stance = Object.hasOwn(movementModes, message.stance) ? message.stance : '';
         friend.lastInput = session.clock;
         setFriendName(friend, message.name);
@@ -3876,7 +4136,7 @@ function start() {
       const shotGear = message.type === 'shot' && (message.gear === undefined
         ? gear.find(item => (item.kind ?? 'rifle') === message.kind)
         : gearByName.get(message.gear));
-      if (shotGear && friend.name && session.clock - friend.lastInput < .6 && friend.cooldown <= 0 &&
+      if (shotGear && friend.name && !friend.riding && session.clock - friend.lastInput < .6 && friend.cooldown <= 0 &&
           [message.yaw, message.pitch].every(Number.isFinite)) {
         const { cooldown } = equipment[shotGear.kind ?? 'rifle'];
         friend.cooldown = Math.max(0, cooldown - .026);
@@ -4060,20 +4320,22 @@ function start() {
     crosshair.hidden = !fieldVisible || binoculars;
     heldGear.hidden = !fieldVisible || scoped || binoculars;
     heldGear.dataset.riding = String(riding);
-    touchShoot.disabled = binoculars;
+    touchShoot.disabled = binoculars || (savanna && riding);
+    scopeButton.disabled = savanna && riding;
     motorcycleView.hidden = !fieldVisible || !riding || scoped || binoculars;
     motorcycleView.dataset.mode = rideMode;
-    motorcycleButton.hidden = !supplies.motorcycle || !!guestOnline();
+    motorcycleButton.hidden = !savanna && (!supplies.motorcycle || !!guestOnline());
     standButton.hidden = pitchButton.hidden = riding || !!guestOnline();
     nightButton.hidden = callButton.hidden = !!guestOnline();
     document.querySelector('#jump').hidden = riding || !!guestOnline();
     for (const { button } of Object.values(movementModes)) button.hidden = riding;
-    rideControls.hidden = !riding;
+    rideControls.hidden = !riding || savanna;
     for (const [mode, { key, label, button }] of Object.entries(rideModes)) {
+      if (!button) continue;
       showText(button, touchMode.matches ? label : `${label} (${key.at(-1)})`);
       button.setAttribute('aria-pressed', riding && rideMode === mode);
     }
-    const rideAction = riding ? 'Dismount' : 'Ride';
+    const rideAction = savanna ? (riding ? 'Hop out' : 'Ride ATV') : (riding ? 'Dismount' : 'Ride');
     motorcycleButton.textContent = touchMode.matches ? rideAction : `${rideAction} (B)`;
     motorcycleButton.setAttribute('aria-pressed', riding);
     const power = gearZoom(currentGear());
@@ -4084,7 +4346,7 @@ function start() {
   }
 
   function toggleScope() {
-    if (!inField()) return;
+    if (!inField() || (savanna && riding)) return;
     scoped = !scoped;
     binoculars = false;
     syncScope();
@@ -4100,8 +4362,29 @@ function start() {
   }
 
   function toggleMotorcycle() {
-    if (!inField() || !supplies.motorcycle || guestOnline()) return;
-    if (!riding && (player.level !== 0 || player.stairs || player.stand || jumpHeight > 0 ||
+    if (!inField() || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
+    if (savanna) {
+      if (riding) {
+        const dx = 2.1 * Math.cos(player.yaw), dz = 2.1 * Math.sin(player.yaw);
+        const exit = [1, -1].map(side => ({ x: player.x + dx * side, z: player.z + dz * side }))
+          .find(point => canWalk(point.x, point.z, true) && !Number.isFinite(waterSurface(point.x, point.z)));
+        if (!exit) {
+          tellPlayer('Park beside a clear patch of ground to hop out.');
+          return;
+        }
+        parkedAtv = { x: player.x, z: player.z, yaw: player.yaw };
+        if (!guestOnline()) Object.assign(player, exit);
+      } else {
+        if (!parkedAtv || player.level !== 0 || player.stairs || player.stand || jumpHeight > 0 ||
+            Math.hypot(player.x - parkedAtv.x, player.z - parkedAtv.z) > 4) {
+          tellPlayer('Get close to your parked ATV to ride.');
+          return;
+        }
+        if (!guestOnline()) Object.assign(player, parkedAtv);
+        parkedAtv = null;
+      }
+    }
+    if (!savanna && !riding && (player.level !== 0 || player.stairs || player.stand || jumpHeight > 0 ||
         !canRide(player.x, player.z))) {
       tellPlayer('Find a clear spot outdoors to ride.');
       return;
@@ -4115,7 +4398,7 @@ function start() {
       return;
     }
     riding = !riding;
-    rideMode = 'bike';
+    rideMode = savanna ? 'atv' : 'bike';
     flightHeight = 0;
     stance = '';
     syncStance();
@@ -4130,7 +4413,7 @@ function start() {
   motorcycleButton.addEventListener('click', toggleMotorcycle);
 
   function setRideMode(mode) {
-    if (!inField() || !supplies.motorcycle || guestOnline()) return;
+    if (savanna || !inField() || !supplies.motorcycle || guestOnline()) return;
     if (!riding) toggleMotorcycle();
     if (!riding || rideMode === mode) return;
     if (rideMode === 'helicopter' && !canRide(player.x, player.z)) {
@@ -4143,7 +4426,7 @@ function start() {
     tellPlayer(`${rideModes[mode].label} mode`);
   }
   for (const [mode, { button }] of Object.entries(rideModes)) {
-    button.addEventListener('click', () => setRideMode(mode));
+    button?.addEventListener('click', () => setRideMode(mode));
   }
 
   function syncStance() {
@@ -4482,7 +4765,7 @@ function start() {
   }
 
   function currentGear() {
-    return gearByName.get(riding ? motorcycleGear : supplies.equipped);
+    return gearByName.get(riding && !savanna ? motorcycleGear : supplies.equipped);
   }
 
   function equipmentKind() {
@@ -4520,7 +4803,7 @@ function start() {
     if (heldGear.dataset.finish !== finish) heldGear.dataset.finish = finish;
     if (heldGear.dataset.thermal !== String(Boolean(weapon.thermal))) heldGear.dataset.thermal = String(Boolean(weapon.thermal));
     showText(touchShoot, equipment[kind].automatic ? 'Hold Fire' : 'Fire');
-    showText(equippedLabel, riding ? `${rideModes[rideMode].label} · ${motorcycleGear}` : supplies.equipped);
+    showText(equippedLabel, riding ? (savanna ? 'ATV · Hop out to hunt' : `${rideModes[rideMode].label} · ${motorcycleGear}`) : supplies.equipped);
     const balance = coinBalance();
     showText(fieldStock, `${balance} · ${supplies[supply]} ${unit}`);
     showText(shopStock, `${balance} · ${supplies.ammo} gun rounds · ${supplies.arrows} bow arrows · ${supplies.bolts} crossbow bolts`);
@@ -4601,7 +4884,7 @@ function start() {
     for (const stat of stats) {
       const value = animal[stat.key];
       stat.value.textContent = value + stat.unit;
-      const max = Math.max(stat.max, ...trophyAnimals.map(trophy => trophy[stat.key]));
+      const max = Math.max(stat.max, ...animals.map(animal => animal[stat.key]));
       stat.meter.setAttribute('aria-valuemax', max);
       stat.meter.setAttribute('aria-valuenow', value);
       stat.meter.setAttribute('aria-valuetext', stat.value.textContent);
@@ -4629,6 +4912,8 @@ function start() {
   }
 
   function showGallery(trophies) {
+    trophies = trophies && !savanna;
+    trophyGalleryButton.hidden = savanna;
     wildlifeGalleryButton.setAttribute('aria-pressed', !trophies);
     trophyGalleryButton.setAttribute('aria-pressed', trophies);
     animalList.dataset.collection = trophies ? 'trophies' : 'wildlife';
@@ -4664,7 +4949,7 @@ function start() {
     'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open) return;
-    if (inField() && supplies.motorcycle && !guestOnline() && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    if (inField() && !savanna && supplies.motorcycle && !guestOnline() && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const ride = Object.keys(rideModes).find(mode => rideModes[mode].key === event.code);
       if (ride) {
         event.preventDefault();
@@ -4933,6 +5218,7 @@ function start() {
   }
 
   function canMoveVehicle(x, z) {
+    if (rideMode === 'atv') return canRide(x, z) && !Number.isFinite(waterSurface(x, z));
     if (rideMode === 'helicopter' && flightHeight >= 33) return Math.max(Math.abs(x), Math.abs(z)) < mapEdge - .3;
     return canRide(x, z);
   }
@@ -4978,6 +5264,8 @@ function start() {
   }
 
   function inHabitat(creature, x, z) {
+    if (savanna) return shoreline(x, z, lake) > .5 && Math.hypot(x - creature.homeX, z - creature.homeZ) < 108
+      && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
     if (!originalMap && shoreline(x, z, lake) <= .3) return false;
     if (creature.backcountry) return Math.hypot(x - creature.homeX, z - creature.homeZ) < 65;
     const habitat = creature.animal.habitat;
@@ -5078,7 +5366,7 @@ function start() {
     const callSound = activeCall && ownSoundTime > 0 && ownSound === `Your ${activeCall.call.name.toLowerCase()} call`;
     const meadowDistance = Math.min(Math.hypot(player.x - grassField.x, player.z - grassField.z),
       friend ? Math.hypot(friend.x - grassField.x, friend.z - grassField.z) : Infinity);
-    if (!meadowVisited && meadowDistance < 104) {
+    if (deerHerd.length && !meadowVisited && meadowDistance < 104) {
       meadowVisited = true;
       herdPresent = Math.random() < .125;
       if (herdPresent) {
@@ -5112,25 +5400,31 @@ function start() {
       if (!heardCall && distance > Math.max(73, playerSoundRange) &&
           friendDistance > Math.max(73, friendSoundRange) && creature.fleeTime === 0) continue;
       const pack = creature.pack;
-      const defensive = pack || creature.animal.build === bear;
+      const charge = creature.animal.charge;
+      const defensive = charge || pack || creature.animal.build === bear;
       const called = heardCall && inHabitat(creature, activeCall.x, activeCall.z);
-      const heardPlayer = !(called && callSound) && distance < playerSoundRange;
+      const notice = (charge ? 18 + nightAmount() * 4 : pack ? wolfNotice : 10) * stealth * grassCover;
+      const holdsGround = charge && distance < notice && !riding;
+      const heardPlayer = !holdsGround && !(called && callSound) && distance < playerSoundRange;
       const heardFriend = friendDistance < friendSoundRange;
       if (heardFriend && (!heardPlayer || friendDistance < distance)) startFleeing(creature, 6, friend.x, friend.z);
       else if (heardPlayer) startFleeing(creature, 6);
-      const notice = (pack ? wolfNotice : 10) * stealth * grassCover;
       const alerted = distance < notice || (pack && wildlife.some(other =>
         other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
       const nearCampfire = campsite && !campsite.packing && campsite.time >= .64 &&
         Math.hypot(player.x - campsite.light[0], player.z - campsite.light[2]) < 2.3;
-      const chasing = defensive && creature.fleeTime === 0 && alerted && !player.stand && (!riding || flightHeight < 2.3) &&
+      const chasing = defensive && creature.fleeTime === 0 && alerted && !player.stand && (!riding || (!savanna && flightHeight < 2.3)) &&
         inHabitat(creature, player.x, player.z) && !nearCampfire;
-      if (chasing && distance < (pack ? 1.95 : 2.3) && creature.strike === 0) {
-        health = Math.max(0, health - (pack ? 14 : 30));
+      const strikeRange = charge ? Math.min(3.45, 1.45 + creature.scale * 1.10) : pack ? 1.95 : 2.3;
+      if (chasing && distance < strikeRange && creature.strike === 0) {
+        health = Math.max(0, health - (charge ?? (pack ? 14 : 30)));
         creature.strike = 1.25;
         if (health === 0) {
-          Object.assign(player, campStart);
-          riding = false;
+          if (savanna) resetPlayerAtCamp();
+          else {
+            Object.assign(player, campStart);
+            riding = false;
+          }
           syncScope();
           health = 100;
           jumpHeight = 0;
@@ -5138,7 +5432,7 @@ function start() {
           syncCampButtons();
           tellPlayer('You made it back to camp.');
         } else {
-          tellPlayer(pack ? 'A wolf lunged!' : 'The bear charged!');
+          tellPlayer(charge ? `${creature.animal.name} charged!` : pack ? 'A wolf lunged!' : 'The bear charged!');
         }
         showSupplies();
         continue;
@@ -5181,7 +5475,7 @@ function start() {
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
       const fleeSpeed = mix(8.7, 15.5, creature.animal.speed / 100);
-      const speed = (panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4)) *
+      const speed = (panicked ? fleeSpeed : chasing ? (charge ? 3 + creature.animal.speed * .062 : pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4)) *
         (creature.legInjury ? .55 : 1);
       if (panicked) {
         creature.fleeAge += step;
@@ -5226,7 +5520,7 @@ function start() {
   }
 
   function shoot() {
-    if (!inField() || binoculars || shotCooldown > 0) return;
+    if (!inField() || binoculars || shotCooldown > 0 || (savanna && riding)) return;
     const weapon = currentGear();
     const { kind = 'rifle', noise } = weapon;
     const { supply, unit, cooldown } = equipment[kind];
@@ -5381,7 +5675,8 @@ function start() {
   }
 
   function drinkDepth(creature) {
-    return creature.drinkPose * (animalHitRegions.get(creature.animal.build).head[1] * .85);
+    const drop = animalHitRegions.get(creature.animal.build).head[1] * .85;
+    return creature.drinkPose * (creature.animal.build === giraffe ? Math.min(drop, 2.20) : drop);
   }
 
   function drinkWeight(x, y) {
@@ -5495,6 +5790,7 @@ function start() {
     const moved = moveOnGround(player, forward, strafe, step * speed,
       riding ? canMoveVehicle : guestOnline() ? canWalkOutside : canWalk);
     if (guestOnline()) online.lastMove = performance.now();
+    if (savanna && riding && moved > 0) noiseLevel = Math.max(noiseLevel, 37);
     if (moved > 0 && !riding && jumpHeight === 0) {
       const movingNoise = movingStance === 'crawl' ? 15 : movingStance === 'sprint' ? 90 : 53;
       noiseLevel = Math.max(noiseLevel, movingNoise);
@@ -5543,9 +5839,10 @@ function start() {
       if (friend.name) {
         const mode = friend.stance === 'crouch' && (friend.forward || friend.strafe) ? 'crawl' : friend.stance;
         friend.eyeHeight = mix(friend.eyeHeight, movementModes[mode]?.height ?? 1.66, Math.min(1, step * 10));
-        const speed = swimming(friend) ? 2.9 : movementModes[mode]?.speed ?? 5;
-        const moved = moveOnGround(friend, friend.forward, friend.strafe, step * speed, canWalkOutside);
-        if (moved > 0) friend.noise = Math.max(friend.noise, mode === 'sprint' ? 90 : mode === 'crawl' ? 15 : 53);
+        const speed = friend.riding ? rideModes.atv.land : swimming(friend) ? 2.9 : movementModes[mode]?.speed ?? 5;
+        const canMove = friend.riding ? (x, z) => canRide(x, z) && !Number.isFinite(waterSurface(x, z)) : canWalkOutside;
+        const moved = moveOnGround(friend, friend.forward, friend.strafe, step * speed, canMove);
+        if (moved > 0) friend.noise = Math.max(friend.noise, friend.riding ? 37 : mode === 'sprint' ? 90 : mode === 'crawl' ? 15 : 53);
       }
       if (covered || showingAnimals || restTime > 0) {
         wildlifeTime = (wildlifeTime + step) % 10000;
@@ -5567,7 +5864,7 @@ function start() {
       });
     } else {
       const [forward, strafe] = inField() ? movementInput() : [0, 0];
-      link.send({ type: 'input', name: online.name, map: mapId, forward, strafe, stance, yaw: player.yaw, pitch: player.pitch });
+      link.send({ type: 'input', name: online.name, map: mapId, forward, strafe, stance, yaw: player.yaw, pitch: player.pitch, atv: savanna && riding });
     }
   }
 
@@ -5675,6 +5972,7 @@ function start() {
     gl.uniform1f(scene.uniforms.uWildlifeShade, 0);
     gl.uniform1f(scene.uniforms.uOpacity, 1);
     gl.uniform3f(scene.uniforms.uSceneryOffset, 0, 0, 0);
+    gl.uniform1f(scene.uniforms.uSceneryYaw, 0);
     gl.uniform1f(scene.uniforms.uPropScaleY, 1);
     gl.uniform1f(scene.uniforms.uPropBaseY, 0);
     if (showingAnimals) {
@@ -5759,6 +6057,20 @@ function start() {
         }
         gl.uniform1f(uniforms.uPropScaleY, 1);
         gl.uniform1f(uniforms.uPropBaseY, 0);
+      }
+      if (parkedAtv) {
+        const { x, z, yaw } = parkedAtv;
+        const y = ground(x, z);
+        if (visible(x, y + .6, z, 1.8, 145)) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, atvMesh.buffer);
+          gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+          gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+          gl.uniform3f(uniforms.uSceneryOffset, x, y, z);
+          gl.uniform1f(uniforms.uSceneryYaw, yaw);
+          gl.drawArrays(gl.TRIANGLES, 0, atvMesh.count);
+          gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
+          gl.uniform1f(uniforms.uSceneryYaw, 0);
+        }
       }
       const friend = online?.friend;
       if (friend?.name) {
