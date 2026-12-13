@@ -6,12 +6,16 @@
 <title>HUNTING</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
+  html, body { width: 100%; height: 100%; overscroll-behavior: none; touch-action: manipulation; }
+  body { position: relative; height: 100dvh; margin: 0; overflow: hidden; background: #203c37; color: #fff6df; font: 15px system-ui, sans-serif; }
   html[data-profile="pending"] body > :not(#nickname-menu) { visibility: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   header { position: absolute; z-index: 2; inset: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: clamp(10px, 2vw, 22px); padding-top: max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)); padding-inline: max(clamp(10px, 2vw, 22px), env(safe-area-inset-left), env(safe-area-inset-right)); pointer-events: none; }
   header > a { justify-self: start; white-space: nowrap; }
   h1 { justify-self: end; margin: 0; font-size: clamp(17px, 3vw, 27px); font-weight: 900; letter-spacing: .10em; text-shadow: 0 2px 12px #17352f; }
+  .header-end { display: flex; justify-self: end; align-items: center; gap: 8px; }
+  #fullscreen { min-width: 44px; min-height: 44px; padding: 5px; font-size: 20px; }
+  #fullscreen-status { position: absolute; z-index: 3; bottom: max(12px, env(safe-area-inset-bottom)); }
   .header-actions { display: grid; grid-template-columns: minmax(58px, 1fr) auto minmax(58px, 1fr); align-items: center; gap: 8px; }
   a, button { border: 1px solid #fff6df55; border-radius: 10px; padding: 9px 13px; background: #192e27ed; color: inherit; font: inherit; font-weight: 700; text-decoration: none; pointer-events: auto; cursor: pointer; }
   a:hover, button:hover { background: #31483b; }
@@ -19,12 +23,16 @@
   #play:hover { background: #ffe1a1; }
   #map-toggle[aria-pressed="true"] { background: #f1ca87; color: #192436; }
   .map-view { position: absolute; inset: 0; display: grid; place-items: center; padding: 76px 12px 14px; background: #0a1519e8; }
-  .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 90px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
+  .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 148px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
   .map-frame canvas { display: block; }
   .map-frame h2 { position: absolute; top: 10px; left: 13px; margin: 0; color: #f9e8c0; font-size: clamp(14px, 2.5vw, 20px); text-shadow: 0 2px 6px #131c15; }
   .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
   .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
   #view { position: absolute; right: 10px; bottom: 10px; padding: 6px 9px; font-size: 12px; }
+  #map-scale { position: absolute; right: 10px; top: 10px; padding: 6px 9px; font-size: 12px; }
+  .map-travel { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+  .map-travel select { max-width: 63vw; border: 1px solid #fff6df55; border-radius: 10px; padding: 6px 8px; font: inherit; color: inherit; background: #192e27; }
+  #travel-status { margin: 4px 0 0; text-align: center; font-size: 12px; }
   .gallery-title { position: absolute; top: clamp(94px, 14%, 116px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
   .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
@@ -64,6 +72,7 @@
     .header-actions { grid-template-columns: minmax(38px, 1fr) auto minmax(38px, 1fr); gap: 4px; }
     #play { padding: 9px 15px; font-size: 17px; }
     h1 { font-size: 14px; letter-spacing: .06em; }
+    .header-end:has(#fullscreen:not([hidden])) h1 { display: none; }
   }
   @media (max-width: 360px) {
     header { padding: 9px 6px; }
@@ -97,28 +106,38 @@
   .trail-actions button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
   .ride-controls { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 5px; }
   .touch-modes { display: none; }
+  .touch-tools { position: absolute; z-index: 2; top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 51px); left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: min(580px, calc(100% - max(24px, env(safe-area-inset-left) + env(safe-area-inset-right)))); }
+  .touch-tools button { min-height: 44px; padding: 6px 3px; font-size: clamp(11px, 2.7vw, 14px); touch-action: manipulation; }
+  .touch-tools button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
   body[data-touch="true"] .touch-modes { display: contents; }
   body[data-touch="true"] .trail-actions { right: max(14px, env(safe-area-inset-right)); bottom: calc(67px + env(safe-area-inset-bottom)); grid-template-columns: repeat(2, minmax(72px, max-content)); gap: 6px; }
   body[data-touch="true"] .trail-actions button,
   body[data-touch="true"] .field-stock button,
   body[data-touch="true"] #pause { min-height: 44px; touch-action: manipulation; }
-  body[data-touch="true"] #touch-shoot { color: #172720; background: #f1ca87; border-color: #ffe6a4; }
+  body[data-touch="true"] #touch-shoot { grid-column: 1 / -1; grid-row: 1; justify-self: end; min-width: 100px; min-height: 54px; color: #172720; background: #f1ca87; border-color: #ffe6a4; font-size: 17px; }
+  body[data-touch="true"][data-field="true"] .online-controls,
+  body[data-touch="true"][data-field="true"] .field-stock { top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 102px); }
+  body[data-touch="true"][data-field="true"] .sound-tracker { top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 143px); }
+  body[data-touch="true"] #nickname-menu input { font-size: max(16px, 1em); }
   @media (max-height: 535px) and (orientation: landscape) {
     body[data-touch="true"] .trail-actions { grid-template-columns: repeat(3, minmax(63px, max-content)); }
   }
   #world[data-aiming="true"] { cursor: none; }
-  .scope-mask { position: absolute; z-index: 1; inset: 0; pointer-events: none; background: radial-gradient(circle closest-side, transparent 89%, #12191d 94%, #050708 98%); }
-  .scope-mask::before, .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #101517bb; }
-  .scope-mask::before { width: min(81vw, 81vh); height: 2px; }
-  .scope-mask::after { width: 2px; height: min(81vw, 81vh); }
+  .scope-mask { --lens: min(82vw, 82vh); position: absolute; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
+  .scope-mask::before { content: ""; position: absolute; top: 50%; left: 50%; width: var(--lens); aspect-ratio: 1; transform: translate(-50%, -50%); border: 6px solid #343d3b; border-radius: 50%; box-shadow: 0 0 0 5px #111619, 0 0 0 100vmax #070c11f7, inset 0 0 25px 5px #07121ba8; }
+  .scope-mask::after { content: ""; position: absolute; top: 50%; left: 50%; width: calc(var(--lens) * .78); aspect-ratio: 1; transform: translate(-50%, -50%); background: linear-gradient(#17201b, #17201b) center / 100% 1px no-repeat, linear-gradient(#17201b, #17201b) center / 1px 100% no-repeat; }
+  .scope-mask[data-heat="true"]::before { border-color: #a68b60; }
+  #scope-readout { position: absolute; z-index: 1; left: 50%; bottom: calc(50% - var(--lens) * .38); transform: translateX(-50%); padding: 3px 7px; border-radius: 4px; background: #0a1119dc; color: #f5ead3; font: 700 12px ui-monospace, monospace; white-space: nowrap; }
+  .scope-mask[data-heat="true"] #scope-readout { color: #ffd18e; }
   .binocular-mask { --radius: min(36vw, 42vh); --gap: calc(var(--radius) * .46); position: absolute; z-index: 1; inset: 0; pointer-events: none; background: #080e11; mask-image: radial-gradient(circle var(--radius) at calc(50% - var(--gap)) 50%, transparent 94%, #000 100%), radial-gradient(circle var(--radius) at calc(50% + var(--gap)) 50%, transparent 94%, #000 100%); mask-composite: intersect; }
   .field-stock, .trail-actions, .joystick, #pause { z-index: 2; }
-  .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(119px, 24vh, 190px); width: min(170px, 38vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
-  .sound-tracker strong { display: block; }
+  .sound-tracker { position: absolute; left: clamp(10px, 3vw, 36px); top: clamp(119px, 24vh, 190px); width: min(212px, 46vw); padding: 8px 10px; border: 1px solid #d2b78188; border-radius: 10px; background: #111b17e8; color: #fff0cb; pointer-events: none; font-size: 12px; }
+  .sound-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 5px; }
+  .sound-heading span { color: #ffdd8d; font-variant-numeric: tabular-nums; }
   .sound-tracker p { margin: 6px 0 0; color: #e6d8af; }
   .sound-tracker p + p { padding-top: 5px; border-top: 1px solid #d2b78144; }
   #sound-status[data-reply="true"] { color: #ffdd8d; font-weight: 700; }
-  .sound-meter { width: 100%; height: 6px; margin-top: 5px; appearance: none; accent-color: #f3c451; }
+  .sound-meter { display: block; width: 100%; height: 8px; margin-top: 5px; appearance: none; accent-color: #f3c451; }
   .sound-meter::-webkit-progress-bar { background: #413824; border-radius: 5px; }
   .sound-meter::-webkit-progress-value { background: #f3c451; border-radius: 5px; }
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
@@ -140,7 +159,9 @@
   .crosshair::after { inset: 0 8px; }
   .crosshair[data-hit="true"] { color: #ffd360; }
   .held-gear {
-    --metal: linear-gradient(#a4b2b3 0%, #637478 13%, #35464d 32%, #19252c 49%, #435057 54%, #151e25 92%, #626e70);
+    --metal: linear-gradient(#829196 1%, #d1d9d5 5%, #617179 12%, #333f48 31%, #212b34 53%, #3e4b52 63%, #111720 95%, #465058);
+    --stock: repeating-linear-gradient(6deg, #1d100817 0 2px, transparent 3px 6px), linear-gradient(168deg, #b8824b, #7b482b 31%, #502d1b 57%, #2a1811 94%);
+    --grip: repeating-linear-gradient(114deg, transparent 0 3px, #22241c82 4px 5px), repeating-linear-gradient(23deg, #737361, #676c50 3px, #353c2d 6px);
     --trim: #c7a066;
     position: absolute; z-index: 1; left: 50%; bottom: -1%; width: min(52vw, 55vh, 580px);
     aspect-ratio: 1.75; pointer-events: none; transform: rotate(13deg);
@@ -148,15 +169,26 @@
   }
   .held-gear[data-riding="true"] { left: 57%; bottom: 9%; width: min(46vw, 47vh, 480px); }
   .held-gear[data-riding="true"]::before { content: ""; position: absolute; left: 57%; top: 54%; width: 13%; height: 46%; background: linear-gradient(90deg, #172128, #4a5a61 40%, #222f38); border-radius: 5px; }
-  .held-gear[data-riding="true"] .held-hand { display: none; }
+  .held-gear[data-riding="true"] :is(.held-hand, .held-support-hand, .held-sleeve) { display: none; }
   .held-gear > span { position: absolute; display: block; }
-  .held-barrel { left: 4%; top: 28%; width: 57%; height: 13%; border-radius: 10% 3% 6% 10%; background: var(--metal); }
-  .held-barrel::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 13%; border-radius: 35%; background: radial-gradient(ellipse at 27% 50%, #080f14 15%, #46565c 23%, #182329 38%, transparent 44%), var(--metal); }
-  .held-body { left: 28%; top: 36%; width: 69%; height: 40%; clip-path: polygon(0 8%, 18% 0, 81% 5%, 100% 32%, 100% 93%, 72% 91%, 63% 52%, 19% 43%, 5% 31%); background: repeating-linear-gradient(7deg, #210e041c 0 2px, transparent 3px 7px), linear-gradient(#be9262, #715137 13%, #392921 59%, #90664b 70%, #33221b); }
-  .held-rail { left: 39%; top: 29%; width: 37%; height: 18%; border-radius: 9%; background: radial-gradient(circle at 10% 72%, #bbc2bf 1.5%, transparent 3%), radial-gradient(circle at 84% 72%, #bbc2bf 1.5%, transparent 3%), var(--metal); box-shadow: inset 0 -3px #050d13a0; }
-  .held-optic { left: 40%; top: 14%; width: 33%; height: 14%; border-radius: 23% 18% 18% 27%; background: radial-gradient(ellipse at 94% 50%, #a4e7db 2%, #367e83 10%, #14252e 16%, transparent 19%), var(--metal); box-shadow: 0 0 0 1px #0b1419; }
-  .held-optic::after { content: ""; position: absolute; inset: 0 26% 0 25%; background: repeating-linear-gradient(90deg, transparent 0 5px, #0c171f7a 6px 8px); }
-  .held-hand { left: 66%; top: 58%; width: 29%; height: 47%; clip-path: polygon(0 22%, 11% 8%, 22% 0, 41% 5%, 62% 20%, 100% 60%, 98% 100%, 43% 100%, 21% 67%); background: repeating-linear-gradient(63deg, #080e122e 0 1px, transparent 2px 4px), linear-gradient(135deg, #a2a97d, #495443 40%, #182822 75%); }
+  .held-gear[data-finish="composite"] { --stock: repeating-linear-gradient(134deg, transparent 0 4px, #78858116 5px 6px), linear-gradient(170deg, #707e78, #343d3b 28%, #222b2c 62%, #151c22); }
+  .held-barrel { left: 4%; top: 28%; width: 58%; height: 11%; border-radius: 8% 2% 2% 9%; background: var(--metal); box-shadow: 0 2px 3px #04070aaa; }
+  .held-barrel::before { content: ""; position: absolute; inset: -10% auto -10% 0; width: 12%; border-radius: 29%; background: radial-gradient(ellipse at 24% 50%, #070c10 17%, #657680 26%, #141b24 38%, transparent 45%), var(--metal); }
+  .held-sight { left: 11%; top: 25%; width: 5%; height: 4%; border-radius: 3px 3px 1px 1px; background: linear-gradient(0deg, #242d36, #8f9999); }
+  .held-body { left: 50%; top: 35%; width: 57%; height: 48%; clip-path: polygon(0 12%, 24% 0, 49% 19%, 85% 24%, 100% 65%, 99% 99%, 85% 97%, 60% 64%, 43% 49%, 28% 75%, 16% 67%, 16% 42%, 0 31%); background: var(--stock); }
+  .held-forearm { left: 27%; top: 35%; width: 34%; height: 15%; border-radius: 10% 0 4% 45%; background: var(--stock); box-shadow: inset 0 2px 1px #d8b18264, 0 2px 2px #15130c; }
+  .held-rail { left: 46%; top: 29%; width: 32%; height: 16%; border-radius: 6% 14% 6% 11%; background: radial-gradient(circle at 15% 70%, #8e9e9f 1.6%, #1d292c 3.8%, transparent 5%), radial-gradient(circle at 83% 65%, #829399 1.6%, #20292d 3.8%, transparent 5%), var(--metal); box-shadow: inset 0 -3px #050d13a0; }
+  .held-rail::after { content: ""; position: absolute; left: 32%; top: 26%; width: 42%; height: 40%; border-radius: 9px 4px 4px 8px; background: linear-gradient(4deg, #0b1418, #364448 56%, #10191b 61%); box-shadow: inset 0 1px #7b898b5e; }
+  .held-optic { left: 37%; top: 12%; width: 43%; height: 15%; clip-path: polygon(0 18%, 9% 0, 23% 0, 31% 24%, 73% 24%, 80% 6%, 100% 6%, 100% 94%, 80% 94%, 73% 73%, 31% 73%, 23% 100%, 4% 100%, 0 82%); background: radial-gradient(ellipse 14% 63% at 100% 53%, #a7d0ba 9%, #34756e 26%, #13282d 49%, #080f16 61%, transparent 78%), var(--metal); }
+  .held-mount { left: 53%; top: 17%; width: 18%; height: 12%; border-inline: 5px solid #34414a; border-radius: 4px; background: linear-gradient(90deg, transparent 37%, #4a575c 40% 64%, transparent 66%); }
+  .held-gear[data-thermal="true"] .held-optic { top: 8%; height: 19%; clip-path: polygon(0 21%, 9% 0, 86% 0, 100% 24%, 100% 76%, 92% 100%, 8% 100%, 0 80%); background: radial-gradient(ellipse 15% 58% at 100% 48%, #f4bd85 10%, #995c3b 28%, #35282a 50%, #14191f 63%, transparent 78%), var(--metal); }
+  .held-trigger { left: 60%; top: 43%; width: 13%; height: 15%; border: 3px solid #202b32; border-radius: 15% 21% 36% 44%; transform: skewX(-14deg); box-shadow: inset 0 1px #8390926e, 0 1px #0b1116; }
+  .held-trigger::before { content: ""; position: absolute; top: 0; left: 48%; width: 27%; height: 66%; border-right: 3px solid #69767b; border-radius: 50%; }
+  .held-sleeve { left: 72%; top: 71%; width: 35%; height: 40%; border-radius: 12% 58% 0 0; background: repeating-linear-gradient(111deg, #85947c15 0 2px, transparent 3px 5px), linear-gradient(150deg, #616d4d, #334633 55%, #172b21); }
+  .held-hand { left: 68%; top: 47%; width: 22%; height: 37%; clip-path: polygon(0 27%, 8% 15%, 30% 8%, 48% 0, 65% 11%, 66% 44%, 96% 63%, 100% 100%, 55% 100%, 29% 66%, 4% 61%); background: radial-gradient(ellipse at 26% 28%, #bec19083, transparent 44%), linear-gradient(151deg, #7a8367, #414c38 47%, #222c23 80%); }
+  .held-hand::before, .held-support-hand::before { content: ""; position: absolute; inset: 16% 4% 35% 3%; border-radius: 44% 29% 34% 30%; transform: rotate(-11deg); background: var(--grip); box-shadow: inset 0 2px #babd9351; }
+  .held-support-hand { left: 34%; top: 44%; width: 28%; height: 40%; clip-path: polygon(0 19%, 12% 9%, 13% 0, 34% 0, 49% 14%, 66% 32%, 100% 68%, 89% 100%, 52% 100%, 20% 60%); background: linear-gradient(158deg, #878e70 2%, #525b42 37%, #263d2d 58%, #203123 95%); }
+  .held-support-hand::before { inset: 1% 48% 57% 1%; }
   .held-flash { left: -18%; top: 20%; width: 28%; height: 26%; opacity: 0; clip-path: polygon(100% 50%, 67% 78%, 30% 100%, 42% 64%, 0 50%, 43% 35%, 25% 0, 65% 27%); background: linear-gradient(90deg, transparent, var(--trim) 45%, #fff8d1 91%); }
   .held-gear[data-kind="heavy"] { --trim: #ffb448; }
   .held-gear[data-kind="heavy"] .held-barrel {
@@ -168,6 +200,8 @@
   .held-gear[data-kind="heavy"] .held-body { background: linear-gradient(135deg, #d49148, #7e4122 33%, #24353a 35%, #31484a 70%, #111c24); }
   .held-gear[data-kind="heavy"] .held-rail { top: 36%; height: 24%; box-shadow: inset 0 -4px #d59346; }
   .held-gear[data-kind="heavy"] .held-optic { left: 52%; width: 12%; top: 16%; height: 13%; }
+  .held-gear[data-kind="heavy"] .held-forearm { left: 25%; top: 39%; width: 32%; height: 13%; background: linear-gradient(#545b5e, #263239 54%, #121d22); }
+  .held-gear[data-kind="heavy"] :is(.held-sight, .held-mount, .held-trigger) { display: none; }
   .held-gear[data-kind="heavy"] .held-flash::after {
     content: ""; position: absolute; left: 12%; top: 46%; width: 65%; height: 8%;
     border-radius: 50%; background: #fff5ad; box-shadow: 0 0 7px 2px #ff9a36;
@@ -178,7 +212,7 @@
       display: block; left: -32%; top: 32%; width: 39%; height: 2.4%; border-radius: 60%;
       background: linear-gradient(90deg, #fff8cb, #ffc366 30%, #fa952600);
       box-shadow: -5px 0 7px #ef9f49;
-      animation: amber-shot 90ms ease-out both;
+      animation: amber-shot 45ms ease-out both;
     }
     @keyframes amber-shot {
       from { transform: translateX(38%) scaleX(.5); opacity: 1; }
@@ -191,16 +225,15 @@
   .held-gear[data-kind="sniper"] .held-body { background: linear-gradient(170deg, #809484, #354943 33%, #192621 53%, #4f645c 60%, #182c29 90%); }
   .held-gear[data-kind="shotgun"] .held-barrel,
   .held-gear[data-kind="muzzleloader"] .held-barrel { height: 19%; }
-  .held-gear[data-kind="shotgun"] .held-optic,
-  .held-gear[data-kind="muzzleloader"] .held-optic,
-  .held-gear[data-kind="bow"] .held-optic,
-  .held-gear[data-kind="crossbow"] .held-optic { display: none; }
+  .held-gear[data-kind="shotgun"] .held-forearm { top: 42%; height: 18%; background: repeating-linear-gradient(92deg, #20252870 0 4px, transparent 5px 9px), var(--stock); }
+  .held-gear:is([data-kind="shotgun"], [data-kind="muzzleloader"], [data-kind="bow"], [data-kind="crossbow"]) :is(.held-mount, .held-optic) { display: none; }
   .held-gear[data-kind="bow"] .held-barrel,
   .held-gear[data-kind="crossbow"] .held-barrel { left: 5%; top: 5%; width: 25%; height: 72%; border: 5px solid #4e655e; border-right: 2px solid #b4a794; border-radius: 90% 5% 5% 90%; background: transparent; }
   .held-gear[data-kind="bow"] .held-barrel::before,
   .held-gear[data-kind="crossbow"] .held-barrel::before,
   .held-gear[data-kind="bow"] .held-flash,
   .held-gear[data-kind="crossbow"] .held-flash { display: none; }
+  .held-gear:is([data-kind="bow"], [data-kind="crossbow"]) :is(.held-sight, .held-forearm, .held-trigger, .held-support-hand) { display: none; }
   #touch-shoot:disabled { opacity: .45; }
   @media (prefers-reduced-motion: no-preference) {
     .held-gear[data-fired="true"] { transform: translate(3px, 2px) rotate(15deg); }
@@ -246,12 +279,24 @@
 <body>
 <canvas id="world" aria-label="3D animal preview" tabindex="-1"></canvas>
 <section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
+ <div>
   <div class="map-frame">
-    <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
+    <canvas id="terrain-map" width="640" height="640" aria-label="Map showing trails, landmarks, and your location"></canvas>
     <h2 id="map-title">Trail map</h2>
+    <button id="map-scale" type="button">Camp area</button>
     <p class="map-legend"><span></span> You</p>
     <button id="view" type="button">Explore</button>
   </div>
+  <form id="map-travel" class="map-travel">
+    <select id="map-destination" aria-label="Map destination">
+      <option value="island">Island Plains</option>
+      <option value="forest">Pinewood Plains</option>
+      <option value="lake">Big Lake Plains</option>
+    </select>
+    <button id="map-travel-button" type="submit">Travel</button>
+  </form>
+  <p id="travel-status" role="status" hidden></p>
+ </div>
 </section>
 <header>
   <a href="../">← Arcade</a>
@@ -260,8 +305,12 @@
     <button id="play" type="button">Play</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
   </nav>
-  <h1>HUNTING</h1>
+  <div class="header-end">
+    <h1>HUNTING</h1>
+    <button id="fullscreen" type="button" aria-label="Full screen" title="Full screen" hidden>⛶</button>
+  </div>
 </header>
+<p id="fullscreen-status" class="hint" role="status" hidden></p>
 <section id="gallery" aria-label="Animal preview">
   <div class="gallery-title">
     <h2 id="animal-name" aria-live="polite"></h2>
@@ -292,20 +341,23 @@
   </div>
   <p class="hint">Drag to look</p>
 </div>
-<div class="scope-mask" aria-hidden="true" hidden></div>
+<div class="scope-mask" aria-hidden="true" hidden><span id="scope-readout"></span></div>
 <div class="binocular-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
 <div class="held-gear" aria-hidden="true" hidden>
-  <span class="held-tracer"></span><span class="held-flash"></span><span class="held-barrel"></span><span class="held-body"></span>
-  <span class="held-rail"></span><span class="held-optic"></span><span class="held-hand"></span>
+  <span class="held-tracer"></span><span class="held-flash"></span><span class="held-sleeve"></span>
+  <span class="held-body"></span><span class="held-trigger"></span><span class="held-sight"></span><span class="held-barrel"></span>
+  <span class="held-forearm"></span><span class="held-rail"></span><span class="held-mount"></span><span class="held-optic"></span>
+  <span class="held-support-hand"></span><span class="held-hand"></span>
 </div>
 <div class="motorcycle-view" aria-hidden="true" hidden></div>
 <aside class="sound-tracker" aria-label="Sound tracker" hidden>
-  <strong>Your noise</strong>
+  <div class="sound-heading"><strong>Your noise</strong><span id="noise-value">0 / 100</span></div>
   <progress class="sound-meter" aria-label="Your noise level" value="0" max="100"></progress>
   <p id="own-sound">Quiet</p>
   <p id="sound-status" role="status" hidden></p>
 </aside>
+<div class="touch-tools" role="group" aria-label="Quick field tools" hidden></div>
 <p class="field-message" role="status" hidden></p>
 <div class="sleep-shade" role="status" hidden>Resting…</div>
 <aside class="field-stock" aria-label="Field supplies" hidden>
@@ -333,7 +385,7 @@
     <button id="ride-helicopter" type="button" aria-pressed="false">Helicopter (3)</button>
   </div>
   <div class="touch-modes">
-    <button id="touch-shoot" type="button">Shoot</button>
+    <button id="touch-shoot" type="button">Fire</button>
     <button id="crawl" type="button" aria-pressed="false">Crawl</button>
     <button id="crouch" type="button" aria-pressed="false">Crouch</button>
     <button id="sprint" type="button" aria-pressed="false">Sprint</button>
@@ -401,6 +453,9 @@ const gunsButton = document.querySelector('#guns-toggle');
 const gunsMenu = document.querySelector('#guns-menu');
 const playButton = document.querySelector('#play');
 const ammoMenu = document.querySelector('#ammo-menu');
+const mapNames = { island: 'Island Plains', forest: 'Pinewood Plains', lake: 'Big Lake Plains' };
+const requestedMap = new URLSearchParams(window.location.search).get('map');
+const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
 
 function start() {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
@@ -482,7 +537,7 @@ function start() {
     precision mediump float;
     uniform vec3 uRight, uUp, uForward, uEye;
     uniform vec2 uLens;
-    uniform float uStorm, uTime, uFlash, uNight;
+    uniform float uStorm, uTime, uFlash, uNight, uHeatScope;
     varying mediump vec2 vScreen;
     ${fogShader}
     void main() {
@@ -496,6 +551,10 @@ function start() {
                      + vec3(.075, .10, .13) * haze * (.60 + .40 * drift);
         night += vec3(.14, .20, .28) * uFlash * (.45 + glow);
         gl_FragColor = vec4(litFog(night, uEye, ray, 40., uTime, uFlash), 1.);
+        return;
+      }
+      if (uHeatScope > .5) {
+        gl_FragColor = vec4(mix(vec3(.13, .16, .20), vec3(.045, .064, .10), smoothstep(-.07, .48, ray.y)), 1.);
         return;
       }
       vec3 horizon = vec3(.77, .81, .74);
@@ -519,7 +578,7 @@ function start() {
     uniform vec3 uRight, uUp, uForward;
     uniform vec2 uLens;
     uniform mediump float uStorm, uTime;
-    uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale;
+    uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale, uDrink;
     uniform vec3 uAnimalPosition, uSceneryOffset;
     uniform float uPropScaleY, uPropBaseY;
     varying mediump vec3 vColor;
@@ -545,6 +604,8 @@ function start() {
         float leg = (1. - smoothstep(.10, .87, position.y)) * step(0., uGait);
         position.x += sin(phase) * leg * .14;
         position.y += max(0., cos(phase)) * leg * .12;
+        float drinkWeight = smoothstep(.18, 1.02, aPosition.x) * smoothstep(.48, 1.10, aPosition.y);
+        position.y -= min(max(0., position.y - .18), uDrink * drinkWeight);
         float s = sin(uTurn), c = cos(uTurn);
         mat2 rotation = mat2(c, s, -s, c);
         position.xz = rotation * position.xz;
@@ -569,7 +630,7 @@ function start() {
     varying vec3 vNormal;
     varying float vRadius;
     varying vec3 vGrainPosition;
-    uniform float uWildlifeShade;
+    uniform float uWildlifeShade, uHeatScope;
     ${fogShader}
     float grainHash(vec3 p) {
       p = fract(p * vec3(.1031, .1030, .0973));
@@ -609,11 +670,41 @@ function start() {
         gl_FragColor = vec4(litFog(light, uEye, -view, length(vOffset), uTime, uFlash), 1.);
         return;
       }
-      float fog = smoothstep(25., 165., length(vOffset));
+      float distanceFromEye = length(vOffset);
+      float fog = smoothstep(25., 165., distanceFromEye);
       vec3 color = vColor;
+      // Mountain faces pack their rock coverage into the integer part of blue.
+      if (color.b >= 2.) {
+        float rockCoverage = (floor(color.b) - 1.) * .25;
+        color.b = fract(color.b);
+        if (distanceFromEye < 120.) {
+          vec3 p = vGrainPosition;
+          float rockDetail = grain(p * vec3(.48, .68, .48));
+          float layers = sin(p.y * 2.15 + p.x * .19 + p.z * .14 + rockDetail * 3.);
+          float seam = smoothstep(.70, .94, layers);
+          float roughness = (rockDetail - .5) * .59 + layers * .064 - seam * .27;
+          float detail = rockCoverage * (1. - smoothstep(45., 120., distanceFromEye));
+          color *= 1. + roughness * detail;
+          color += vec3(.08, .032, -.018) * smoothstep(.53, .85, rockDetail) * detail;
+        }
+      }
       if (uWildlifeShade > .5) {
         float sun = max(0., dot(normalize(vNormal), normalize(vec3(-.42, .8, -.43))));
         color *= .56 + .48 * sun;
+      }
+      if (uHeatScope > .5) {
+        float shade = dot(color, vec3(.2126, .7152, .0722));
+        vec3 cold = mix(vec3(.055, .072, .11), vec3(.27, .30, .34), clamp(shade * 1.5, 0., 1.));
+        if (uWater > .5) cold *= vec3(.63, .77, .91);
+        if (uWildlifeShade > .5) {
+          float facing = abs(dot(normalize(vNormal), normalize(vOffset)));
+          float coat = clamp(.36 + shade * .64 + facing * .30, 0., 1.);
+          vec3 warm = mix(vec3(.72, .185, .035), vec3(1., .91, .55), coat);
+          gl_FragColor = vec4(mix(warm, cold, smoothstep(72., 134., distanceFromEye) * .54), uOpacity);
+        } else {
+          gl_FragColor = vec4(mix(cold, vec3(.13, .16, .20), fog), uOpacity);
+        }
+        return;
       }
       if (uWater > .5) {
         vec2 p = vGrainPosition.xz;
@@ -649,7 +740,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -665,30 +756,43 @@ function start() {
   let modelMesh = false;
   const obstacles = [];
   const trees = [];
-  const mapEdge = 416;
+  const campAreaEdge = 416;
+  const mapEdge = campAreaEdge * 3;
   const mapSpan = mapEdge * 2;
-  const mountainEdge = -mapEdge + mapSpan * 3 / 7;
+  const originalMap = mapId === 'island';
+  const forestMap = mapId === 'forest';
+  const mountainEdge = originalMap ? -campAreaEdge / 7 : -mapEdge;
   const lionTrailSites = [-78, -153, -219, -273];
-  const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
-  const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
-  const grassField = { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
-  const trophySpring = { x: -321, z: -168, radiusX: 9.7, radiusZ: 7.2, level: 22.15 };
-  const trophyGrove = { x: -292, z: -159, radius: 24, level: 23.85 };
+  const lake = originalMap ? { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 }
+    : forestMap ? { x: -128, z: -37, radiusX: 92, radiusZ: 70, level: .65 }
+      : { x: 27, z: -45, radiusX: 374, radiusZ: 254, level: .65 };
+  const island = originalMap ? { x: 0, z: 0, radiusX: 200, radiusZ: 170 } : null;
+  const grassField = forestMap ? { x: 84, z: 242, radiusX: 60, radiusZ: 41 }
+    : { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
-  const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
-  const trophyTrailFork = -106;
-  const trophyTrailEnd = -143;
-  const trophyTrailStartX = trail(trophyTrailFork);
-  function trophyTrailX(z) {
-    const progress = clamp((trophyTrailFork - z) / (trophyTrailFork - trophyTrailEnd), 0, 1);
-    return mix(trophyTrailStartX, trophyGrove.x + 1.7, progress) + 4 * Math.sin(Math.PI * progress);
-  }
-
-  function trophyTrailGap(x, z) {
-    return z <= trophyTrailFork + 3 && z >= trophyTrailEnd - 3 ? Math.abs(x - trophyTrailX(z)) : Infinity;
-  }
+  const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) -
+    (originalMap ? 325 : forestMap ? -88 : 409) * Math.exp(-(((z - (mapId === 'lake' ? lake.z : 0)) / 242) ** 2));
   const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
+  const eastWestTrail = x => 329 + 29 * Math.sin((x + 36) / 164) + 24 * Math.sin(x / 329);
+  const southTrail = z => trail(camp.z) + 46 * Math.sin((z - camp.z) / 195) + 31 * Math.sin((z - camp.z) / 94);
+  const backcountryRoutes = [
+    { from: -mapEdge, to: mapEdge, point: x => [x, eastWestTrail(x)] },
+    { from: camp.z, to: mapEdge, point: z => [southTrail(z), z] },
+    { from: -mapEdge, to: -campAreaEdge, point: z => [trail(z), z] }
+  ];
+  const plainsColor = [.39, .49, .26];
+  const foothillsColor = [.32, .36, .33];
+  const plainsMapColor = [124, 147, 83];
+  const foothillsMapColor = [105, 113, 108];
+  const northFoothills = z => originalMap ? clamp((-z - campAreaEdge) / 285, 0, 1) : 0;
+
+  function backcountryTrailGap(x, z) {
+    let gap = Math.abs(z - eastWestTrail(x));
+    if (z >= camp.z - 2) gap = Math.min(gap, Math.abs(x - southTrail(z)));
+    if (z < -campAreaEdge) gap = Math.min(gap, Math.abs(x - trail(z)));
+    return gap;
+  }
   const doorX = camp.cabinX;
   const doorZ = camp.cabinZ + camp.halfDepth;
   const doorHalf = .94;
@@ -740,6 +844,7 @@ function start() {
   }
 
   function shoreline(x, z, shape) {
+    if (!shape) return Infinity;
     const dx = x - shape.x, dz = z - shape.z;
     return (Math.hypot(dx / shape.radiusX, dz / shape.radiusZ) - 1) * shape.radiusZ
       + Math.sin(dx * .24 + dz * .07) * Math.cos(dz * .19) * 1.22;
@@ -755,14 +860,34 @@ function start() {
       + .17 * Math.cos(z * .071 - x * .028) + .11 * Math.sin(x * .099 - z * .051);
   }
 
-  function valleyCover(x, z) {
-    return clamp(1 - Math.hypot((x + 301) / 56, (z + 155) / 47), 0, 1);
+  function forestCover(x, z) {
+    return forestMap ? clamp((woodlandCover(x * .55, z * .55) + .13) *
+      (1 - .8 * clamp(1 - Math.abs(x - trail(z)) / 13, 0, 1)), 0, 1) : 0;
+  }
+
+  function mountainRidges(x, z) {
+    const ridge = 1 - Math.abs(Math.sin(x * .043 + z * .021 + 1.4 * Math.sin(z * .018)));
+    const gully = 1 - Math.abs(Math.sin(z * .064 - x * .035 + .9 * Math.cos(x * .037)));
+    const ledges = 1.25 * Math.sin(x * .34 + z * .25) * Math.cos(x * .19 - z * .29);
+    return 16 * ridge ** 2 - 9 * gully ** 5 + ledges;
+  }
+
+  function backcountryElevation(x, z) {
+    const plains = 2.2 + .95 * Math.sin(x * .013 + z * .005) + .72 * Math.cos(z * .018 - x * .009);
+    if (forestMap) return plains + 3.6 * Math.sin(x * .009 + z * .014) ** 2;
+    const north = northFoothills(z);
+    if (!north) return plains;
+    const peaks = hill(x, z, -478, -865, 113, 182) + hill(x, z, 347, -999, 149, 199)
+      + hill(x, z, 776, -840, 87, 173) + 24 * Math.sin(x * .011 - z * .007) ** 2;
+    const trailBlend = clamp(backcountryTrailGap(x, z) / 35, 0, 1);
+    const trailClearance = trailBlend * trailBlend * (3 - 2 * trailBlend);
+    return plains + north * (8 + peaks * mix(.59, 1, trailClearance) + mountainRidges(x, z) * trailClearance);
   }
 
   // Leave clearings between denser groves and keep trunks far enough apart to walk through.
   const treeCellSize = 11;
   const islandTreeCells = new Map();
-  for (let sample = 0; sample < 5000 && islandTrees.length < 800; sample++) {
+  for (let sample = 0; island && sample < 5000 && islandTrees.length < 800; sample++) {
     const x = (2 * patchNoise(sample, 91) - 1) * island.radiusX;
     const z = (2 * patchNoise(sample, 37) - 1) * island.radiusZ;
     if (shoreline(x, z, island) >= -4) continue;
@@ -801,40 +926,27 @@ function start() {
     const valley = Math.min(1, Math.abs(x - trail(z)) / 27);
     const floor = 1.3 + .55 * Math.sin(z * .085) + .24 * Math.sin(z * .18);
     const bumps = .78 * Math.sin(x * .19 + z * .08) + .64 * Math.cos(z * .23 - x * .13);
-    const mountains = clamp((mountainEdge - z) / 68, 0, 1);
+    const mountains = originalMap ? clamp((mountainEdge - z) / 68, 0, 1) : 0;
     const range = 12 + hill(x, z, -270, -240, 42, 80) + hill(x, z, 242, -226, 47, 88)
       + hill(x, z, -310, -347, 65, 83) + hill(x, z, -111, -345, 50, 69)
       + hill(x, z, 93, -362, 66, 78) + hill(x, z, 305, -347, 59, 87);
-    const crags = (3.0 * Math.sin(x * .29 + z * .38) + 2.0 * Math.cos(z * .24 - x * .31)) * valley;
-    const terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
+    const crags = mountainRidges(x, z) * valley;
+    let terrain = floor + bumps * valley + mountains * (range * mix(.64, 1, valley) + crags);
+    const outside = Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge;
+    if (outside > 0) {
+      const blend = clamp(outside / 131, 0, 1);
+      terrain = mix(terrain, backcountryElevation(x, z), blend * blend * (3 - 2 * blend));
+      return terrain;
+    }
     const bank = shoreline(x, z, lake);
     if (bank >= 0) {
       const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
       const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
       const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
-      let surface = mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
-      const groveDistance = Math.hypot(x - trophyGrove.x, z - trophyGrove.z);
-      if (groveDistance < 36) {
-        const blend = clamp((groveDistance - 19) / 17, 0, 1);
-        surface = mix(trophyGrove.level + .45 * Math.sin(x * .21 + z * .1), surface, blend * blend * (3 - 2 * blend));
-      }
-      const springDistance = Math.hypot(x - trophySpring.x, z - trophySpring.z);
-      if (springDistance < 43) {
-        const blend = clamp((springDistance - 20) / 23, 0, 1);
-        const shore = shoreline(x, z, trophySpring);
-        const basin = trophySpring.level + clamp(shore * .20, -1.24, 1.12);
-        surface = mix(basin, surface, blend * blend * (3 - 2 * blend));
-      }
-      const trailGap = trophyTrailGap(x, z);
-      if (trailGap < 10) {
-        const progress = clamp((trophyTrailFork - z) / (trophyTrailFork - trophyTrailEnd), 0, 1);
-        const edge = clamp((10 - trailGap) / 6, 0, 1);
-        const ends = clamp((trophyTrailFork + 3 - z) / 4, 0, 1) * clamp((z - trophyTrailEnd + 3) / 4, 0, 1);
-        surface = mix(surface, mix(7.5, trophyGrove.level, progress), edge * edge * (3 - 2 * edge) * ends);
-      }
-      return surface;
+      return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
+    if (!island) return bed;
     const inland = -shoreline(x, z, island);
     const hills = 3.8 * Math.sin(x * .026) * Math.cos(z * .034) + 2.5 * Math.sin(x * .042 + z * .011);
     const woodedRise = lake.level + inland * (inland < 0 ? .29 : .155) + hills * clamp((inland - 7) / 44, 0, 1);
@@ -883,19 +995,20 @@ function start() {
     obstacleCells.get(key).push(obstacle);
   }
 
-  function triangle(a, b, c, color, smoothNormal) {
+  function triangle(a, b, c, color, smoothNormal, rockCoverage = 0) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const face = modelMesh ? unit([nx, ny, nz]) : null;
     const light = Math.max(0, (-.42 * nx + .8 * ny - .43 * nz) / (Math.hypot(nx, ny, nz) || 1));
-    const shade = .62 + .44 * light;
+    const shade = mix(.62 + .44 * light, .41 + .67 * light, rockCoverage);
+    const rockMarker = rockCoverage > 0 ? 1 + Math.ceil(rockCoverage * 4) : 0;
     for (const point of [a, b, c]) {
       if (modelMesh) {
         const normal = smoothNormal ? unit(smoothNormal(point).map((value, i) => mix(face[i], value, .34))) : face;
         vertices.push(...point, ...color, ...normal);
       } else {
-        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade);
+        vertices.push(...point, color[0] * shade, color[1] * shade, color[2] * shade + rockMarker);
       }
     }
   }
@@ -908,18 +1021,18 @@ function start() {
     const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
       ? clamp((2.4 - Math.abs(z - porch.bottom)) / 1.2, 0, 1)
       : 0;
-    const branch = clamp((5.6 - trophyTrailGap(x, z)) / 1.7, 0, 1);
-    const path = Math.max(campsitePath, branch, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
+    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0,
+      clamp((5.8 - backcountryTrailGap(x, z)) / 2, 0, 1));
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
-    const grove = Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius;
-    const springBank = Math.abs(x - trophySpring.x) < 16 && Math.abs(z - trophySpring.z) < 13
-      && shoreline(x, z, trophySpring) < 3;
-    const valley = x > -359 && x < -242 && z < -107 && z > -203 ? valleyCover(x, z) : 0;
-    const color = springBank || grove ? [.25 + noise, .53 + noise, .28 + noise]
-      : wooded ? [.22 + noise, .38 + noise, .235 + noise]
+    const baseColor = wooded ? [.22 + noise, .38 + noise, .235 + noise]
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
+    const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
+    const foothills = northFoothills(z);
+    const openColor = outside ? plainsColor.map((value, i) => mix(baseColor[i], mix(value, foothillsColor[i], foothills) + noise, outside)) : baseColor;
+    const cover = field ? 0 : forestCover(x, z);
+    const color = cover ? openColor.map((value, i) => mix(value, [.19, .32, .19][i] + noise, cover * .85)) : openColor;
     let shade = 0;
     if (wooded) {
       const shadows = shadeCells.get(`${Math.floor(x / shadeCellSize)},${Math.floor(z / shadeCellSize)}`);
@@ -929,25 +1042,33 @@ function start() {
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = wooded || springBank || grove ? 0 :
-      clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1) * (1 - clamp(valley * 2.8, 0, 1));
+    const height = (a[1] + b[1] + c[1]) / 3;
+    const relief = Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]);
+    const mountain = z < mountainEdge && !wooded;
+    const stone = mountain ? clamp((height - 12) / 42 + (relief - 2) / 9, 0, 1) : 0;
+    const rockWarmth = .5 + .5 * Math.sin(x * .023 - z * .021 + height * .17);
+    const rockColor = [mix(.34, .49, rockWarmth), mix(.37, .45, rockWarmth), mix(.38, .39, rockWarmth)];
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
-    const valleyGreen = [.22 + noise, .50 + noise, .27 + noise];
     triangle(a, b, c, color.map((value, i) => {
-      const groundColor = mix(mix(value * (1 - shade), valleyGreen[i], clamp(valley * 1.6, 0, 1)), [.43, .46, .40][i], stone);
+      const groundColor = mix(value * (1 - shade), rockColor[i], stone);
       return mix(mix(groundColor, dirt[i], path), [.58, .51, .34][i], sand);
-    }));
+    }), null, stone * (1 - path) * (1 - sand));
   }
 
-  for (let z = -mapEdge; z < mapEdge; z += grid) {
-    for (let x = -mapEdge; x < mapEdge; x += grid) {
+  function landCell(x, z) {
+    const a = [x, gridHeight(x, z), z];
+    const b = [x, gridHeight(x, z + grid), z + grid];
+    const c = [x + grid, gridHeight(x + grid, z), z];
+    const d = [x + grid, gridHeight(x + grid, z + grid), z + grid];
+    land(a, b, c);
+    land(c, b, d);
+  }
+
+  for (let z = -campAreaEdge; z < campAreaEdge; z += grid) {
+    for (let x = -campAreaEdge; x < campAreaEdge; x += grid) {
       if (x >= cellarOpening.left && x < cellarOpening.right && z >= cellarOpening.back && z < cellarOpening.front) continue;
-      const a = [x, gridHeight(x, z), z];
-      const b = [x, gridHeight(x, z + grid), z + grid];
-      const c = [x + grid, gridHeight(x + grid, z), z];
-      const d = [x + grid, gridHeight(x + grid, z + grid), z + grid];
-      placeScenery(x, z, () => { land(a, b, c); land(c, b, d); });
+      placeScenery(x, z, () => landCell(x, z));
     }
   }
 
@@ -981,7 +1102,7 @@ function start() {
     birch: { width: .19, color: [.64, .64, .21], bark: [.69, .65, .54], map: '#b0a34e' }
   };
 
-  function growTree(x, z, height, kind) {
+  function growTree(x, z, height, kind, existingTree) {
     const y = ground(x, z);
     const choice = patchNoise(x + 24, z - 61);
     kind ??= y > 26 && shoreline(x, z, island) >= 0
@@ -993,7 +1114,7 @@ function start() {
     const lean = height * mix(-.028, .05, random());
     const crownX = x + Math.cos(angle) * lean;
     const crownZ = z + Math.sin(angle) * lean;
-    const bark = height * (kind === 'birch' ? .025 : .041) * mix(.86, 1.09, random());
+    const bark = existingTree?.bark ?? height * (kind === 'birch' ? .025 : .041) * mix(.86, 1.09, random());
     const tint = mix(-.035, .065, random());
     sides(ring(x, y - .4, z, bark, 7, angle), ring(crownX, y + height * .77, crownZ, bark * .47, 7, angle), style.bark);
     for (let root = 0; root < 4; root++) {
@@ -1037,11 +1158,13 @@ function start() {
         cap(widest, [cx + .15 * radius, Math.min(y + height, middle + radius * (kind === 'birch' ? 1.15 : .81)), cz], leaves);
       }
     }
-    addObstacle(x, z, bark + .13);
-    trees.push({ x, z, height, bark, kind });
+    if (!existingTree) {
+      addObstacle(x, z, bark + .13);
+      trees.push({ x, z, height, bark, kind });
+    }
   }
 
-  function rock(x, z, size) {
+  function rock(x, z, size, register = true) {
     const y = ground(x, z);
     const angle = random() * Math.PI;
     const color = [.43 + random() * .09, .46, .43];
@@ -1051,7 +1174,7 @@ function start() {
     sides(bottom, middle, color);
     sides(middle, top, color);
     cap(top, [x - size * .14, y + size * .88, z], color);
-    addObstacle(x, z, size * .83);
+    if (register) addObstacle(x, z, size * .83);
   }
 
   function box(x0, y0, z0, x1, y1, z1, color) {
@@ -1713,11 +1836,10 @@ function start() {
   placeTree(camp.cabinX - 27, camp.cabinZ + 9, 22.6, 'pine');
   placeTree(camp.cabinX + 29, camp.cabinZ + 15, 24.3, 'fir');
   for (let i = 0; i < 760; i++) {
-    const x = (random() - .5) * (mapSpan - 4);
-    const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 6 || trophyTrailGap(x, z) < 8 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
-        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24 || Math.hypot(x - trophySpring.x, z - trophySpring.z) < 26 ||
-        Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius + 2) continue;
+    const x = (random() - .5) * (2 * campAreaEdge - 4);
+    const z = (random() - .5) * (2 * campAreaEdge - 4);
+    if (Math.abs(x - trail(z)) < 6 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
+        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24) continue;
     const bank = shoreline(x, z, lake);
     if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
@@ -1730,8 +1852,8 @@ function start() {
 
   for (const tree of islandTrees) placeTree(tree.x, tree.z, tree.height);
   for (let sample = 0, planted = 0; sample < 1400 && planted < 145; sample++) {
-    const x = mix(-mapEdge + 8, mapEdge - 8, patchNoise(sample, 97));
-    const z = mix(mountainEdge + 8, mapEdge - 8, patchNoise(sample, 53));
+    const x = mix(-campAreaEdge + 8, campAreaEdge - 8, patchNoise(sample, 97));
+    const z = mix(Math.max(-campAreaEdge, mountainEdge) + 8, campAreaEdge - 8, patchNoise(sample, 53));
     const cover = woodlandCover(x, z);
     if (cover < .33 || patchNoise(sample, 72) > cover * .79 ||
         shoreline(x, z, lake) < 5 || Math.abs(x - trail(z)) < 7 ||
@@ -1741,32 +1863,27 @@ function start() {
     placeTree(x, z, size < .64 ? mix(6.4, 18, size / .64) : mix(standTreeHeight, 31, (size - .64) / .36));
     planted++;
   }
-  for (const [x, z, size] of [[-6, -5, 1.2], [-2, -7, 1.6], [.8, -7.3, 2.5], [3.6, -6.9, 1.7],
-    [8.3, 1.9, .85], [5.7, 5.0, .74], [-8.1, 2.6, .91]]) {
-    placeRock(trophySpring.x + x, trophySpring.z + z, size);
+  if (forestMap) {
+    for (let z = -campAreaEdge + 7; z < campAreaEdge - 7; z += 15) {
+      for (let x = -campAreaEdge + 7; x < campAreaEdge - 7; x += 15) {
+        const px = x + (patchNoise(x, z) - .5) * 10;
+        const pz = z + (patchNoise(z, x) - .5) * 10;
+        if (shoreline(px, pz, lake) < 6 || shoreline(px, pz, grassField) < 1 || backcountryTrailGap(px, pz) < 8 ||
+            Math.abs(px - trail(pz)) < 7 || Math.hypot(px - camp.cabinX, pz - camp.cabinZ) < 36 ||
+            patchNoise(px - 19, pz + 13) > forestCover(px, pz) ||
+            obstacles.some(other => Math.abs(px - other.x) < 4 && Math.abs(pz - other.z) < 4)) continue;
+        placeTree(px, pz, mix(8, 27, patchNoise(px + 17, pz - 3)));
+      }
+    }
   }
-  for (let sample = 0, planted = 0; sample < 170 && planted < 25; sample++) {
-    const x = -353 + patchNoise(sample, 111) * 103;
-    const z = -198 + patchNoise(sample, 131) * 86;
-    if (valleyCover(x, z) < .12 || Math.abs(x - trail(z)) < 7 || trophyTrailGap(x, z) < 8 ||
-        Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius ||
-        shoreline(x, z, trophySpring) < 4 || obstacles.some(other => Math.hypot(x - other.x, z - other.z) < 4.2 + other.radius)) continue;
-    const size = patchNoise(sample, 173);
-    placeTree(x, z, mix(8, 25, size), size < .34 ? 'birch' : size < .66 ? 'oak' : 'pine');
-    planted++;
-  }
-  function valleyTrailMarker(x, z) {
+  function trailMarker(x, z) {
     const y = ground(x, z);
     box(x - .12, y - .1, z - .12, x + .12, y + 1.07, z + .12, [.38, .25, .14]);
     box(x - .27, y + .79, z - .20, x + .27, y + 1.16, z + .20, [.38, .80, .52]);
   }
-  for (const z of [357, 287, 217, 147, 77, 7, -63, trophyTrailFork]) {
+  for (let z = 357; z >= lionTrailSites.at(-1); z -= 70) {
     const x = trail(z) - 3.1;
-    placeScenery(x, z, () => valleyTrailMarker(x, z));
-  }
-  for (const z of [-115, -128, -142]) {
-    const x = trophyTrailX(z) - 4.25;
-    placeScenery(x, z, () => valleyTrailMarker(x, z));
+    placeScenery(x, z, () => trailMarker(x, z));
   }
 
   function grass(x, z, size, blades, sample = random) {
@@ -1784,8 +1901,8 @@ function start() {
         [bx + dz * width, y, bz - dx * width], color);
     }
   }
-  for (let z = mountainEdge + 1; z < mapEdge - 2; z += 5.6) {
-    for (let x = -mapEdge + 2; x < mapEdge - 2; x += 5.6) {
+  for (let z = Math.max(-campAreaEdge, mountainEdge) + 1; z < campAreaEdge - 2; z += 5.6) {
+    for (let x = -campAreaEdge + 2; x < campAreaEdge - 2; x += 5.6) {
       const gx = x + (patchNoise(x, z) - .5) * 5.1;
       const gz = z + (patchNoise(z, x) - .5) * 5.1;
       if (shoreline(gx, gz, lake) < .3 || Math.abs(gx - trail(gz)) < 4.8 ||
@@ -1802,30 +1919,6 @@ function start() {
       }
     }
   }
-  for (let z = -201; z <= -110; z += 2.3) {
-    for (let x = -355; x <= -247; x += 2.3) {
-      const gx = x + .85 * (patchNoise(z, x) - .5), gz = z + .85 * (patchNoise(x, z) - .5);
-      const cover = valleyCover(gx, gz);
-      const choice = patchNoise(gx, gz + 17);
-      if (cover < .11 || trophyTrailGap(gx, gz) < 5.9 || Math.abs(gx - trail(gz)) < 4.9 ||
-          (shoreline(gx, gz, trophySpring) < 1.2 && ground(gx, gz) < trophySpring.level + .17) ||
-          choice > .43 + cover * .51) continue;
-      placeScenery(gx, gz, () => {
-        let salt = 0;
-        grass(gx, gz, .43 + cover * .4, 5, () => patchNoise(gx + ++salt * .39, gz + salt * .67));
-        if (choice < .12) {
-          const y = ground(gx, gz);
-          const color = choice < .055 ? [.91, .74, .31] : [.68, .42, .84];
-          for (const [dx, dz, h] of [[-.2, .1, .38], [.18, -.09, .51]]) {
-            const cx = gx + dx, cz = gz + dz;
-            triangle([cx - .04, y, cz], [cx + .05, y, cz], [cx, y + h, cz], [.28, .49, .20]);
-            cap(ring(cx, y + h, cz, .12, 5, .8), [cx, y + h + .05, cz], color);
-          }
-        }
-      });
-    }
-  }
-
   const worldSections = [...sectors.values()];
   const worldData = new Float32Array(worldSections.reduce((length, section) => length + section.data.length, 0));
   let sectionOffset = 0;
@@ -1848,6 +1941,112 @@ function start() {
   }
   sectors.clear();
   const worldBuffer = upload(worldData);
+  const backcountryTileSize = 64;
+  const backcountryTiles = new Map();
+  let backcountryCenter = '';
+  let backcountryQueue = [];
+  let loadedBackcountry = [];
+  const tileIndex = coordinate => Math.floor((coordinate + mapEdge) / backcountryTileSize);
+  const tileKey = (col, row) => `${col},${row}`;
+
+  // Register scenery for movement and the map before loading its nearby meshes.
+  for (let z = -mapEdge; z < mapEdge; z += backcountryTileSize) {
+    for (let x = -mapEdge; x < mapEdge; x += backcountryTileSize) {
+      const cx = x + backcountryTileSize / 2, cz = z + backcountryTileSize / 2;
+      if (Math.max(Math.abs(cx), Math.abs(cz)) < campAreaEdge) continue;
+      const center = [cx, ground(cx, cz), cz];
+      const props = [];
+      for (let dz = 8; dz < backcountryTileSize; dz += 16) {
+        for (let dx = 8; dx < backcountryTileSize; dx += 16) {
+          const px = x + dx + (patchNoise(x + dx, z + dz) - .5) * 12;
+          const pz = z + dz + (patchNoise(z + dz, x + dx) - .5) * 12;
+          const foothills = northFoothills(pz);
+          if ((!foothills && !forestMap) || backcountryTrailGap(px, pz) < 8) continue;
+          const choice = patchNoise(px - 11, pz + 19);
+          const cover = forestMap ? forestCover(px, pz) : woodlandCover(px, pz) * .34;
+          if (choice < cover && center[1] < 78) {
+            const height = mix(6.5, 26, patchNoise(px + 16, pz - 23));
+            const kind = forestMap && choice > .39 ? 'birch' : choice < .14 ? 'fir' : 'pine';
+            const bark = height * (kind === 'birch' ? .025 : .041);
+            const tree = { x: px, z: pz, height, kind, bark };
+            props.push(tree);
+            trees.push(tree);
+            addObstacle(px, pz, bark + .13);
+          } else if (choice > mix(.96, .73, foothills)) {
+            const size = mix(.8, 4.7, patchNoise(px + 43, pz - 9));
+            props.push({ x: px, z: pz, size });
+            addObstacle(px, pz, size * .83);
+          }
+        }
+      }
+      backcountryTiles.set(tileKey(tileIndex(cx), tileIndex(cz)), { x, z, center, props, markers: [] });
+    }
+  }
+  for (const route of backcountryRoutes) {
+    for (let step = route.from + 30; step < route.to - 10; step += 75) {
+      const [x, z] = route.point(step);
+      const tile = backcountryTiles.get(tileKey(tileIndex(x), tileIndex(z)));
+      if (!tile) continue;
+      const horizontal = route === backcountryRoutes[0];
+      tile.markers.push([x - (horizontal ? 0 : 4), z - (horizontal ? 4 : 0)]);
+    }
+  }
+
+  function buildBackcountryTile(tile) {
+    const previousSeed = seed;
+    seed = Math.floor(patchNoise(tile.x, tile.z) * 0x100000000);
+    tile.mesh = buildProp(() => {
+      for (let dz = 0; dz < backcountryTileSize; dz += grid) {
+        for (let dx = 0; dx < backcountryTileSize; dx += grid) landCell(tile.x + dx, tile.z + dz);
+      }
+      for (const prop of tile.props) {
+        if (prop.kind) growTree(prop.x, prop.z, prop.height, prop.kind, prop);
+        else rock(prop.x, prop.z, prop.size, false);
+      }
+      for (const [x, z] of tile.markers) trailMarker(x, z);
+      for (let dz = 3; dz < backcountryTileSize; dz += 6) {
+        for (let dx = 3; dx < backcountryTileSize; dx += 6) {
+          const x = tile.x + dx + mix(-2.8, 2.8, random());
+          const z = tile.z + dz + mix(-2.8, 2.8, random());
+          const cover = woodlandCover(x, z);
+          if (backcountryTrailGap(x, z) > 6 && random() < cover * mix(1.45, .54, northFoothills(z))) {
+            grass(x, z, mix(.28, .83, random()), 4);
+          }
+        }
+      }
+    });
+    seed = previousSeed;
+  }
+
+  function updateBackcountry(x, z) {
+    const col = tileIndex(x), row = tileIndex(z);
+    const center = tileKey(col, row);
+    if (backcountryCenter !== center) {
+      backcountryCenter = center;
+      const nearby = new Set();
+      for (let dz = -4; dz <= 4; dz++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          if (dx * dx + dz * dz > 20) continue;
+          const tile = backcountryTiles.get(tileKey(col + dx, row + dz));
+          if (tile) nearby.add(tile);
+        }
+      }
+      for (const tile of loadedBackcountry) {
+        if (nearby.has(tile)) continue;
+        gl.deleteBuffer(tile.mesh.buffer);
+        delete tile.mesh;
+      }
+      loadedBackcountry = loadedBackcountry.filter(tile => nearby.has(tile));
+      backcountryQueue = [...nearby].filter(tile => !tile.mesh).sort((a, b) =>
+        Math.hypot(a.center[0] - x, a.center[2] - z) - Math.hypot(b.center[0] - x, b.center[2] - z));
+    }
+    for (let built = 0; built < 3 && backcountryQueue.length; built++) {
+      const tile = backcountryQueue.shift();
+      buildBackcountryTile(tile);
+      loadedBackcountry.push(tile);
+    }
+  }
+
   const waterGrid = 8;
   for (let z = lake.z - lake.radiusZ - waterGrid; z < lake.z + lake.radiusZ + waterGrid; z += waterGrid) {
     for (let x = lake.x - lake.radiusX - waterGrid; x < lake.x + lake.radiusX + waterGrid; x += waterGrid) {
@@ -1861,8 +2060,6 @@ function start() {
       triangle(c, b, d, color);
     }
   }
-  const springRim = ring(trophySpring.x, trophySpring.level, trophySpring.z, 12.3, 26, .15, 10 / 12.3);
-  cap(springRim, [trophySpring.x, trophySpring.level, trophySpring.z], [.17, .56, .55]);
   const waterCount = vertices.length / 6;
   const waterBuffer = upload(vertices);
   vertices.length = 0;
@@ -1929,7 +2126,7 @@ function start() {
   let meadowQueue = [];
 
   function inMeadow(x, z) {
-    return z >= mountainEdge && Math.abs(x) < mapEdge - 1 && z < mapEdge - 1 &&
+    return z >= mountainEdge && Math.abs(x) < campAreaEdge - 1 && z < campAreaEdge - 1 &&
       shoreline(x, z, lake) > 1.4 && Math.abs(x - trail(z)) > 4.7 &&
       (Math.abs(x - camp.cabinX) > 15 || Math.abs(z - camp.cabinZ) > 16);
   }
@@ -1938,7 +2135,8 @@ function start() {
     const x = col * meadowTileSize, z = row * meadowTileSize;
     const count = 19, space = meadowTileSize / count;
     const center = [x + meadowTileSize / 2, ground(x + meadowTileSize / 2, z + meadowTileSize / 2) + .5, z + meadowTileSize / 2];
-    if (z + meadowTileSize < mountainEdge || shoreline(center[0], center[2], lake) < -20) {
+    if (z + meadowTileSize < mountainEdge || Math.max(Math.abs(center[0]), Math.abs(center[2])) > campAreaEdge + meadowTileSize
+        || shoreline(center[0], center[2], lake) < -20) {
       return { buffer: null, count: 0, center };
     }
     const mesh = buildProp(() => {
@@ -2042,29 +2240,56 @@ function start() {
   }
 
   const mapSize = terrainMap.width;
-  const mapX = x => (x / mapSpan + .5) * mapSize;
-  const mapZ = z => (z / mapSpan + .5) * mapSize;
-  let mapArtwork;
+  const mapScaleButton = document.querySelector('#map-scale');
+  const mapTitle = document.querySelector('#map-title');
+  const mapDestination = document.querySelector('#map-destination');
+  const travelButton = document.querySelector('#map-travel-button');
+  const travelStatus = document.querySelector('#travel-status');
+  const lakeName = originalMap ? 'Lake' : forestMap ? 'Forest Pond' : 'Big Lake';
+  mapTitle.textContent = mapNames[mapId];
+  mapDestination.value = mapId;
+  travelButton.disabled = true;
+  let showCampMap = false;
+  const shownMapEdge = () => showCampMap ? campAreaEdge : mapEdge;
+  const mapPoint = coordinate => (coordinate / (shownMapEdge() * 2) + .5) * mapSize;
+  const mapArtworks = new Map();
+
+  mapScaleButton.addEventListener('click', () => {
+    showCampMap = !showCampMap;
+    mapTitle.textContent = showCampMap ? 'Camp area' : mapNames[mapId];
+    mapScaleButton.textContent = showCampMap ? 'Whole map' : 'Camp area';
+    drawMap();
+  });
 
   function paintMap() {
     const artwork = document.createElement('canvas');
     artwork.width = artwork.height = mapSize;
     const context = artwork.getContext('2d');
     const pixels = context.createImageData(mapSize, mapSize);
+    const edge = shownMapEdge();
+    const span = edge * 2;
+    const pixelStep = span / mapSize;
     for (let row = 0; row < mapSize; row += 2) {
-      const z = (row / mapSize - .5) * mapSpan;
+      const z = (row / mapSize - .5) * span;
       for (let col = 0; col < mapSize; col += 2) {
-        const x = (col / mapSize - .5) * mapSpan;
+        const x = (col / mapSize - .5) * span;
         const y = ground(x, z);
         const shore = shoreline(x, z, lake);
         const wet = shore < 2 && y < lake.level;
         const ridge = clamp(y / 52, 0, 1);
         const contour = y > 3 && Math.abs(y / 3.8 - Math.round(y / 3.8)) < .067;
-        const light = clamp(3 + (y - ground(x - 1.35, z - 1.35)) * 23, -16, 17);
+        const light = clamp((y - ground(x - pixelStep, z - pixelStep)) / pixelStep * 31, -37, 32);
         const depth = clamp((lake.level - y) / 4.8, 0, 1);
         let rgb = z < mountainEdge
           ? [90 + ridge * 76, 94 + ridge * 63, 83 + ridge * 65]
           : [106 + ridge * 36, 128 + ridge * 24, 76 + ridge * 19];
+        const outside = clamp((Math.max(Math.abs(x), Math.abs(z)) - campAreaEdge) / 115, 0, 1);
+        if (outside) {
+          const foothills = northFoothills(z);
+          rgb = plainsMapColor.map((value, i) => mix(rgb[i], mix(value, foothillsMapColor[i], foothills) + ridge * 52, outside));
+        }
+        const cover = forestCover(x, z);
+        if (cover) rgb = rgb.map((channel, i) => mix(channel, [53, 95, 59][i], cover * .9));
         if (shoreline(x, z, island) < -1) rgb = [76, 108, 66];
         if (shoreline(x, z, grassField) < 0) {
           const grain = patchNoise(col, row) * 12;
@@ -2086,9 +2311,28 @@ function start() {
     }
     context.putImageData(pixels, 0, 0);
 
+    const mapX = mapPoint, mapZ = mapPoint;
+    context.beginPath();
+    for (const route of backcountryRoutes) {
+      const [startX, startZ] = route.point(route.from);
+      context.moveTo(mapX(startX), mapZ(startZ));
+      for (let step = route.from + 4; step <= route.to; step += 4) {
+        const [x, z] = route.point(step);
+        context.lineTo(mapX(x), mapZ(z));
+      }
+    }
+    context.strokeStyle = '#423f32';
+    context.lineWidth = 4.8;
+    context.stroke();
+    context.strokeStyle = '#e1c893';
+    context.lineWidth = 2.4;
+    context.setLineDash([4, 4]);
+    context.stroke();
+    context.setLineDash([]);
+
     context.beginPath();
     let onDryTrail = false;
-    for (let z = -mapEdge; z <= camp.z + 2; z++) {
+    for (let z = -campAreaEdge; z <= camp.z + 2; z++) {
       const x = trail(z);
       const dry = shoreline(x, z, lake) >= 2 || ground(x, z) >= lake.level;
       if (dry && onDryTrail) context.lineTo(mapX(x), mapZ(z));
@@ -2104,20 +2348,21 @@ function start() {
     context.stroke();
     context.setLineDash([]);
 
-    context.beginPath();
-    context.moveTo(mapX(trail(camp.z)), mapZ(camp.z));
-    for (let z = camp.z - 1; z > trophyTrailFork; z -= 2) {
-      context.lineTo(mapX(trail(z)), mapZ(z));
+    if (originalMap) {
+      context.beginPath();
+      context.moveTo(mapX(trail(camp.z)), mapZ(camp.z));
+      for (let z = camp.z - 1; z >= lionTrailSites.at(-1); z--) {
+        context.lineTo(mapX(trail(z)), mapZ(z));
+      }
+      context.strokeStyle = '#a3dfaf';
+      context.lineWidth = 3.2;
+      context.stroke();
     }
-    for (let z = trophyTrailFork; z >= trophyTrailEnd; z -= 1) {
-      context.lineTo(mapX(trophyTrailX(z)), mapZ(z));
-    }
-    context.strokeStyle = '#a3dfaf';
-    context.lineWidth = 3.2;
-    context.stroke();
 
     for (const tree of trees) {
-      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / mapSpan * mapSize * .27;
+      if (Math.max(Math.abs(tree.x), Math.abs(tree.z)) > edge) continue;
+      if (forestMap && !showCampMap && patchNoise(tree.x, tree.z) < .77) continue;
+      const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / span * mapSize * .27;
       context.fillStyle = '#253f30';
       context.beginPath();
       context.arc(x + 1, z + 1, size, 0, Math.PI * 2);
@@ -2128,9 +2373,9 @@ function start() {
       context.fill();
     }
 
-    function label(text, x, z) {
+    function label(text, x, z, size = 24) {
       context.textAlign = 'center';
-      context.font = 'bold 24px system-ui, sans-serif';
+      context.font = `bold ${size}px system-ui, sans-serif`;
       context.lineJoin = 'round';
       context.lineWidth = 5.5;
       context.strokeStyle = '#182822';
@@ -2138,28 +2383,35 @@ function start() {
       context.strokeText(text, mapX(x), mapZ(z));
       context.fillText(text, mapX(x), mapZ(z));
     }
-    label('Wooded island', island.x, island.z);
-    label('Lake', 42, 197);
-    label('Lakeside plains', 230, 283);
+    label('N ↑', -edge + span * .058, -edge + span * .121, 21);
+    if (!showCampMap) {
+      if (originalMap) label('North Peak Range', 70, -906, 22);
+      label(forestMap ? 'West Woods' : 'Western Plains', -841, 12, 22);
+      label(forestMap ? 'East Woods' : 'Eastern Plains', 849, 46, 22);
+      label(forestMap ? 'South Woods' : 'Southern Plains', 29, 927, 22);
+      label(lakeName, lake.x, lake.z, 19);
+      context.fillStyle = '#ffcf67';
+      context.fillRect(mapX(camp.cabinX) - 4, mapZ(camp.cabinZ) - 4, 8, 8);
+      label('Camp', camp.cabinX - 78, camp.cabinZ + 105, 19);
+      return artwork;
+    }
+    if (island) {
+      label('Wooded island', island.x, island.z);
+      label(lakeName, 42, 197);
+    } else {
+      label(lakeName, lake.x, lake.z);
+    }
     label('Deer meadow', grassField.x, grassField.z);
-    label('Mountains', 102, -301);
-    const lionTrailMarkerZ = lionTrailSites[2];
-    context.fillStyle = '#e0b481';
-    context.beginPath();
-    context.arc(mapX(trail(lionTrailMarkerZ)), mapZ(lionTrailMarkerZ), 5, 0, Math.PI * 2);
-    context.fill();
-    label('Lion trail', trail(lionTrailMarkerZ) + 67, lionTrailMarkerZ - 5);
-    label('N ↑', -mapEdge + 32, -mapEdge + 34);
-    context.fillStyle = '#8de0d4';
-    context.beginPath();
-    context.arc(mapX(trophySpring.x), mapZ(trophySpring.z), 6, 0, Math.PI * 2);
-    context.fill();
-    label('Trophy Spring', trophySpring.x + 49, trophySpring.z - 29);
-    context.fillStyle = '#ffcf67';
-    context.beginPath();
-    context.arc(mapX(trophyGrove.x), mapZ(trophyGrove.z), 6, 0, Math.PI * 2);
-    context.fill();
-    label('Trophy Grove', trophyGrove.x + 106, trophyGrove.z + 5);
+    if (originalMap) {
+      label('Lakeside plains', 230, 283);
+      label('Mountains', 102, -301);
+      const lionTrailMarkerZ = lionTrailSites[2];
+      context.fillStyle = '#e0b481';
+      context.beginPath();
+      context.arc(mapX(trail(lionTrailMarkerZ)), mapZ(lionTrailMarkerZ), 5, 0, Math.PI * 2);
+      context.fill();
+      label('Lion trail', trail(lionTrailMarkerZ) + 67, lionTrailMarkerZ - 5);
+    }
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
     label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
@@ -2167,10 +2419,20 @@ function start() {
   }
 
   function drawMap() {
-    mapArtwork ??= paintMap();
+    if (!mapArtworks.has(showCampMap)) mapArtworks.set(showCampMap, paintMap());
     const context = terrainMap.getContext('2d');
-    context.drawImage(mapArtwork, 0, 0);
-    if (supplies.camp) {
+    const mapX = mapPoint, mapZ = mapPoint;
+    const edge = shownMapEdge();
+    const onMap = ({ x, z }) => Math.max(Math.abs(x), Math.abs(z)) <= edge;
+    context.drawImage(mapArtworks.get(showCampMap), 0, 0);
+    if (showCampMap && !onMap(player)) {
+      context.font = 'bold 19px system-ui';
+      context.fillStyle = '#182822';
+      context.fillRect(12, 40, 232, 31);
+      context.fillStyle = '#fff1cc';
+      context.fillText('You’re outside camp area', 21, 62);
+    }
+    if (supplies.camp && onMap(supplies.camp)) {
       const x = mapX(supplies.camp.x), z = mapZ(supplies.camp.z);
       context.beginPath();
       context.moveTo(x, z - 7);
@@ -2187,7 +2449,7 @@ function start() {
       context.fillText('Camp', x + 9, z - 7);
     }
     const friend = online?.friend;
-    if (friend?.name) {
+    if (friend?.name && onMap(friend)) {
       const x = mapX(friend.x), z = mapZ(friend.z);
       context.beginPath();
       context.arc(x, z, 5.5, 0, Math.PI * 2);
@@ -2200,7 +2462,8 @@ function start() {
       context.font = 'bold 13px system-ui';
       context.fillText(friend.name, x + 9, z - 7);
     }
-    const x = mapX(player.x), z = mapZ(player.z);
+    if (!onMap(player)) return;
+    const x = clamp(mapX(player.x), 17, mapSize - 17), z = clamp(mapZ(player.z), 17, mapSize - 17);
     context.save();
     context.translate(x, z);
     context.rotate(player.yaw);
@@ -2578,9 +2841,8 @@ function start() {
 
   const habitats = {
     mountainPath: { label: 'Mountain path only', rarity: 'Rare' },
-    lakeIsland: { label: 'Lake island', rarity: 'Uncommon' },
-    lakePlains: { label: 'Lakeside plains', rarity: 'Common' },
-    trophyGrove: { label: 'Trophy Grove', rarity: 'Legendary' }
+    lakeIsland: { label: originalMap ? 'Lake island' : forestMap ? 'Pine woods' : 'Open plains', rarity: 'Uncommon' },
+    lakePlains: { label: 'Lakeside plains', rarity: 'Common' }
   };
   const regularAnimals = [
     { name: 'Mountain lion', habitat: habitats.mountainPath, points: 120, sizeCoins: 85, rarityCoins: 215, health: 110, speed: 74, alertness: 94, build: mountainLion, fieldScale: .56, center: [-.48, .94, 0], distance: 6.4, stage: 2.85 },
@@ -2593,13 +2855,13 @@ function start() {
     { name: 'Raccoon', habitat: habitats.lakePlains, points: 30, sizeCoins: 25, health: 35, speed: 23, alertness: 74, build: raccoon, fieldScale: .23, center: [-.45, .60, 0], distance: 5.2, stage: 2.44 }
   ];
   const trophyAnimals = [
-    { species: 'Elk', antlerPoints: 15, points: 500, sizeCoins: 1800, health: 275, speed: 92, fieldScale: 1.28, spawn: [-14, 7] },
-    { species: 'Moose', antlerPoints: 18, points: 650, sizeCoins: 2200, health: 330, speed: 84, fieldScale: 1.54, spawn: [13, -8] },
-    { species: 'Deer', antlerPoints: 12, points: 350, sizeCoins: 1250, health: 195, speed: 96, fieldScale: .96, spawn: [-4, 15] }
+    { species: 'Elk', antlerPoints: 15, points: 500, sizeCoins: 1800, health: 275, speed: 92, fieldScale: 1.28, spawn: [-104, -87] },
+    { species: 'Moose', antlerPoints: 18, points: 650, sizeCoins: 2200, health: 330, speed: 84, fieldScale: 1.54, spawn: [99, -110] },
+    { species: 'Deer', antlerPoints: 12, points: 350, sizeCoins: 1250, health: 195, speed: 96, fieldScale: .96, spawn: [203, 291] }
   ].map(trophy => {
     const base = regularAnimals.find(animal => animal.name === trophy.species);
     return {
-      ...base, ...trophy, name: `Trophy ${base.name}`, habitat: habitats.trophyGrove,
+      ...base, ...trophy, name: `Trophy ${base.name}`, rarity: 'Legendary',
       antlerRange: undefined, rarityCoins: 0, distance: base.distance * .82, alertness: 98
     };
   });
@@ -2637,15 +2899,15 @@ function start() {
   }
   const gear = [
     { name: 'Winchester Model 70', variant: '.243 Win / .308 Win', focus: 60, bonus: 25, noise: 64, perk: 'Highlights the next trail marker in gold.' },
-    { name: 'Remington 700', variant: '.243 Win / .308 Win', focus: 76, bonus: 31, noise: 76, perk: 'Keeps discovered tracks visible a little longer.' },
-    { name: 'Marlin 336', variant: '.30-30 Win', focus: 54, bonus: 47, noise: 70, perk: 'Adds bonus coins for completing a lakeside track set.' },
-    { name: 'Winchester Model 94', variant: '.30-30 Win', focus: 61, bonus: 56, noise: 58, perk: 'Adds a bonus for discovering a new trail.' },
-    { name: 'AR-15', variant: '.223 Rem / 6.5 Grendel', focus: 68, bonus: 47, noise: 82, perk: 'Adds a waypoint for the last tracks you found.' },
-    { name: 'Browning X-Bolt', variant: '.30-06 Springfield / .300 Win Mag', focus: 81, bonus: 58, noise: 84, perk: 'Makes trail markers glow softly through fog.' },
-    { name: 'Tikka T3x', variant: '.30-06 Springfield / .300 Win Mag', focus: 89, bonus: 48, noise: 61, perk: 'Extends the time to finish a tracking challenge.' },
-    { name: 'Marlin 1895', variant: '.45-70 Government', focus: 65, bonus: 75, noise: 92, perk: 'Adds a coin bonus for finishing a mountain trail.' },
+    { name: 'Remington 700', variant: '.243 Win / .308 Win', zoom: 3, finish: 'composite', focus: 76, bonus: 31, noise: 76, perk: 'Keeps discovered tracks visible a little longer.' },
+    { name: 'Marlin 336', variant: '.30-30 Win', zoom: 2, focus: 54, bonus: 47, noise: 70, perk: 'Adds bonus coins for completing a lakeside track set.' },
+    { name: 'Winchester Model 94', variant: '.30-30 Win', zoom: 2, focus: 61, bonus: 56, noise: 58, perk: 'Adds a bonus for discovering a new trail.' },
+    { name: 'AR-15', variant: '.223 Rem / 6.5 Grendel', zoom: 3, finish: 'composite', focus: 68, bonus: 47, noise: 82, perk: 'Adds a waypoint for the last tracks you found.' },
+    { name: 'Browning X-Bolt', variant: '.30-06 Springfield / .300 Win Mag', zoom: 4, thermal: true, finish: 'composite', focus: 81, bonus: 58, noise: 84, perk: 'Wildlife glows when you zoom in at night.' },
+    { name: 'Tikka T3x', variant: '.30-06 Springfield / .300 Win Mag', zoom: 5, finish: 'composite', focus: 89, bonus: 48, noise: 61, perk: 'Extends the time to finish a tracking challenge.' },
+    { name: 'Marlin 1895', variant: '.45-70 Government', zoom: 3, focus: 65, bonus: 75, noise: 92, perk: 'Adds a coin bonus for finishing a mountain trail.' },
     { name: 'Remington 870', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 58, bonus: 77, noise: 94, perk: 'Awards bonus coins for finding tracks in different habitats.' },
-    { name: 'Mossberg 500', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', focus: 70, bonus: 69, noise: 88, perk: 'Marks the last explored lakeside route on your map.' },
+    { name: 'Mossberg 500', kind: 'shotgun', variant: '12-Gauge with Buckshot / Slugs', finish: 'composite', focus: 70, bonus: 69, noise: 88, perk: 'Marks the last explored lakeside route on your map.' },
     { name: 'CVA Accura', kind: 'muzzleloader', variant: '.50 Cal Muzzleloader', focus: 78, bonus: 84, noise: 100, perk: 'Adds a bonus for completing a full track collection.' },
     { name: 'Compound Bow', kind: 'bow', focus: 84, bonus: 81, noise: 24, perk: 'Boosts your bonus as you complete a trail streak.' },
     { name: 'Crossbow', kind: 'crossbow', focus: 93, bonus: 88, noise: 34, perk: 'Keeps a trail streak active for extra time.' }
@@ -2656,21 +2918,22 @@ function start() {
   }
   const motorcycleGear = 'Thunder Drum';
   gear.push(
-    { name: motorcycleGear, kind: 'heavy', variant: 'Heavy blaster', damage: 88, focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Shoot to launch 25 amber rounds in five seconds.' },
-    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', damage: 118, focus: 100, bonus: 60, noise: 75, perk: 'Press Enter or tap Zoom 6× to see across the forest.' }
+    { name: motorcycleGear, kind: 'heavy', variant: 'Heavy blaster', damage: 88, focus: 55, bonus: 40, noise: 100, perk: 'Hold the mouse button, F, or Hold Fire to fire 15 amber rounds per second.' },
+    { name: 'Pinewatch Sniper', kind: 'sniper', variant: 'Long-zoom rifle', thermal: true, finish: 'composite', damage: 118, focus: 100, bonus: 60, noise: 75, perk: 'The long-range scope highlights wildlife at night.' }
   );
   const maxGearDamage = Math.max(...gear.map(item => item.damage));
   const gearByName = new Map(gear.map(item => [item.name, item]));
   const starterGear = gear[0].name;
   const equipment = {
-    rifle: { supply: 'ammo', unit: 'rounds', cooldown: .34 },
-    heavy: { supply: 'ammo', unit: 'rounds', cooldown: .2, automatic: true },
+    rifle: { supply: 'ammo', unit: 'rounds', cooldown: .34, zoom: 2.5 },
+    heavy: { supply: 'ammo', unit: 'rounds', cooldown: 1 / 15, automatic: true, zoom: 2 },
     sniper: { supply: 'ammo', unit: 'rounds', cooldown: .65, zoom: 6 },
-    shotgun: { supply: 'ammo', unit: 'rounds', cooldown: .46 },
-    muzzleloader: { supply: 'ammo', unit: 'rounds', cooldown: .61 },
-    bow: { supply: 'arrows', unit: 'arrows', cooldown: .48 },
-    crossbow: { supply: 'bolts', unit: 'bolts', cooldown: .51 }
+    shotgun: { supply: 'ammo', unit: 'rounds', cooldown: .46, zoom: 1.5 },
+    muzzleloader: { supply: 'ammo', unit: 'rounds', cooldown: .61, zoom: 2.5 },
+    bow: { supply: 'arrows', unit: 'arrows', cooldown: .48, zoom: 2 },
+    crossbow: { supply: 'bolts', unit: 'crossbow bolts', cooldown: .51, zoom: 2.5 }
   };
+  const gearZoom = item => item.zoom ?? equipment[item.kind ?? 'rifle'].zoom;
   const animalValues = regularAnimals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
@@ -2680,7 +2943,8 @@ function start() {
   const gearSignIn = document.querySelector('#gear-sign-in');
   const motorcycleBuy = document.querySelector('#motorcycle-buy');
   const motorcyclePrice = 400_000;
-  for (const [index, {name, variant, damage, focus, bonus, noise, perk}] of gear.entries()) {
+  for (const [index, itemGear] of gear.entries()) {
+    const { name, variant, damage, focus, bonus, noise, perk, thermal } = itemGear;
     const price = index === 0 ? 0 : Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
     const item = document.createElement('li');
     const heading = document.createElement('div');
@@ -2689,11 +2953,10 @@ function start() {
     const title = document.createElement('strong');
     title.textContent = name;
     details.append(title);
-    if (variant) {
-      const subtitle = document.createElement('small');
-      subtitle.textContent = variant;
-      details.append(subtitle);
-    }
+    const subtitle = document.createElement('small');
+    const scope = `${gearZoom(itemGear)}× zoom${thermal ? ' · Heat scope' : ''}`;
+    subtitle.textContent = variant ? `${variant} · ${scope}` : scope;
+    details.append(subtitle);
     const cost = document.createElement('span');
     cost.className = 'gun-price';
     cost.textContent = price ? `${price} coins` : 'Free starter';
@@ -2759,7 +3022,7 @@ function start() {
   const wildlife = packs.flatMap(pack => [0, 1, 2].map(slot =>
     makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack)
   ));
-  for (const [build, x, z] of [
+  const usualSpawns = [
     [bear, 78, 57], [elk, -102, 24], [moose, -29, -101],
     [deer, grassField.x - 10, grassField.z - 4], [deer, grassField.x + 11, grassField.z + 7],
     [fox, -139, 238], [raccoon, 92, 271],
@@ -2767,18 +3030,64 @@ function start() {
     [elk, 119, -68], [elk, -74, -88], [elk, -82, -81], [elk, -112, 33],
     [moose, -18, 144], [moose, 117, 91], [moose, 25, 118], [moose, 89, 54], [moose, -113, -34],
     [moose, -14, -119], [moose, 35, -67], [moose, 68, -110], [moose, -138, 69]
-  ]) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
-  for (const [slot, z] of lionTrailSites.entries()) {
-    wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z, slot));
+  ];
+  if (originalMap) {
+    for (const [build, x, z] of usualSpawns) wildlife.push(makeWildlife(regularByBuild.get(build), x, z));
+    for (const [slot, z] of lionTrailSites.entries()) {
+      wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z, slot));
+    }
   }
   const deerHerd = [[-23, -11], [-15, -8], [-8, -16], [-4, -5], [5, -13], [11, 0], [17, -11], [23, -3]]
     .map(([x, z], slot) => makeWildlife(regularByBuild.get(deer), grassField.x + x, grassField.z + z, slot));
   for (const creature of deerHerd) creature.herd = true;
   wildlife.push(...deerHerd);
   for (const animal of trophyAnimals) {
-    const [x, z] = animal.spawn;
-    wildlife.push(makeWildlife(animal, trophyGrove.x + x, trophyGrove.z + z));
+    const [x, z] = originalMap ? animal.spawn : animal.species === 'Elk' ? [-193, -441]
+      : animal.species === 'Moose' ? [270, -353] : [grassField.x + 48, grassField.z + 18];
+    wildlife.push(makeWildlife(animal, x, z));
   }
+  if (originalMap) {
+    for (const z of [-559, -731, -893, -1086]) wildlife.push(makeWildlife(regularByBuild.get(mountainLion), trail(z), z));
+  }
+  for (const [build, x, z] of [
+    [elk, -171, -602], [elk, -181, -612], [bear, 156, -758], [moose, -295, -983],
+    [elk, 426, -1061], [elk, 441, -1057], [fox, -733, -627], [bear, 812, -755],
+    [deer, -525, 316], [deer, -545, 322], [bear, -688, -22], [moose, -824, -224],
+    [fox, -892, 164], [elk, -969, 297], [elk, -985, 310], [raccoon, -1114, -342],
+    [deer, 511, 373], [deer, 524, 384], [elk, 677, 232], [elk, 692, 219],
+    [fox, 773, 359], [moose, 863, -404], [bear, 1012, -143], [deer, 1101, 455],
+    [deer, 41, 485], [deer, 53, 495], [elk, -92, 664], [elk, -107, 655],
+    [raccoon, 277, 582], [moose, 136, 825], [deer, -326, 958], [deer, -308, 968],
+    [bear, 415, 1046], [fox, -714, 768], [deer, 714, 871], [elk, -810, -992]
+  ]) {
+    const creature = makeWildlife(regularByBuild.get(build), x, z);
+    creature.backcountry = true;
+    wildlife.push(creature);
+  }
+  for (const pack of [{ x: -759, z: 338, phase: 1.4 }, { x: 754, z: 693, phase: 2.5 }]) {
+    for (let slot = 0; slot < 3; slot++) {
+      const creature = makeWildlife(regularByBuild.get(wolf), pack.x + slot * 2.4, pack.z + (slot % 2) * 2.6, slot, pack);
+      creature.backcountry = true;
+      wildlife.push(creature);
+    }
+  }
+
+  function shorePoint(shape, angle, offset) {
+    const x = Math.cos(angle) * shape.radiusX, z = Math.sin(angle) * shape.radiusZ;
+    const radius = Math.hypot(x, z);
+    return { x: shape.x + x * (1 + offset / radius), z: shape.z + z * (1 + offset / radius), angle };
+  }
+
+  const shoreSpecies = originalMap ? [deer, raccoon, fox, deer, raccoon, deer]
+    : [deer, moose, elk, raccoon, deer, bear, elk, deer, moose, fox, deer, elk, raccoon, deer, moose, fox, deer, elk];
+  const shoreVisitors = shoreSpecies.map((build, index) => {
+    const angle = originalMap ? .20 + index * .51 : index * Math.PI * 2 / shoreSpecies.length + .24;
+    const { x, z } = shorePoint(lake, angle, 13 + index % 4 * 7);
+    const creature = makeWildlife(regularByBuild.get(build), x, z, index);
+    wildlife.push(creature);
+    return creature;
+  });
+  const drinkingSpots = [];
   let herdPresent = false;
   let meadowVisited = false;
   const friendMesh = buildProp(() => {
@@ -2795,7 +3104,8 @@ function start() {
       animal, x, z, homeX: x, homeZ: z, strength,
       scale: animal.fieldScale * (animal.species ? 1 : mix(.94, 1.06, patchNoise(x + 17, z - 23))),
       endurance: strength, slot, pack,
-      yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z, legInjury: false,
+      yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeAge: 0, fleeX: x, fleeZ: z, legInjury: false,
+      swervePhase: patchNoise(x + 71, z + 3) * 2 * Math.PI, drinkRest: 5 + patchNoise(z + 13, x) * 20, drinkTime: 0, drinkPose: 0,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
       sightCheck: patchNoise(x, -z) * .12, moving: false
     };
@@ -2850,6 +3160,10 @@ function start() {
     statList.append(entry);
   }
   const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .trail-actions, .sound-tracker');
+  const touchTools = document.querySelector('.touch-tools');
+  const trailActions = document.querySelector('.trail-actions');
+  const fullscreenButton = document.querySelector('#fullscreen');
+  const fullscreenStatus = document.querySelector('#fullscreen-status');
   const onlineButton = document.querySelector('#online-play');
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
@@ -2869,6 +3183,7 @@ function start() {
   const gearShop = document.querySelector('#gear-shop');
   const sleepButton = document.querySelector('#sleep');
   const scopeMask = document.querySelector('.scope-mask');
+  const scopeReadout = document.querySelector('#scope-readout');
   const scopeButton = document.querySelector('#scope');
   const binocularMask = document.querySelector('.binocular-mask');
   const binocularButton = document.querySelector('#binoculars');
@@ -2910,6 +3225,7 @@ function start() {
   const lastNicknameKey = 'hunting-last-nickname';
   const legacyOwnerKey = 'hunting-legacy-owner';
   const legacyGuestSaveKey = 'hunting-guest-save';
+  const mapTravelKey = 'hunting-map-travel';
   const sessionSaves = new Map();
   const legacySave = readAccountSave(legacySaveKey);
   let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
@@ -2945,12 +3261,13 @@ function start() {
   let footDistance = 0;
   let noiseRefresh = 0;
   let heardTime = 0;
-  let heardDirection = '';
+  let heardPosition = null;
   let heardMessage = '';
   let heardReply = false;
   let ownSound = '';
   let ownSoundTime = 0;
   const soundMeter = document.querySelector('.sound-meter');
+  const noiseValue = document.querySelector('#noise-value');
   const ownSoundStatus = document.querySelector('#own-sound');
   const soundStatus = document.querySelector('#sound-status');
   let daylight = .20;
@@ -2985,11 +3302,50 @@ function start() {
   let paused = false;
   const touchMode = matchMedia('(any-pointer: coarse), (pointer: coarse)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+  const fullscreenRoot = document.documentElement;
+  const enterFullscreen = fullscreenRoot.requestFullscreen ?? fullscreenRoot.webkitRequestFullscreen;
+  const exitFullscreen = document.exitFullscreen ?? document.webkitExitFullscreen;
+  const activeFullscreen = () => document.fullscreenElement ?? document.webkitFullscreenElement;
+  function syncFullscreen() {
+    const label = activeFullscreen() ? 'Exit full screen' : 'Full screen';
+    fullscreenButton.setAttribute('aria-label', label);
+    fullscreenButton.title = label;
+    fullscreenButton.hidden = !enterFullscreen || !(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    fullscreenStatus.hidden = true;
+  }
+  fullscreenButton.addEventListener('click', async () => {
+    try {
+      if (activeFullscreen()) await exitFullscreen?.call(document);
+      else await enterFullscreen.call(fullscreenRoot);
+      syncFullscreen();
+    } catch {
+      fullscreenStatus.textContent = 'Use the studio’s ⛶ Full screen button to open HUNTING on its own.';
+      fullscreenStatus.hidden = false;
+    }
+  });
+  document.addEventListener('fullscreenchange', syncFullscreen);
+  document.addEventListener('webkitfullscreenchange', syncFullscreen);
+  syncFullscreen();
+
+  function syncTouchTools() {
+    const fieldVisible = !showingMap && !showingAnimals;
+    document.body.dataset.field = String(fieldVisible);
+    touchTools.hidden = !touchMode.matches || !fieldVisible;
+  }
+
   const updateTouchMode = () => {
     document.body.dataset.touch = touchMode.matches;
     if (!touchMode.matches) resetJoystick();
+    if (touchMode.matches) touchTools.append(callButton, scopeButton, binocularButton, standButton, pitchButton);
+    else {
+      for (const button of [callButton, pitchButton, standButton]) trailActions.insertBefore(button, nightButton);
+      trailActions.insertBefore(scopeButton, motorcycleButton);
+      trailActions.insertBefore(binocularButton, motorcycleButton);
+    }
+    syncTouchTools();
     tentButton.textContent = touchMode.matches ? 'Grab tent kit' : 'Grab tent kit (G)';
-    callButton.textContent = touchMode.matches ? 'Call animals' : 'Call animals (H)';
+    callButton.textContent = touchMode.matches ? 'Call' : 'Call animals (H)';
     binocularButton.textContent = touchMode.matches ? 'Binoculars' : 'Binoculars (Q)';
     syncStandButton();
     syncDoorLabel();
@@ -3075,6 +3431,7 @@ function start() {
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
+    syncTouchTools();
     syncCampButtons();
     syncStandButton();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
@@ -3097,6 +3454,7 @@ function start() {
     noiseLevel = 0;
     footDistance = 0;
     heardTime = 0;
+    heardPosition = null;
     ownSoundTime = 0;
     activeCall = null;
     callButton.disabled = false;
@@ -3126,6 +3484,32 @@ function start() {
   }
 
   mapButton.addEventListener('click', toggleMap);
+  mapDestination.addEventListener('change', () => {
+    travelButton.disabled = mapDestination.value === mapId;
+    travelStatus.hidden = true;
+  });
+  document.querySelector('#map-travel').addEventListener('submit', event => {
+    event.preventDefault();
+    const destination = mapDestination.value;
+    if (!Object.hasOwn(mapNames, destination) || destination === mapId) return;
+    if (online || onlineButton.disabled) {
+      travelStatus.textContent = 'Leave online play before traveling.';
+      travelStatus.hidden = false;
+      return;
+    }
+    saveSupplies();
+    try {
+      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies }));
+    } catch {
+      travelStatus.textContent = 'This browser blocked the travel save. Try Full screen to switch maps.';
+      travelStatus.hidden = false;
+      return;
+    }
+    const url = new URL(window.location.href);
+    if (destination === 'island') url.searchParams.delete('map');
+    else url.searchParams.set('map', destination);
+    window.location.replace(url);
+  });
 
   function syncGear() {
     const signedIn = Boolean(supplies.nickname);
@@ -3242,13 +3626,18 @@ function start() {
     const ownedGear = [starterGear, ...(Array.isArray(saved?.ownedGear) ? saved.ownedGear.filter(name => gearByName.has(name))
       : gearByName.has(saved?.equipped) ? [saved.equipped] : [])];
     const oldCamps = Array.isArray(saved?.camps) ? saved.camps : [];
-    const site = saved?.camp ?? oldCamps.find(site => Number.isFinite(site?.x) && Number.isFinite(site?.z));
-    const hasCamp = Number.isFinite(site?.x) && Number.isFinite(site?.z);
+    const mapCamps = {};
+    for (const name of Object.keys(mapNames)) {
+      const site = saved?.mapCamps?.[name] ?? (name === 'island' && !saved?.mapCamps
+        ? saved?.camp ?? oldCamps.find(site => Number.isFinite(site?.x) && Number.isFinite(site?.z)) : null);
+      if (Number.isFinite(site?.x) && Number.isFinite(site?.z)) mapCamps[name] = { x: site.x, z: site.z };
+    }
     return {
       nickname, coinCode, coins: count(saved?.coins, 50), points: count(saved?.points, 0),
       ammo: saved?.starterKit === true ? count(saved.ammo, starterRounds) : Math.max(count(saved?.ammo, 0), starterRounds),
       arrows: count(saved?.arrows, quiverPack.arrows), bolts: count(saved?.bolts, quiverPack.bolts), starterKit: true,
-      tentKit: saved?.tentKit === true || count(saved?.tents, 0) > 0 || hasCamp, camp: hasCamp ? restoreCamp(site) : null,
+      tentKit: saved?.tentKit === true || count(saved?.tents, 0) > 0 || Object.keys(mapCamps).length > 0,
+      camp: mapCamps[mapId] ? restoreCamp(mapCamps[mapId]) : null, mapCamps,
       equipped: ownedGear.includes(saved?.equipped) ? saved.equipped : starterGear,
       ownedGear: [...new Set(ownedGear)], motorcycle: saved?.motorcycle === true
     };
@@ -3273,6 +3662,8 @@ function start() {
         creature.endurance = creature.strength;
         creature.respawn = creature.fleeTime = 0;
         creature.legInjury = false;
+        creature.drinkTarget = null;
+        creature.drinkTime = creature.drinkPose = 0;
       }
       herdPresent = meadowVisited = false;
       Object.assign(player, campStart);
@@ -3409,6 +3800,19 @@ function start() {
     activateAccount(loadAccountSupplies());
   }
 
+  function resumeMapTravel() {
+    let travel;
+    try {
+      travel = JSON.parse(sessionStorage.getItem(mapTravelKey));
+      sessionStorage.removeItem(mapTravelKey);
+    } catch { return false; }
+    if (travel?.to !== mapId || !Number.isFinite(travel.time) || Date.now() - travel.time > 60000 || !travel.supplies) return false;
+    const nickname = cleanNickname(travel.supplies.nickname);
+    activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
+    showingAnimals = false;
+    return true;
+  }
+
   onlineButton.addEventListener('click', async () => {
     if (online) {
       endOnline('You left the online game.');
@@ -3455,6 +3859,10 @@ function start() {
 
   function receiveOnline(session, message) {
     const { link, friend } = session;
+    if ((message.type === 'world' || message.type === 'input') && (message.map ?? 'island') !== mapId) {
+      endOnline('Choose the same map before playing online together.');
+      return;
+    }
     if (link.isHost) {
       if (message.type === 'input' && [message.forward, message.strafe, message.yaw, message.pitch].every(Number.isFinite)) {
         friend.forward = clamp(message.forward, -1, 1);
@@ -3498,13 +3906,14 @@ function start() {
     herdPresent = message.herd === true;
     for (const [index, creature] of wildlife.entries()) {
       const row = message.animals[index];
-      if (!Array.isArray(row) || row.length !== 5 || !row.every(Number.isFinite)) continue;
-      const [x, z, yaw, gait, state] = row;
+      if (!Array.isArray(row) || (row.length !== 5 && row.length !== 6) || !row.every(Number.isFinite)) continue;
+      const [x, z, yaw, gait, state, drink = 0] = row;
       creature.x = x;
       creature.z = z;
       creature.yaw = yaw;
       creature.gait = Math.max(0, gait);
       creature.moving = gait >= 0;
+      creature.drinkPose = clamp(drink / 12, 0, 1);
       creature.respawn = state < 0 ? 1 : 0;
       if (state > 0 && creature.animal.antlerRange && creature.antlerPoints !== state) rollAntlers(creature, state);
     }
@@ -3526,7 +3935,7 @@ function start() {
   }
 
   function syncStandButton() {
-    const action = player.stand ? 'Climb down' : 'Tree seat';
+    const action = player.stand ? 'Climb down' : 'Tree stand';
     standButton.textContent = touchMode.matches ? action : `${action} (T)`;
     standButton.setAttribute('aria-pressed', Boolean(player.stand));
   }
@@ -3537,7 +3946,7 @@ function start() {
     const atCamp = campInReach();
     sleepButton.hidden = !beds.some(near) && !atCamp;
     showText(sleepButton, touchMode.matches ? 'Sleep' : atCamp ? 'Sleep (G)' : 'Sleep (R)');
-    const action = supplies.camp ? 'Pack camp' : 'Pitch camp';
+    const action = supplies.camp ? 'Pack tent' : 'Pitch tent';
     showText(pitchButton, touchMode.matches ? action : `${action} (Y)`);
     pitchButton.disabled = Boolean(campsite && (campsite.packing || campsite.time < campSetupTime));
     cabinDoor.hidden = !!guestOnline() || !atDoor();
@@ -3625,7 +4034,8 @@ function start() {
       seat = position;
     }
     if (!seat) {
-      tellPlayer('Get close to a medium island tree or a huge tree.');
+      const height = island ? `${standTreeHeight} m tall, or ${islandSeatTreeHeight} m on the island` : `${standTreeHeight} m tall`;
+      tellPlayer(`Get within 3.6 m of a tree at least ${height}.`);
       return;
     }
     player.stand = makeTreeSeat(seat);
@@ -3666,10 +4076,11 @@ function start() {
     const rideAction = riding ? 'Dismount' : 'Ride';
     motorcycleButton.textContent = touchMode.matches ? rideAction : `${rideAction} (B)`;
     motorcycleButton.setAttribute('aria-pressed', riding);
-    const gearZoom = equipment[equipmentKind()].zoom;
-    scopeButton.textContent = scoped ? 'Exit zoom' : gearZoom ? `Zoom ${gearZoom}×` : 'Zoom';
+    const power = gearZoom(currentGear());
+    scopeButton.textContent = scoped ? 'Exit zoom' : `Zoom ${power}×`;
     scopeButton.setAttribute('aria-pressed', scoped);
     binocularButton.setAttribute('aria-pressed', binoculars);
+    syncScopeReadout();
   }
 
   function toggleScope() {
@@ -3789,11 +4200,18 @@ function start() {
   }
 
   function refreshSound() {
-    soundMeter.value = Math.round(noiseLevel);
-    const own = ownSoundTime > 0 ? ownSound : 'Quiet';
-    const nearby = heardTime > 0 ? heardMessage : '';
-    if (ownSoundStatus.textContent !== own) ownSoundStatus.textContent = own;
-    if (soundStatus.textContent !== nearby) soundStatus.textContent = nearby;
+    const level = Math.round(noiseLevel);
+    const reach = Math.round(soundReach(noiseLevel));
+    if (soundMeter.value !== level) soundMeter.value = level;
+    showText(noiseValue, `${level} / 100`);
+    const own = ownSoundTime > 0 ? ownSound : reach ? 'Sound fading' : 'Quiet';
+    showText(ownSoundStatus, reach ? `${own} · up to ${reach} m` : own);
+    let nearby = heardTime > 0 ? heardMessage : '';
+    if (nearby && heardPosition) {
+      const { direction, distance } = soundLocation(heardPosition.x - player.x, heardPosition.z - player.z);
+      nearby += ` · ${direction} · ${Math.round(distance)} m`;
+    }
+    showText(soundStatus, nearby);
     soundStatus.hidden = !nearby;
     soundStatus.dataset.reply = heardTime > 0 && heardReply;
   }
@@ -3807,24 +4225,36 @@ function start() {
   function soundLocation(dx, dz) {
     const front = Math.sin(player.yaw) * dx - Math.cos(player.yaw) * dz;
     const side = Math.cos(player.yaw) * dx + Math.sin(player.yaw) * dz;
-    const direction = Math.abs(side) > Math.abs(front) * .62 ? (side > 0 ? 'right' : 'left') : (front > 0 ? 'ahead' : 'behind');
-    return { direction, pan: clamp(side / Math.max(1, Math.hypot(dx, dz)), -.9, .9) };
+    const distance = Math.hypot(dx, dz);
+    const sector = (Math.round(Math.atan2(side, front) / (Math.PI / 4)) + 8) % 8;
+    const direction = ['ahead', 'ahead right', 'right', 'behind right', 'behind', 'behind left', 'left', 'ahead left'][sector];
+    return { direction: distance < .5 ? 'here' : direction, distance, pan: clamp(side / Math.max(1, distance), -.9, .9) };
   }
 
   function hearAnimal(dx, dz, distance) {
-    const { direction, pan } = soundLocation(dx, dz);
     if ((heardReply && heardTime > 0) || activeCall?.replyIn > 0) return;
-    if (heardTime < 1.25 || direction === heardDirection) {
-      heardDirection = direction;
-      heardMessage = `Rustle ${direction}`;
-      heardReply = false;
-      heardTime = 1.8;
-      playRustle(.10 - distance * .0028, pan, true);
-    }
+    if (heardTime > 1.25 && heardPosition &&
+        distance > Math.hypot(heardPosition.x - player.x, heardPosition.z - player.z) - .5) return;
+    heardMessage = 'Rustle';
+    heardPosition = { x: player.x + dx, z: player.z + dz };
+    heardReply = false;
+    heardTime = 1.8;
+    playRustle(.10 - distance * .0028, soundLocation(dx, dz).pan, true);
   }
 
   function nightAmount() {
     return clamp((daylight - .49) / .15, 0, 1) * clamp((1 - daylight) / .11, 0, 1);
+  }
+
+  function heatScopeActive(night) {
+    return scoped && !showingMap && !showingAnimals && night > .55 && currentGear().thermal === true;
+  }
+
+  function syncScopeReadout() {
+    if (!scoped) return;
+    const heat = heatScopeActive(nightAmount());
+    if (scopeMask.dataset.heat !== String(heat)) scopeMask.dataset.heat = String(heat);
+    showText(scopeReadout, `${heat ? 'HEAT · ' : ''}${gearZoom(currentGear())}×`);
   }
 
   function toggleDaylight() {
@@ -3838,6 +4268,7 @@ function start() {
   function syncDaylight() {
     const label = nightAmount() > .5 ? 'Wait for day' : 'Wait for night';
     if (nightButton.textContent !== label) nightButton.textContent = label;
+    syncScopeReadout();
   }
 
   function playCall(call, strength, pan, reply = false) {
@@ -3881,7 +4312,7 @@ function start() {
     const x = player.x, z = player.z;
     let animal = null, nearest = animalCallRange;
     for (const creature of wildlife) {
-      if (creature.respawn > 0 || (creature.animal.species ?? creature.animal.name) !== call.name) continue;
+      if (creature.respawn > 0 || (creature.herd && !herdPresent) || (creature.animal.species ?? creature.animal.name) !== call.name) continue;
       const distance = Math.hypot(x - creature.x, z - creature.z);
       if (distance >= nearest) continue;
       nearest = distance;
@@ -3891,6 +4322,7 @@ function start() {
     callButton.disabled = true;
     heardTime = activeCall.replyIn + .1;
     heardMessage = 'Listening for a reply…';
+    heardPosition = null;
     heardReply = false;
     noiseLevel = Math.max(noiseLevel, 58);
     markOwnSound(`Your ${call.name.toLowerCase()} call`, 2.55);
@@ -3915,10 +4347,12 @@ function start() {
     heardTime = 3.8;
     heardReply = false;
     heardMessage = 'No reply heard';
-    if (animal && animal.respawn === 0 && distance < animalCallRange + 9) {
-      const { direction, pan } = soundLocation(animal.x - player.x, animal.z - player.z);
+    heardPosition = null;
+    if (animal && animal.respawn === 0 && (!animal.herd || herdPresent) && distance < animalCallRange + 9) {
+      const { pan } = soundLocation(animal.x - player.x, animal.z - player.z);
       heardReply = true;
-      heardMessage = `${call.name} called back · ${direction}`;
+      heardMessage = `${call.name} called back`;
+      heardPosition = { x: animal.x, z: animal.z };
       playCall(call, Math.max(.035, .102 - distance * .00075), pan, true);
     }
     refreshSound();
@@ -3983,7 +4417,7 @@ function start() {
 
   function canSetCamp(x, z) {
     if (Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 26 || Math.max(Math.abs(x), Math.abs(z)) > mapEdge - 6) return false;
-    const dry = (x, z) => !inSpringWater(x, z) && (shoreline(x, z, lake) > 0 || ground(x, z) > lake.level + .3);
+    const dry = (x, z) => shoreline(x, z, lake) > 0 || ground(x, z) > lake.level + .3;
     if (!dry(x, z) || !canWalk(x, z, true)) return false;
     for (const offset of campTentLayout) {
       const cx = x + offset.x, cz = z + offset.z;
@@ -4011,7 +4445,7 @@ function start() {
   cabinDoor.addEventListener('click', toggleDoor);
   scopeButton.addEventListener('click', () => {
     toggleScope();
-    canvas.focus({ preventScroll: true });
+    if (!touchMode.matches) canvas.focus({ preventScroll: true });
   });
   binocularButton.addEventListener('click', toggleBinoculars);
   touchShoot.addEventListener('pointerdown', event => {
@@ -4078,14 +4512,18 @@ function start() {
   }
 
   function showSupplies() {
-    const kind = equipmentKind();
+    const weapon = currentGear();
+    const kind = weapon.kind ?? 'rifle';
     const { supply, unit } = equipment[kind];
     if (heldGear.dataset.kind !== kind) heldGear.dataset.kind = kind;
-    showText(touchShoot, equipment[kind].automatic ? 'Hold Shoot' : 'Shoot');
+    const finish = weapon.finish ?? 'wood';
+    if (heldGear.dataset.finish !== finish) heldGear.dataset.finish = finish;
+    if (heldGear.dataset.thermal !== String(Boolean(weapon.thermal))) heldGear.dataset.thermal = String(Boolean(weapon.thermal));
+    showText(touchShoot, equipment[kind].automatic ? 'Hold Fire' : 'Fire');
     showText(equippedLabel, riding ? `${rideModes[rideMode].label} · ${motorcycleGear}` : supplies.equipped);
     const balance = coinBalance();
     showText(fieldStock, `${balance} · ${supplies[supply]} ${unit}`);
-    showText(shopStock, `${balance} · ${supplies.ammo} rounds · ${supplies.arrows} arrows · ${supplies.bolts} bolts`);
+    showText(shopStock, `${balance} · ${supplies.ammo} gun rounds · ${supplies.arrows} bow arrows · ${supplies.bolts} crossbow bolts`);
     const kit = supplies.camp ? 'Camp pitched' : supplies.tentKit ? 'Kit packed' : 'No tent kit';
     showText(condition, `${health} HP · ${kit} · ${supplies.points} pts`);
     buyButton.disabled = !canAfford(ammoPack.cost);
@@ -4093,6 +4531,8 @@ function start() {
   }
 
   function saveSupplies() {
+    if (supplies.camp) supplies.mapCamps[mapId] = { ...supplies.camp };
+    else delete supplies.mapCamps[mapId];
     showSupplies();
     return Boolean(supplies.nickname) && writeAccountSave(accountKey(supplies.nickname), supplies);
   }
@@ -4141,7 +4581,7 @@ function start() {
     supplies.arrows += quiverPack.arrows;
     supplies.bolts += quiverPack.bolts;
     saveSupplies();
-    shopMessage.textContent = `Added ${quiverPack.arrows} arrows and ${quiverPack.bolts} bolts.`;
+    shopMessage.textContent = `Added ${quiverPack.arrows} bow arrows and ${quiverPack.bolts} crossbow bolts.`;
   });
   showSupplies();
 
@@ -4149,7 +4589,7 @@ function start() {
     selectedAnimal = animal;
     animalName.textContent = animal.name;
     animalPoints.textContent = animal.points + ' points · Drag to turn';
-    const rarity = animal.habitat?.rarity ?? 'Undecided';
+    const rarity = animal.rarity ?? animal.habitat?.rarity ?? 'Undecided';
     animalRarity.textContent = rarity;
     animalRarity.dataset.tier = rarity.toLowerCase();
     animalHabitat.textContent = animal.habitat?.label ?? 'Undecided';
@@ -4479,17 +4919,11 @@ function start() {
     return true;
   }
 
-  function inSpringWater(x, z) {
-    return Math.abs(x - trophySpring.x) < 12 && Math.abs(z - trophySpring.z) < 10 &&
-      ground(x, z) < trophySpring.level;
-  }
-
   function swimming({ x, z } = player) {
     return ground(x, z) < waterSurface(x, z) - .8;
   }
 
   function waterSurface(x, z) {
-    if (inSpringWater(x, z)) return trophySpring.level;
     return shoreline(x, z, lake) < 2 && ground(x, z) < lake.level ? lake.level : -Infinity;
   }
 
@@ -4534,7 +4968,7 @@ function start() {
 
   function zoomAmount() {
     if (binoculars) return 4;
-    if (scoped) return equipment[equipmentKind()].zoom ?? 2.45;
+    if (scoped) return gearZoom(currentGear());
     return 1;
   }
 
@@ -4544,17 +4978,20 @@ function start() {
   }
 
   function inHabitat(creature, x, z) {
+    if (!originalMap && shoreline(x, z, lake) <= .3) return false;
+    if (creature.backcountry) return Math.hypot(x - creature.homeX, z - creature.homeZ) < 65;
     const habitat = creature.animal.habitat;
-    if (habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
+    if (island && habitat === habitats.lakeIsland) return shoreline(x, z, island) < -.62;
     if (habitat === habitats.mountainPath) return z < mountainEdge && Math.abs(x - trail(z)) < 4.5;
-    if (habitat === habitats.trophyGrove) {
-      return Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius && !inSpringWater(x, z);
-    }
     return z >= mountainEdge && shoreline(x, z, lake) > 1 && Math.hypot(x - camp.x, z - camp.z) > 15
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
   }
 
   function startFleeing(creature, seconds, x = player.x, z = player.z) {
+    if (creature.fleeTime <= 0) {
+      creature.fleeAge = 0;
+      creature.fleeHeading = Math.atan2(creature.z - z, creature.x - x);
+    }
     creature.fleeTime = Math.max(creature.fleeTime, seconds);
     creature.fleeX = x;
     creature.fleeZ = z;
@@ -4562,6 +4999,71 @@ function start() {
 
   function soundReach(noise) {
     return noise > 5 ? noise * 1.08 : 0;
+  }
+
+  function addDrinkingSpots(shape, side) {
+    for (let index = 0; index < 72; index++) {
+      const angle = index * Math.PI / 36;
+      for (let offset = 1.4; offset < 6; offset += 1.1) {
+        const point = shorePoint(shape, angle, offset * side);
+        if (!canWalk(point.x, point.z, true) || ground(point.x, point.z) < lake.level + .08 ||
+            shoreline(point.x, point.z, shape) * side < 1.05) continue;
+        drinkingSpots.push({ ...point, yaw: angle + (side > 0 ? Math.PI : 0) });
+        break;
+      }
+    }
+  }
+
+  function nearestDrinkingSpot(creature) {
+    let best = null, closest = 54;
+    for (const spot of drinkingSpots) {
+      const distance = Math.hypot(spot.x - creature.x, spot.z - creature.z);
+      if (distance >= closest || !inHabitat(creature, spot.x, spot.z)) continue;
+      const checks = Math.ceil(distance / 2);
+      let reachable = true;
+      for (let index = 1; index < checks && reachable; index++) {
+        const x = mix(creature.x, spot.x, index / checks), z = mix(creature.z, spot.z, index / checks);
+        reachable = inHabitat(creature, x, z) && canWalk(x, z, true);
+      }
+      if (!reachable) continue;
+      closest = distance;
+      best = spot;
+    }
+    return best;
+  }
+
+  function turnToward(from, to, maxTurn) {
+    const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    return from + clamp(delta, -maxTurn, maxTurn);
+  }
+
+  function updateDrinking(creature, step, interrupted) {
+    if (interrupted) {
+      if (creature.drinkTarget) creature.drinkRest = 14 + 4 * creature.swervePhase;
+      creature.drinkTarget = null;
+      creature.drinkTime = 0;
+    }
+    creature.drinkPose = mix(creature.drinkPose, creature.drinkTime > 0 ? 1 : 0, step * 5);
+    if (interrupted) return;
+    if (creature.drinkTime > 0) {
+      creature.yaw = turnToward(creature.yaw, creature.drinkTarget.yaw, step * 5);
+      creature.drinkTime = Math.max(0, creature.drinkTime - step);
+      if (!creature.drinkTime) creature.drinkTarget = null;
+      return;
+    }
+    if (creature.drinkTarget) {
+      creature.drinkTravel -= step;
+      if (creature.drinkTravel <= 0) creature.drinkTarget = null;
+      else if (Math.hypot(creature.drinkTarget.x - creature.x, creature.drinkTarget.z - creature.z) < .5) {
+        creature.drinkTime = 6 + creature.swervePhase * .8;
+      }
+      return;
+    }
+    creature.drinkRest -= step;
+    if (creature.drinkRest > 0 || creature.animal.habitat === habitats.mountainPath) return;
+    creature.drinkTarget = nearestDrinkingSpot(creature);
+    creature.drinkTravel = 40;
+    creature.drinkRest = 12 + 4 * creature.swervePhase;
   }
 
   const fleeTurns = [0, .55, -.55, 1.15, -1.15, 1.75, -1.75, 2.55, -2.55, Math.PI];
@@ -4660,17 +5162,21 @@ function start() {
         }
       }
       const panicked = creature.fleeTime > 0;
+      updateDrinking(creature, step, panicked || chasing || called);
+      if (creature.drinkTime > 0) continue;
+      const drinkTarget = creature.drinkTarget;
       const cycle = pack ? 11 : 15;
       creature.activity = (creature.activity + step) % cycle;
-      if (!chasing && !called && !panicked && creature.activity > (pack ? 5 : 2.7)) continue;
+      if (!chasing && !called && !panicked && !drinkTarget && creature.activity > (pack ? 5 : 2.7)) continue;
       const mountainPatrol = creature.animal.habitat === habitats.mountainPath;
       let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (mountainPatrol ? 9 : pack ? 4.1 : 3.2);
       let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
-      if (panicked) {
-        goalX = creature.x + (creature.x - creature.fleeX);
-        goalZ = creature.z + (creature.z - creature.fleeZ);
+      if (drinkTarget) {
+        goalX = drinkTarget.x;
+        goalZ = drinkTarget.z;
       }
-      if (mountainPatrol) goalX = trail(goalZ) + (panicked ? 0 : Math.sin(time) * 2.2);
+      if (panicked && mountainPatrol) goalZ = creature.z + Math.sign(creature.z - creature.fleeZ || 1) * 14;
+      if (mountainPatrol) goalX = trail(goalZ) + (panicked ? Math.sin(creature.fleeAge * 2.5) * 1.65 : Math.sin(time) * 2.2);
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
@@ -4678,13 +5184,20 @@ function start() {
       const speed = (panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4)) *
         (creature.legInjury ? .55 : 1);
       if (panicked) {
+        creature.fleeAge += step;
+        if (!mountainPatrol) {
+          const away = Math.atan2(creature.z - creature.fleeZ, creature.x - creature.fleeX);
+          yaw = away + Math.sin(creature.fleeAge * 2.9 + creature.swervePhase) * .76;
+        }
+        yaw = turnToward(creature.fleeHeading, yaw, step * (mountainPatrol ? 6 : 4));
         const turn = fleeTurns.find(offset => {
           const angle = yaw + offset;
-          const x = creature.x + Math.cos(angle) * 1.05;
-          const z = creature.z + Math.sin(angle) * 1.05;
+          const x = creature.x + Math.cos(angle) * 1.3;
+          const z = creature.z + Math.sin(angle) * 1.3;
           return inHabitat(creature, x, z) && canWalk(x, z, true);
         });
         yaw += turn ?? 0;
+        creature.fleeHeading = yaw;
       }
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
@@ -4724,7 +5237,7 @@ function start() {
       return;
     }
     shotCooldown = cooldown;
-    shotFlash = .09;
+    shotFlash = kind === 'heavy' ? .04 : .09;
     heldGear.dataset.fired = 'true';
     supplies[supply]--;
     noiseLevel = Math.max(noiseLevel, noise);
@@ -4763,11 +5276,13 @@ function start() {
       }
       const coins = animalCoins(target.animal, target.antlerPoints);
       const points = target.animal.points;
-      target.respawn = target.animal.habitat === habitats.trophyGrove ? 105 : 35;
+      target.respawn = target.animal.species ? 105 : 35;
       target.x = target.homeX;
       target.z = target.homeZ;
       target.strike = 0;
       target.fleeTime = 0;
+      target.drinkTarget = null;
+      target.drinkTime = target.drinkPose = 0;
       target.legInjury = false;
       target.endurance = target.strength;
       const rack = target.antlerPoints ? ` · ${antlerPair(target.antlerPoints)} antlers` : '';
@@ -4832,6 +5347,7 @@ function start() {
     const start = [(x * cosine + z * sine) / scale, (eye[1] - floor) / scale, (-x * sine + z * cosine) / scale];
     const direction = [aim[0] * cosine + aim[2] * sine, aim[1], -aim[0] * sine + aim[2] * cosine];
     const mesh = creature.model.mesh;
+    const drink = drinkDepth(creature);
     const localLimit = limit / scale;
     let nearest = localLimit;
     const vertex = index => {
@@ -4839,7 +5355,8 @@ function start() {
       const phase = creature.gait + (vx * vz > 0 ? 0 : Math.PI);
       const p = clamp((vy - .10) / .77, 0, 1);
       const leg = reducedMotion.matches || !creature.moving ? 0 : 1 - p * p * (3 - 2 * p);
-      return [vx + Math.sin(phase) * leg * .14, vy + Math.max(0, Math.cos(phase)) * leg * .12, vz];
+      const y = vy + Math.max(0, Math.cos(phase)) * leg * .12;
+      return [vx + Math.sin(phase) * leg * .14, y - Math.min(Math.max(0, y - .18), drink * drinkWeight(vx, vy)), vz];
     };
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     for (let i = 0; i < mesh.length; i += 27) {
@@ -4860,12 +5377,21 @@ function start() {
     }
     if (nearest === localLimit) return null;
     const xHit = start[0] + nearest * direction[0], yHit = start[1] + nearest * direction[1];
-    return { distance: nearest * scale, region: animalHitRegion(creature.animal, xHit, yHit) };
+    return { distance: nearest * scale, region: animalHitRegion(creature.animal, xHit, yHit, drink) };
   }
 
-  function animalHitRegion(animal, x, y) {
+  function drinkDepth(creature) {
+    return creature.drinkPose * (animalHitRegions.get(creature.animal.build).head[1] * .85);
+  }
+
+  function drinkWeight(x, y) {
+    const front = clamp((x - .18) / .84, 0, 1), upper = clamp((y - .48) / .62, 0, 1);
+    return front * front * (3 - 2 * front) * upper * upper * (3 - 2 * upper);
+  }
+
+  function animalHitRegion(animal, x, y, drink = 0) {
     const { head, leg, rear, heart } = animalHitRegions.get(animal.build);
-    if (x >= head[0] && y >= head[1]) return 'head';
+    if (x >= head[0] && y >= Math.max(.18, head[1] - drink * drinkWeight(x, head[1]))) return 'head';
     if (y < leg) return 'leg';
     const dx = (x - heart[0]) / heart[2], dy = (y - heart[1]) / heart[3];
     if (dx * dx + dy * dy <= 1) return 'heart';
@@ -4928,9 +5454,9 @@ function start() {
     ownSoundTime = Math.max(0, ownSoundTime - step);
     noiseLevel = Math.max(0, noiseLevel - step * 42);
     noiseRefresh -= step;
-    if (noiseRefresh <= 0) {
+    if (noiseRefresh <= 1e-9) {
       refreshSound();
-      noiseRefresh = .10;
+      noiseRefresh = .05;
     }
     if (jumpVelocity !== 0 || jumpHeight > 0) {
       jumpHeight += jumpVelocity * step;
@@ -5033,15 +5559,15 @@ function start() {
     if (link.isHost) {
       const eye = fieldEye();
       link.send({
-        type: 'world', name: online.name,
+        type: 'world', name: online.name, map: mapId,
         host: [player.x, player.z, eye[1] - eyeHeight], guest: [friend.x, friend.z],
         light: daylight, herd: herdPresent,
         animals: wildlife.map(animal => [animal.x, animal.z, animal.yaw, animal.moving ? animal.gait : -1,
-          animal.respawn > 0 ? -1 : animal.antlerPoints ?? 0])
+          animal.respawn > 0 ? -1 : animal.antlerPoints ?? 0, Math.round(animal.drinkPose * 12)])
       });
     } else {
       const [forward, strafe] = inField() ? movementInput() : [0, 0];
-      link.send({ type: 'input', name: online.name, forward, strafe, stance, yaw: player.yaw, pitch: player.pitch });
+      link.send({ type: 'input', name: online.name, map: mapId, forward, strafe, stance, yaw: player.yaw, pitch: player.pitch });
     }
   }
 
@@ -5064,7 +5590,10 @@ function start() {
       canvas.width = width;
       canvas.height = height;
     }
-    if (!showingAnimals) updateMeadowTiles(player.x, player.z);
+    if (!showingAnimals) {
+      updateMeadowTiles(player.x, player.z);
+      updateBackcountry(player.x, player.z);
+    }
     gl.viewport(0, 0, width, height);
     const cameraAngle = showingAnimals ? preview : player;
     const sy = Math.sin(cameraAngle.yaw), cy = Math.cos(cameraAngle.yaw);
@@ -5086,6 +5615,7 @@ function start() {
     const flashPhase = stormTime % 12 - 8.2;
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
     const night = showingAnimals ? 0 : nightAmount();
+    const heatScope = heatScopeActive(night);
 
     function camera(shader) {
       gl.useProgram(shader);
@@ -5100,6 +5630,7 @@ function start() {
       gl.uniform1f(uniforms.uFlash, flash);
       gl.uniform1f(uniforms.uFogSteps, fogSteps[renderQuality]);
       gl.uniform1f(uniforms.uNight, night);
+      gl.uniform1f(uniforms.uHeatScope, Number(heatScope));
       return { uniforms, position, color, normal };
     }
 
@@ -5192,6 +5723,13 @@ function start() {
         batchCount += section.count;
       }
       if (batchCount) gl.drawArrays(gl.TRIANGLES, batchStart, batchCount);
+      for (const tile of loadedBackcountry) {
+        if (!visible(...tile.center, 80, 174)) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, tile.mesh.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+        gl.drawArrays(gl.TRIANGLES, 0, tile.mesh.count);
+      }
       for (const tile of meadowTiles.values()) {
         if (!tile.count || !visible(...tile.center, 19, 36)) continue;
         gl.bindBuffer(gl.ARRAY_BUFFER, tile.buffer);
@@ -5259,6 +5797,7 @@ function start() {
         gl.uniform3f(scene.uniforms.uAnimalPosition, creature.x, floor, creature.z);
         gl.uniform1f(scene.uniforms.uAnimalScale, scale);
         gl.uniform1f(scene.uniforms.uGait, reducedMotion.matches || !creature.moving ? -1 : creature.gait);
+        gl.uniform1f(scene.uniforms.uDrink, drinkDepth(creature));
         gl.uniform1f(scene.uniforms.uTurn, creature.yaw);
         gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
       }
@@ -5366,7 +5905,21 @@ function start() {
       break;
     }
   }
-  startGuest();
+  addDrinkingSpots(lake, 1);
+  if (island) addDrinkingSpots(island, -1);
+  for (const [index, creature] of shoreVisitors.entries()) {
+    if (index % 2 !== 0) continue;
+    const spot = nearestDrinkingSpot(creature);
+    if (!spot || Math.hypot(creature.x - spot.x, creature.z - spot.z) > 28) continue;
+    creature.x = spot.x;
+    creature.z = spot.z;
+    creature.yaw = spot.yaw;
+    creature.drinkTarget = spot;
+    creature.drinkTime = 6 + index % 4;
+    creature.drinkRest = 16 + index;
+    creature.drinkPose = 1;
+  }
+  if (!resumeMapTravel()) startGuest();
   syncView();
   draw();
   requestAnimationFrame(frame);
