@@ -2520,6 +2520,24 @@ function start() {
     animal.sizeCoins + (animal.rarityCoins ?? 0) + points * coinsPerAntlerPoint;
   const maxAnimalReward = Math.max(...animals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints)));
   const maxAnimalPoints = animals[0].points;
+  // Hit regions use the local coordinates of the game's animal meshes.
+  const animalHitRegions = new Map([
+    [mountainLion, { head: [.92, 1.16], leg: .55, rear: -.84, heart: [.35, 1.03, .34, .26] }],
+    [moose, { head: [1.02, 2.18], leg: 1.11, rear: -.94, heart: [.53, 1.89, .40, .36] }],
+    [elk, { head: [1.07, 2.33], leg: 1.06, rear: -.91, heart: [.49, 1.78, .38, .34] }],
+    [bear, { head: [1.15, 1.34], leg: .58, rear: -.92, heart: [.49, 1.32, .39, .38] }],
+    [wolf, { head: [.84, 1.40], leg: .65, rear: -.79, heart: [.52, 1.24, .36, .26] }],
+    [deer, { head: [.94, 2.10], leg: .89, rear: -.78, heart: [.43, 1.52, .33, .30] }],
+    [fox, { head: [.55, 1.19], leg: .49, rear: -.76, heart: [.34, 1.01, .26, .23] }],
+    [raccoon, { head: [.54, .76], leg: .35, rear: -.69, heart: [.32, .72, .25, .22] }]
+  ]);
+  const hitEffects = {
+    head: { label: 'Head hit', damage: Infinity },
+    heart: { label: 'Heart hit', damage: Infinity },
+    leg: { label: 'Leg hit', damage: 20 },
+    body: { label: 'Body hit', damage: 55 },
+    rear: { label: 'Rear hit', damage: 9 }
+  };
 
   function antlersOnSide(points, side) {
     return side < 0 ? Math.floor(points / 2) : Math.ceil(points / 2);
@@ -2676,12 +2694,12 @@ function start() {
   });
 
   function makeWildlife(animal, x, z, slot = 0, pack = null) {
-    const strength = animal.build === bear || animal.build === wolf ? 1 : animal.health;
+    const strength = animal.health;
     const creature = {
       animal, x, z, homeX: x, homeZ: z, strength,
       scale: animal.fieldScale * (animal.species ? 1 : mix(.94, 1.06, patchNoise(x + 17, z - 23))),
       endurance: strength, slot, pack,
-      yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z,
+      yaw: slot + .4, gait: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z, legInjury: false,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
       sightCheck: patchNoise(x, -z) * .12, moving: false
     };
@@ -3147,6 +3165,7 @@ function start() {
         creature.z = creature.homeZ;
         creature.endurance = creature.strength;
         creature.respawn = creature.fleeTime = 0;
+        creature.legInjury = false;
       }
       herdPresent = meadowVisited = false;
       Object.assign(player, campStart);
@@ -4395,6 +4414,7 @@ function start() {
           animal.z = animal.homeZ;
           animal.endurance = animal.strength;
           animal.respawn = animal.fleeTime = 0;
+          animal.legInjury = false;
         }
         tellPlayer('A rare deer herd is in the meadow!');
       }
@@ -4480,7 +4500,8 @@ function start() {
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
       const fleeSpeed = mix(8.7, 15.5, creature.animal.speed / 100);
-      const speed = panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4);
+      const speed = (panicked ? fleeSpeed : chasing ? (pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4)) *
+        (creature.legInjury ? .55 : 1);
       if (panicked) {
         const turn = fleeTurns.find(offset => {
           const angle = yaw + offset;
@@ -4500,7 +4521,7 @@ function start() {
       creature.moving = Math.hypot(creature.x - oldX, creature.z - oldZ) > .008;
       if (creature.moving) {
         const cadence = panicked ? 15 + speed * .65 : speed * 4.3;
-        creature.gait = (creature.gait + step * cadence) % (2 * Math.PI);
+        creature.gait = (creature.gait + step * cadence * (creature.legInjury ? .82 : 1)) % (2 * Math.PI);
         creature.rustle -= step;
         if (creature.rustle <= 0) {
           creature.rustle = speed > 3 ? .49 : .83;
@@ -4545,19 +4566,23 @@ function start() {
     const range = kind === 'sniper' ? 108 : 65;
     let nearest = range;
     let target = null;
+    let region;
     for (const creature of wildlife) {
       if (creature.respawn > 0 || (creature.herd && !herdPresent)) continue;
       const hit = hitAnimal(eye, aim, creature, nearest);
-      if (hit < nearest) {
-        nearest = hit;
+      if (hit) {
+        nearest = hit.distance;
         target = creature;
+        region = hit.region;
       }
     }
     if (target && clearView(eye, aim, nearest)) {
-      target.endurance -= 55;
+      const { label, damage } = hitEffects[region];
+      target.endurance -= damage;
       if (target.endurance > 0) {
+        if (region === 'leg') target.legInjury = true;
         startFleeing(target, 8, eye[0], eye[2]);
-        return { hit: true, text: `${target.animal.name} hit and bolted!` };
+        return { hit: true, text: `${target.animal.name} · ${label} · ${region === 'leg' ? 'Runs slower' : 'Bolted!'}` };
       }
       const coins = animalCoins(target.animal, target.antlerPoints);
       const points = target.animal.points;
@@ -4566,9 +4591,10 @@ function start() {
       target.z = target.homeZ;
       target.strike = 0;
       target.fleeTime = 0;
+      target.legInjury = false;
       target.endurance = target.strength;
       const rack = target.antlerPoints ? ` · ${antlerPair(target.antlerPoints)} antlers` : '';
-      return { hit: true, coins, points, text: `${target.animal.name}${rack} · +${coins} coins · +${points} pts` };
+      return { hit: true, coins, points, text: `${target.animal.name} · ${label}${rack} · +${coins} coins · +${points} pts` };
     }
     const startled = startleOnMiss(eye, aim, range, equipment[kind].supply === 'ammo');
     return { hit: false, text: startled ? 'Missed · Nearby animals bolted!' : 'Missed' };
@@ -4623,13 +4649,14 @@ function start() {
     const center = [creature.x - eye[0], floor + scale - eye[1], creature.z - eye[2]];
     const along = center.reduce((total, value, index) => total + value * aim[index], 0);
     const radius = creature.model.hitRadius * scale;
-    if (along < -radius || along > limit + radius || Math.hypot(...center.map((value, i) => value - along * aim[i])) > radius) return Infinity;
+    if (along < -radius || along > limit + radius || Math.hypot(...center.map((value, i) => value - along * aim[i])) > radius) return null;
     const cosine = Math.cos(creature.yaw), sine = Math.sin(creature.yaw);
     const x = eye[0] - creature.x, z = eye[2] - creature.z;
     const start = [(x * cosine + z * sine) / scale, (eye[1] - floor) / scale, (-x * sine + z * cosine) / scale];
     const direction = [aim[0] * cosine + aim[2] * sine, aim[1], -aim[0] * sine + aim[2] * cosine];
     const mesh = creature.model.mesh;
-    let nearest = Infinity;
+    const localLimit = limit / scale;
+    let nearest = localLimit;
     const vertex = index => {
       const vx = mesh[index], vy = mesh[index + 1], vz = mesh[index + 2];
       const phase = creature.gait + (vx * vz > 0 ? 0 : Math.PI);
@@ -4654,7 +4681,19 @@ function start() {
       const distance = dot(edgeB, opposite) / determinant;
       if (distance > .05 && distance < nearest) nearest = distance;
     }
-    return nearest * scale;
+    if (nearest === localLimit) return null;
+    const xHit = start[0] + nearest * direction[0], yHit = start[1] + nearest * direction[1];
+    return { distance: nearest * scale, region: animalHitRegion(creature.animal, xHit, yHit) };
+  }
+
+  function animalHitRegion(animal, x, y) {
+    const { head, leg, rear, heart } = animalHitRegions.get(animal.build);
+    if (x >= head[0] && y >= head[1]) return 'head';
+    if (y < leg) return 'leg';
+    const dx = (x - heart[0]) / heart[2], dy = (y - heart[1]) / heart[3];
+    if (dx * dx + dy * dy <= 1) return 'heart';
+    if (x < rear) return 'rear';
+    return 'body';
   }
 
   function update(step) {
