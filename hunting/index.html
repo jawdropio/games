@@ -2645,6 +2645,7 @@ function start() {
       }
     }
   } catch {}
+  let profileReady = supplies.nickname.length >= 2 && supplies.nickname.toUpperCase() !== bonusNickname;
   const campsites = supplies.camps.map(site => buildCampsite(site.x, site.z));
   let selectedAnimal = animals[0];
   let showingAnimals = true;
@@ -2911,7 +2912,7 @@ function start() {
   }
 
   function inField() {
-    return Boolean(supplies.nickname) && !paused && !showingAnimals && !showingMap &&
+    return profileReady && !paused && !showingAnimals && !showingMap &&
       !gunsMenu.open && !ammoMenu.open && !callMenu.open && !nicknameMenu.open && restTime === 0;
   }
 
@@ -2962,12 +2963,15 @@ function start() {
   }
 
   function openNickname() {
-    nicknameCancel.hidden = !supplies.nickname;
-    nicknameArcade.hidden = Boolean(supplies.nickname);
+    const unlockSavedProfile = !profileReady && supplies.nickname.toUpperCase() === bonusNickname;
+    nicknameCancel.hidden = !profileReady;
+    nicknameArcade.hidden = profileReady;
+    nicknameInput.readOnly = unlockSavedProfile;
     nicknameInput.value = supplies.nickname;
     coinCodeInput.value = '';
     refreshNicknameForm();
     nicknameMenu.showModal();
+    if (unlockSavedProfile) coinCodeInput.focus();
   }
 
   async function coinCodeHash(code, salt) {
@@ -2980,10 +2984,10 @@ function start() {
   }
 
   nicknameCancel.addEventListener('click', () => {
-    if (supplies.nickname && !profileSubmit.disabled) nicknameMenu.close();
+    if (profileReady && !profileSubmit.disabled) nicknameMenu.close();
   });
   nicknameMenu.addEventListener('cancel', event => {
-    if (!supplies.nickname || profileSubmit.disabled) event.preventDefault();
+    if (!profileReady || profileSubmit.disabled) event.preventDefault();
   });
   nicknameInput.addEventListener('input', refreshNicknameForm);
   coinCodeInput.addEventListener('input', () => { nicknameError.hidden = true; });
@@ -2995,7 +2999,7 @@ function start() {
   nicknameMenu.querySelector('form').addEventListener('submit', async event => {
     event.preventDefault();
     if (profileSubmit.disabled) return;
-    const name = cleanNickname(nicknameInput.value);
+    const name = nicknameInput.readOnly ? supplies.nickname : cleanNickname(nicknameInput.value);
     if (name.length < 2) {
       nicknameError.textContent = 'Use at least two letters or numbers.';
       nicknameError.hidden = false;
@@ -3016,6 +3020,7 @@ function start() {
         }
       }
       supplies.nickname = name.toUpperCase() === bonusNickname ? bonusNickname : name;
+      profileReady = true;
       saveSupplies();
       coinCodeInput.value = '';
       nicknameMenu.close();
@@ -3034,7 +3039,7 @@ function start() {
       endOnline('You left the online game.');
       return;
     }
-    if (!supplies.nickname || onlineButton.disabled) return;
+    if (!profileReady || onlineButton.disabled) return;
     freeMouse();
     clearInput();
     onlineButton.disabled = true;
@@ -3562,7 +3567,7 @@ function start() {
   }
 
   function unlimitedCoins() {
-    return supplies.nickname === bonusNickname && supplies.coinCode !== null;
+    return profileReady && supplies.nickname === bonusNickname && supplies.coinCode !== null;
   }
 
   function coinBalance() {
@@ -4714,7 +4719,7 @@ function start() {
   }
 
   function frame(now) {
-    if (!supplies.nickname) {
+    if (!profileReady) {
       previous = now;
       requestAnimationFrame(frame);
       return;
@@ -4757,11 +4762,11 @@ function start() {
       break;
     }
   }
-  if (supplies.nickname.length >= 2) {
+  if (profileReady) {
     document.documentElement.removeAttribute('data-profile');
     draw();
   } else {
-    supplies.nickname = '';
+    if (supplies.nickname.length < 2) supplies.nickname = '';
     openNickname();
   }
   requestAnimationFrame(frame);
