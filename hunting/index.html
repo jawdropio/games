@@ -704,29 +704,37 @@ function start() {
     return value - Math.floor(value);
   }
 
-  // Scatter pines across the island, with enough space to pass between trunks.
-  const pineSpacing = 7.6;
-  const pineCells = new Map();
+  function woodlandCover(x, z) {
+    return .5 + .22 * Math.sin(x * .045 + z * .023)
+      + .17 * Math.cos(z * .071 - x * .028) + .11 * Math.sin(x * .099 - z * .051);
+  }
+
+  // Leave clearings between denser groves and keep trunks far enough apart to walk through.
+  const treeCellSize = 11;
+  const islandTreeCells = new Map();
   for (let sample = 0; sample < 5000 && islandTrees.length < 800; sample++) {
     const x = (2 * patchNoise(sample, 91) - 1) * island.radiusX;
     const z = (2 * patchNoise(sample, 37) - 1) * island.radiusZ;
     if (shoreline(x, z, island) >= -4) continue;
-    const col = Math.floor(x / pineSpacing), row = Math.floor(z / pineSpacing);
+    const cover = woodlandCover(x, z);
+    if (cover < .23 || patchNoise(sample, 15) > .23 + cover * .92) continue;
+    const spacing = mix(10.5, 5.7, cover);
+    const col = Math.floor(x / treeCellSize), row = Math.floor(z / treeCellSize);
     let crowded = false;
     for (let dx = -1; dx <= 1 && !crowded; dx++) {
       for (let dz = -1; dz <= 1 && !crowded; dz++) {
-        const nearby = pineCells.get(`${col + dx},${row + dz}`);
-        crowded = nearby?.some(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 < pineSpacing ** 2);
+        const nearby = islandTreeCells.get(`${col + dx},${row + dz}`);
+        crowded = nearby?.some(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 < ((spacing + tree.spacing) * .5) ** 2);
       }
     }
     if (crowded) continue;
     const size = patchNoise(sample, 62);
-    const height = size < .88 ? mix(12, 21, size / .88) : mix(standTreeHeight, 27, (size - .88) / .12);
-    const tree = { x, z, height };
+    const height = size < .88 ? mix(7.5, 20, size / .88) : mix(standTreeHeight, 29, (size - .88) / .12);
+    const tree = { x, z, height, spacing };
     islandTrees.push(tree);
     const key = `${col},${row}`;
-    if (!pineCells.has(key)) pineCells.set(key, []);
-    pineCells.get(key).push(tree);
+    if (!islandTreeCells.has(key)) islandTreeCells.set(key, []);
+    islandTreeCells.get(key).push(tree);
 
     const shadeX = x + 1.5, shadeZ = z + 1.8, radius = height * .48;
     const shadow = { x: shadeX, z: shadeZ, radiusSquared: radius ** 2 };
@@ -885,38 +893,71 @@ function start() {
     }
   }
 
-  function pine(x, z, height, islandPine = false) {
+  const treeProfiles = {
+    pine: { width: .25, start: .36, tiers: 3, color: [.14, .35, .23], bark: [.37, .26, .17], map: '#497853' },
+    fir: { width: .16, start: .26, tiers: 4, color: [.12, .29, .29], bark: [.27, .24, .18], map: '#3f7167' },
+    oak: { width: .31, color: [.34, .49, .15], bark: [.43, .29, .18], map: '#6e8843' },
+    birch: { width: .19, color: [.64, .64, .21], bark: [.69, .65, .54], map: '#b0a34e' }
+  };
+
+  function growTree(x, z, height, kind) {
     const y = ground(x, z);
+    const choice = patchNoise(x + 24, z - 61);
+    kind ??= y > 26 && shoreline(x, z, island) >= 0
+      ? (choice < .69 ? 'fir' : 'pine')
+      : choice < .33 ? 'pine' : choice < .59 ? 'fir' : choice < .83 ? 'oak' : 'birch';
+    const style = treeProfiles[kind];
     const angle = random() * Math.PI;
-    const trunk = [ .36, .26, .16 ];
-    const bark = height * (islandPine ? .038 : .049);
-    sides(ring(x, y - .4, z, bark, 7, angle), ring(x, y + height * .78, z, bark * .65, 7, angle), trunk);
-    for (let root = 0; root < 5; root++) {
+    const width = height * style.width * mix(.86, 1.15, random());
+    const lean = height * mix(-.028, .05, random());
+    const crownX = x + Math.cos(angle) * lean;
+    const crownZ = z + Math.sin(angle) * lean;
+    const bark = height * (kind === 'birch' ? .025 : .041) * mix(.86, 1.09, random());
+    const tint = mix(-.035, .065, random());
+    sides(ring(x, y - .4, z, bark, 7, angle), ring(crownX, y + height * .77, crownZ, bark * .47, 7, angle), style.bark);
+    for (let root = 0; root < 4; root++) {
       const turn = angle + root * Math.PI * .4;
       const dx = Math.cos(turn) * bark, dz = Math.sin(turn) * bark;
       triangle([x - dz * .50, y + bark * 2.3, z + dx * .50],
         [x + dx * 3.2, ground(x + dx * 3.2, z + dz * 3.2) + .055, z + dz * 3.2],
-        [x + dz * .50, y + .07, z - dx * .50], [.29, .21, .135]);
+        [x + dz * .50, y + .07, z - dx * .50], style.bark);
     }
-    const tint = random() * .075;
-    for (let tier = 0; tier < 3; tier++) {
-      const baseY = y + height * (islandPine ? .32 + tier * .17 : .22 + tier * .20);
-      const base = ring(x, baseY, z, height * (.23 - tier * .046), 7, angle + tier * .4, .13);
-      const tip = [x + height * .045, baseY + height * (.47 - tier * .03), z];
-      const needles = [.14 + tint + tier * .021, .32 + tint + tier * .037, .23 + tint];
-      cap(base, tip, needles);
-      cap(base, [x, baseY + height * .02, z], needles, true);
-      for (let branch = 0; branch < base.length; branch++) {
-        const point = base[branch], next = base[(branch + 1) % base.length];
-        const dx = point[0] - x, dz = point[2] - z;
-        const fringe = [x + dx * 1.19, baseY - height * (.024 + .013 * (branch % 3)), z + dz * 1.19];
-        triangle(point, fringe, next, needles.map((channel, i) => channel + (i === 1 ? .044 : .025)));
-        const shoulder = [(point[0] + tip[0]) * .5, (point[1] + tip[1]) * .5, (point[2] + tip[2]) * .5];
-        triangle(point, shoulder, fringe, needles);
+    if (style.tiers) {
+      for (let tier = 0; tier < style.tiers; tier++) {
+        const fraction = tier / (style.tiers - 1);
+        const baseY = y + height * mix(style.start, .78, fraction);
+        const cx = mix(x, crownX, .28 + .7 * fraction);
+        const cz = mix(z, crownZ, .28 + .7 * fraction);
+        const base = ring(cx, baseY, cz, width * (1 - .55 * fraction), 7, angle + tier * .81, .22, .86);
+        const tip = [crownX, y + height * mix(kind === 'fir' ? .58 : .75, 1, fraction), crownZ];
+        const needles = style.color.map(value => value + tint + fraction * .042);
+        cap(base, tip, needles);
+        cap(base, [cx, baseY + height * .035, cz], needles, true);
+        for (let branch = 0; branch < base.length; branch++) {
+          const point = base[branch], next = base[(branch + 1) % base.length];
+          const fringe = [mix(cx, point[0], 1.14), baseY - height * (.021 + .016 * (branch % 3)), mix(cz, point[2], 1.14)];
+          triangle(point, fringe, next, needles);
+        }
+      }
+    } else {
+      for (let lobe = 0; lobe < 3; lobe++) {
+        const turn = angle + lobe * 2.4;
+        const offset = width * (lobe === 0 ? .18 : mix(.45, .69, random()));
+        const cx = crownX + Math.cos(turn) * offset, cz = crownZ + Math.sin(turn) * offset;
+        const middle = y + height * (lobe === 0 ? .82 : mix(.66, .76, random()));
+        const radius = width * mix(.59, .83, random());
+        const base = ring(cx, middle - radius * .44, cz, radius * .69, 6, turn, .24);
+        const widest = ring(cx, middle, cz, radius, 6, turn + .27, .24);
+        const leaves = style.color.map(value => value + tint + lobe * .024);
+        sides(ring(x, y + height * .45, z, bark * .53, 4, angle),
+          ring(cx, middle - radius * .26, cz, bark * .19, 4, turn), style.bark);
+        sides(base, widest, leaves);
+        cap(base, [cx, middle - radius * .7, cz], leaves, true);
+        cap(widest, [cx + .15 * radius, Math.min(y + height, middle + radius * (kind === 'birch' ? 1.15 : .81)), cz], leaves);
       }
     }
     addObstacle(x, z, bark + .13);
-    trees.push({ x, z, height, bark });
+    trees.push({ x, z, height, bark, kind });
   }
 
   function rock(x, z, size) {
@@ -1551,12 +1592,12 @@ function start() {
   }
 
   placeScenery(camp.cabinX, camp.cabinZ, buildCabin);
-  const placePine = (x, z, height, islandPine) => placeScenery(x, z, () => pine(x, z, height, islandPine));
+  const placeTree = (x, z, height, kind) => placeScenery(x, z, () => growTree(x, z, height, kind));
   const placeRock = (x, z, size) => placeScenery(x, z, () => rock(x, z, size));
-  placePine(camp.x - 12, camp.cabinZ + 4, 7.3);
-  placePine(camp.cabinX + 25, camp.cabinZ - 5, 6.4);
-  placePine(camp.cabinX - 22, camp.cabinZ - 12, 9.4);
-  placePine(camp.cabinX + 13, camp.cabinZ - 16, 8.0);
+  placeTree(camp.x - 12, camp.cabinZ + 4, 7.3, 'oak');
+  placeTree(camp.cabinX + 25, camp.cabinZ - 5, 6.4, 'birch');
+  placeTree(camp.cabinX - 22, camp.cabinZ - 12, 9.4, 'fir');
+  placeTree(camp.cabinX + 13, camp.cabinZ - 16, 8.0, 'pine');
   placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
   function makeTreeStand(tree, origin) {
     const { x, z, bark } = tree;
@@ -1606,8 +1647,8 @@ function start() {
     return stand;
   }
 
-  placePine(camp.cabinX - 27, camp.cabinZ + 9, 22.6, true);
-  placePine(camp.cabinX + 29, camp.cabinZ + 15, 24.3, true);
+  placeTree(camp.cabinX - 27, camp.cabinZ + 9, 22.6, 'pine');
+  placeTree(camp.cabinX + 29, camp.cabinZ + 15, 24.3, 'fir');
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
@@ -1615,21 +1656,21 @@ function start() {
     const bank = shoreline(x, z, lake);
     if (bank < 4 || shoreline(x, z, grassField) < -.4 || (z >= mountainEdge && random() < .80)) continue;
     if (obstacles.some(other => Math.hypot(x - other.x, z - other.z) < other.radius + 1.5)) continue;
-    if (random() < (ground(x, z) > 25 ? .38 : .68)) placePine(x, z, 3.5 + random() * 6);
+    if (random() < (ground(x, z) > 25 ? .38 : .68)) placeTree(x, z, 3.5 + random() * 6);
     else placeRock(x, z, .55 + random() * 1.6);
   }
 
-  for (const tree of islandTrees) placePine(tree.x, tree.z, tree.height, true);
-  for (let z = mountainEdge + 18; z < mapEdge - 18; z += 34) {
-    for (let x = -mapEdge + 19; x < mapEdge - 19; x += 34) {
-      if (patchNoise(x, z) < .43) continue;
-      const px = x + (patchNoise(z, x) - .5) * 24;
-      const pz = z + (patchNoise(-x, z) - .5) * 24;
-      if (shoreline(px, pz, lake) < 5 || Math.abs(px - trail(pz)) < 7 ||
-          Math.hypot(px - camp.cabinX, pz - camp.cabinZ) < 35 || shoreline(px, pz, grassField) < 1 ||
-          obstacles.some(other => Math.hypot(px - other.x, pz - other.z) < 5)) continue;
-      placePine(px, pz, 9.3 + patchNoise(px, pz) * 7.1);
-    }
+  for (const tree of islandTrees) placeTree(tree.x, tree.z, tree.height);
+  for (let sample = 0, planted = 0; sample < 1400 && planted < 145; sample++) {
+    const x = mix(-mapEdge + 8, mapEdge - 8, patchNoise(sample, 97));
+    const z = mix(mountainEdge + 8, mapEdge - 8, patchNoise(sample, 53));
+    const cover = woodlandCover(x, z);
+    if (cover < .33 || patchNoise(sample, 72) > cover * .79 ||
+        shoreline(x, z, lake) < 5 || Math.abs(x - trail(z)) < 7 ||
+        Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 35 || shoreline(x, z, grassField) < 1 ||
+        obstacles.some(other => Math.hypot(x - other.x, z - other.z) < 5.5 + other.radius)) continue;
+    placeTree(x, z, mix(5.4, 17.2, patchNoise(sample, 93)));
+    planted++;
   }
 
   function grass(x, z, size, blades, sample = random) {
@@ -1921,7 +1962,7 @@ function start() {
       context.beginPath();
       context.arc(x + 1, z + 1, size, 0, Math.PI * 2);
       context.fill();
-      context.fillStyle = '#416549';
+      context.fillStyle = treeProfiles[tree.kind].map;
       context.beginPath();
       context.arc(x - .8, z - 1, size * .76, 0, Math.PI * 2);
       context.fill();
@@ -2623,8 +2664,7 @@ function start() {
             Math.abs(site.x) >= mapEdge - 4 || Math.abs(site.z) >= mapEdge - 4) continue;
         const fits = (x, z) => Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23
           && Math.abs(x) < mapEdge - 4 && Math.abs(z) < mapEdge - 4
-          && (shoreline(x, z, lake) > 2 || (shoreline(x, z, island) < -3 &&
-            !islandTrees.some(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 < 3.7 ** 2)))
+          && (shoreline(x, z, lake) > 2 || shoreline(x, z, island) < -3) && hasTentClearance(x, z)
           && supplies.camps.every(other => Math.hypot(x - other.x, z - other.z) > 4.8);
         if (fits(site.x, site.z)) supplies.camps.push({ x: site.x, z: site.z });
         else {
@@ -3511,7 +3551,8 @@ function start() {
     const clear = [[-1.38, -1.45], [1.35, -1.45], [-1.38, 1.45], [1.35, 1.45], [2.65, .75]].every(([dx, dz]) =>
       canWalk(x + dx, z + dz) && Math.abs(ground(x + dx, z + dz) - y) < .67 &&
       (shoreline(x + dx, z + dz, lake) > 0 || ground(x + dx, z + dz) > lake.level + .3));
-    if (!clear || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 23 || campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
+    if (!clear || !hasTentClearance(x, z) || Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 23 ||
+        campsites.some(site => Math.hypot(x - site.x, z - site.z) < 5)) {
       tellPlayer('Find a clear, flat patch away from the cabin.');
       return;
     }
@@ -3521,6 +3562,10 @@ function start() {
     supplies.tents--;
     saveSupplies();
     tellPlayer('Tent pitched. The campfire is lit.');
+  }
+
+  function hasTentClearance(x, z) {
+    return trees.every(tree => (tree.x - x) ** 2 + (tree.z - z) ** 2 >= 3.7 ** 2);
   }
 
   cabinDoor.addEventListener('click', toggleDoor);
