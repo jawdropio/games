@@ -275,7 +275,7 @@
     <div class="animals" aria-label="Animals ranked by points"></div>
   </div>
 </section>
-<p class="hint desktop" hidden>WASD or arrows move · Shift crouch · X sprint</p>
+<p class="hint desktop" hidden>WASD or arrows move · C crouch · X sprint</p>
 <div class="touch" hidden>
   <div id="joystick" class="joystick" role="group" aria-label="Movement joystick">
     <span class="joystick-thumb" aria-hidden="true"></span>
@@ -2508,7 +2508,7 @@ function start() {
     const base = regularAnimals.find(animal => animal.name === trophy.species);
     return {
       ...base, ...trophy, name: `Trophy ${base.name}`, habitat: habitats.trophyGrove, skittish: true,
-      antlerRange: undefined, rarityCoins: 0, fieldScale: base.fieldScale * 1.44, distance: base.distance * .9, alertness: 98
+      antlerRange: undefined, rarityCoins: 0, fieldScale: base.fieldScale * 1.6, distance: base.distance * .82, alertness: 98
     };
   });
   const animals = [...regularAnimals, ...trophyAnimals].sort((a, b) => b.points - a.points);
@@ -2618,8 +2618,15 @@ function start() {
     animal.vertexCount = vertices.length / 9;
     animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
     animal.hitRadius = 0;
+    animal.previewRadius = 0;
+    const [centerX, centerY, centerZ] = animal.center;
+    const centerOffset = Math.hypot(centerX, centerZ);
     for (let i = 0; i < animal.mesh.length; i += 9) {
-      animal.hitRadius = Math.max(animal.hitRadius, Math.hypot(animal.mesh[i], animal.mesh[i + 1] - 1, animal.mesh[i + 2]));
+      const x = animal.mesh[i], y = animal.mesh[i + 1], z = animal.mesh[i + 2];
+      animal.hitRadius = Math.max(animal.hitRadius, Math.hypot(x, y - 1, z));
+      const across = Math.hypot(x, z) + centerOffset;
+      const above = Math.abs(y - centerY);
+      animal.previewRadius = Math.max(animal.previewRadius, Math.hypot(across, above));
     }
     animal.hitRadius += .20;
     vertices.length = 0;
@@ -2755,8 +2762,8 @@ function start() {
   const callMenu = document.querySelector('#call-menu');
   const pitchButton = document.querySelector('#pitch-tent');
   const movementModes = {
-    crawl: { keys: ['KeyC'], speed: 1.42, height: .56, button: document.querySelector('#crawl') },
-    crouch: { keys: ['ShiftLeft', 'ShiftRight', 'KeyV'], height: 1.02, button: document.querySelector('#crouch') },
+    crawl: { keys: ['KeyZ'], speed: 1.42, height: .56, button: document.querySelector('#crawl') },
+    crouch: { keys: ['KeyC', 'ShiftLeft', 'ShiftRight', 'KeyV'], height: 1.02, button: document.querySelector('#crouch') },
     sprint: { keys: ['KeyX'], speed: 8.2, height: 1.66, button: document.querySelector('#sprint') }
   };
   const crosshair = document.querySelector('.crosshair');
@@ -2845,7 +2852,6 @@ function start() {
   let lastMouse = null;
   const keys = new Set();
   const coinShortcutReward = 1_000_000_000;
-  let coinShortcutArmed = false;
   let drag = null;
   let lookX = 0;
   let lookY = 0;
@@ -2867,7 +2873,6 @@ function start() {
 
   function clearInput() {
     keys.clear();
-    coinShortcutArmed = false;
     firingPointer = null;
     resetJoystick();
     drag = null;
@@ -2880,7 +2885,7 @@ function start() {
     const locked = document.pointerLockElement === canvas;
     canvas.dataset.aiming = locked;
     desktopHint.textContent = locked
-      ? 'X sprint · F shoot · Q binoculars · Esc frees mouse'
+      ? 'X sprint · C crouch · F shoot · Q binoculars · Esc frees mouse'
       : mouseLookUnavailable
         ? (window.self !== window.top
           ? 'IJKL to look · F shoot · Q binoculars · ⛶ for mouse lock'
@@ -4038,25 +4043,15 @@ function start() {
     'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open) return;
-    const canUseShortcut = inField() && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
-    if (canUseShortcut && event.code === 'Tab') {
+    if (showingAnimals && !showingMap && !paused && !online &&
+        event.code === 'KeyC' && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
-      if (!event.repeat) coinShortcutArmed = true;
+      if (event.repeat) return;
+      supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
+      saveSupplies();
+      tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
       return;
     }
-    if (coinShortcutArmed && canUseShortcut && event.code === 'Digit1' && !event.repeat) {
-      coinShortcutArmed = false;
-      event.preventDefault();
-      if (supplies.nickname) {
-        supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
-        saveSupplies();
-        tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
-      } else {
-        tellPlayer('Sign in to use the coin shortcut.');
-      }
-      return;
-    }
-    if (!event.repeat) coinShortcutArmed = false;
     if (event.code === 'Escape' && (document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
       event.preventDefault();
       freeMouse();
@@ -4109,10 +4104,7 @@ function start() {
       if (!paused && !showingMap) keys.add(event.code);
     }
   });
-  window.addEventListener('keyup', event => {
-    keys.delete(event.code);
-    if (!event.shiftKey) coinShortcutArmed = false;
-  });
+  window.addEventListener('keyup', event => keys.delete(event.code));
   window.addEventListener('blur', clearInput);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearInput();
@@ -4635,6 +4627,10 @@ function start() {
   function update(step) {
     if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open) return;
     advanceCamp(step);
+    if (messageTime > 0) {
+      messageTime = Math.max(0, messageTime - step);
+      if (messageTime === 0) fieldMessage.hidden = true;
+    }
     if (restTime > 0) {
       restTime = Math.max(0, restTime - step);
       if (restTime === 0) {
@@ -4701,10 +4697,6 @@ function start() {
     if (shotFlash > 0) {
       shotFlash = Math.max(0, shotFlash - step);
       if (shotFlash === 0) heldGear.dataset.fired = 'false';
-    }
-    if (messageTime > 0) {
-      messageTime = Math.max(0, messageTime - step);
-      if (messageTime === 0) fieldMessage.hidden = true;
     }
     if (hitTime > 0) {
       hitTime = Math.max(0, hitTime - step);
@@ -4840,7 +4832,9 @@ function start() {
     const horizontalLens = verticalLens * height / width;
     const horizontalPlane = Math.hypot(horizontalLens, 1);
     const verticalPlane = Math.hypot(verticalLens, 1);
-    const distance = selectedAnimal.distance * Math.max(1, .88 * height / width);
+    const preferredDistance = selectedAnimal.distance * Math.max(1, .88 * height / width);
+    const framingDistance = (selectedAnimal.previewRadius + .48) * Math.hypot(1, Math.max(verticalLens, horizontalLens) / .85);
+    const distance = selectedAnimal.species ? Math.max(preferredDistance, framingDistance) : preferredDistance;
     const eye = showingAnimals
       ? selectedAnimal.center.map((value, axis) => value - distance * forward[axis])
       : fieldEye();
