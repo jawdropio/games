@@ -24,9 +24,7 @@
   .map-frame h2 { position: absolute; top: 10px; left: 13px; margin: 0; color: #f9e8c0; font-size: clamp(14px, 2.5vw, 20px); text-shadow: 0 2px 6px #131c15; }
   .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
   .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
-  .map-actions { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 5px; }
-  .map-actions button { padding: 6px 9px; font-size: 12px; }
-  #trophy-travel { color: #172720; background: #a5dfb0; }
+  #view { position: absolute; right: 10px; bottom: 10px; padding: 6px 9px; font-size: 12px; }
   .gallery-title { position: absolute; top: clamp(94px, 14%, 116px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
   .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
@@ -252,10 +250,7 @@
     <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
     <h2 id="map-title">Trail map</h2>
     <p class="map-legend"><span></span> You</p>
-    <div class="map-actions">
-      <button id="trophy-travel" type="button" title="Travel to the Trophy Grove trailhead">To grove</button>
-      <button id="view" type="button">Explore</button>
-    </div>
+    <button id="view" type="button">Explore</button>
   </div>
 </section>
 <header>
@@ -327,7 +322,7 @@
 <div class="trail-actions" aria-label="Trail actions" hidden>
   <button id="animal-call" type="button" aria-haspopup="dialog" aria-controls="call-menu">Call (H)</button>
   <button id="pitch-tent" type="button">Pitch tent (Y)</button>
-  <button id="tree-stand" type="button" aria-pressed="false">Tree stand (T)</button>
+  <button id="tree-stand" type="button" aria-pressed="false">Tree seat (T)</button>
   <button id="change-light" type="button">Wait for night</button>
   <button id="scope" type="button" aria-pressed="false">Zoom</button>
   <button id="binoculars" type="button" aria-pressed="false">Binoculars (Q)</button>
@@ -683,7 +678,6 @@ function start() {
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
   const trophyTrailFork = -106;
   const trophyTrailEnd = -143;
-  const trophyTrailArrival = -131;
   const trophyTrailStartX = trail(trophyTrailFork);
   function trophyTrailX(z) {
     const progress = clamp((trophyTrailFork - z) / (trophyTrailFork - trophyTrailEnd), 0, 1);
@@ -731,6 +725,7 @@ function start() {
   const obstacleCells = new Map();
   const islandTrees = [];
   const standTreeHeight = 22;
+  const islandSeatTreeHeight = 12;
   const shadeCells = new Map();
   const shadeCellSize = 16;
   let seed = 18247;
@@ -1684,52 +1679,34 @@ function start() {
   placeTree(camp.cabinX - 22, camp.cabinZ - 12, 9.4, 'fir');
   placeTree(camp.cabinX + 13, camp.cabinZ - 16, 8.0, 'pine');
   placeRock(trail(camp.z - 5) - 5.8, camp.z - 5, 1.24);
-  function makeTreeStand(tree, origin) {
-    const { x, z, bark } = tree;
-    const base = ground(x, z);
-    const stand = {
-      x: x + 1.84, z, left: x + .40, right: x + 3.27, back: z - 1.28, front: z + 1.36,
-      floor: base + 5.05, ladderX: x + 1.97, ladderZ: z + 1.53,
-      trunkX: x, trunkRadius: bark, origin
-    };
-    stand.mesh = buildProp(() => {
-      const { left, right, back, front, floor, ladderX, ladderZ } = stand;
-      const planks = [.53, .364, .222], dark = [.31, .22, .144], trim = [.60, .44, .275];
-      box(x - .46, floor - .24, z - .65, left + .82, floor + .02, z + .65, trim);
-      for (let edge = left; edge < right; edge += .27) {
-        const tint = Math.floor((edge - left) / .27) % 3 * .036;
-        box(edge, floor - .14, back, Math.min(edge + .261, right), floor, front, planks.map(channel => channel + tint));
+  function treeSeatPosition(tree, origin) {
+    const angle = Math.atan2(origin.z - tree.z, origin.x - tree.x);
+    const x = Math.cos(angle), z = Math.sin(angle);
+    const gap = tree.bark + .69;
+    return { x: tree.x + x * gap, z: tree.z + z * gap, yaw: Math.atan2(x, -z), angle,
+      floor: ground(tree.x, tree.z) + clamp(tree.height * .22, 2.9, 4.8), origin };
+  }
+
+  function makeTreeSeat(seat) {
+    const mesh = buildProp(() => {
+      const wood = [.55, .37, .21], brace = [.29, .24, .16], cushion = [.31, .41, .29];
+      box(-.54, -.14, -.41, .43, -.03, .41, wood);
+      box(-.39, -.035, -.34, .32, 0, .34, cushion);
+      box(-.53, -.03, -.40, -.43, .57, .40, wood);
+      box(-.81, -.18, -.35, -.47, -.065, .35, brace);
+      for (const z of [-.30, .30]) {
+        triangle([-.79, -.48, z], [.29, -.14, z], [-.79, -.14, z], brace);
+        triangle([-.79, -.14, z], [.29, -.14, z], [-.79, -.48, z], brace);
       }
-      for (const end of [back, front]) {
-        box(left - .07, floor - .35, end - .11, right + .08, floor - .14, end + .11, dark);
-        for (const x0 of [left, right]) box(x0 - .06, floor - .15, end - .06, x0 + .06, floor + 1.03, end + .06, dark);
-      }
-      for (const x0 of [left, right]) {
-        box(x0 - .045, floor + .80, back, x0 + .045, floor + .94, front, trim);
-        box(x0 - .035, floor + .40, back, x0 + .035, floor + .49, front, dark);
-      }
-      box(left, floor + .80, back - .05, right, floor + .94, back + .05, trim);
-      box(left, floor + .80, front - .054, ladderX - .46, floor + .94, front + .053, trim);
-      box(ladderX + .46, floor + .80, front - .054, right, floor + .94, front + .053, trim);
-      const ladderBase = ground(ladderX, ladderZ);
-      for (const side of [-1, 1]) {
-        const railX = ladderX + side * .41;
-        box(railX - .06, ladderBase - .06, ladderZ - .07, railX + .06, floor + .88, ladderZ + .07, dark);
-      }
-      for (let y = ladderBase + .27; y < floor + .06; y += .31) {
-        box(ladderX - .38, y, ladderZ - .105, ladderX + .38, y + .088, ladderZ + .05, trim);
-      }
-      for (const end of [back + .24, front - .24]) {
-        const upper = [right - .23, floor - .25, end], lower = [left - .10, floor - 2.45, end];
-        const a = [lower[0], lower[1], end - .10], b = [upper[0], upper[1], end - .10];
-        const c = [upper[0] - .27, upper[1], end - .10], d = [lower[0] - .13, lower[1] + .25, end - .10];
-        triangle(a,b,c,dark);
-        triangle(a,c,d,dark);
-        triangle([a[0],a[1],end + .10],[c[0],c[1],end + .10],[b[0],b[1],end + .10],dark);
-        triangle([a[0],a[1],end + .10],[d[0],d[1],end + .10],[c[0],c[1],end + .10],dark);
+      const cosine = Math.cos(seat.angle), sine = Math.sin(seat.angle);
+      for (let i = 0; i < vertices.length; i += 6) {
+        const x = vertices[i], z = vertices[i + 2];
+        vertices[i] = seat.x + x * cosine - z * sine;
+        vertices[i + 1] += seat.floor;
+        vertices[i + 2] = seat.z + x * sine + z * cosine;
       }
     });
-    return stand;
+    return { ...seat, mesh };
   }
 
   placeTree(camp.cabinX - 27, camp.cabinZ + 9, 22.6, 'pine');
@@ -2860,7 +2837,6 @@ function start() {
   }
   const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .trail-actions, .sound-tracker');
   const onlineButton = document.querySelector('#online-play');
-  const trophyTravelButton = document.querySelector('#trophy-travel');
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
   const nicknameMenu = document.querySelector('#nickname-menu');
@@ -2966,6 +2942,7 @@ function start() {
   let daylight = .20;
   let activeCall = null;
   let relockAfterCall = false;
+  const animalCallRange = 92;
   const calls = [
     { name: 'Elk', tones: [290, 535, 420] },
     { name: 'Deer', tones: [210, 265, 195] },
@@ -3080,7 +3057,6 @@ function start() {
     syncScope();
     showSupplies();
     mapView.hidden = !showingMap;
-    trophyTravelButton.hidden = Boolean(online);
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
@@ -3136,17 +3112,6 @@ function start() {
   }
 
   mapButton.addEventListener('click', toggleMap);
-  trophyTravelButton.addEventListener('click', () => {
-    if (!showingMap || online || paused) return;
-    resetPlayerAtCamp();
-    const x = trophyTrailX(trophyTrailArrival);
-    player.x = x;
-    player.z = trophyTrailArrival;
-    player.yaw = Math.atan2(trophyTrailX(trophyTrailEnd) - x, trophyTrailArrival - trophyTrailEnd);
-    showingAnimals = showingMap = false;
-    syncView();
-    tellPlayer('Follow the trail uphill into Trophy Grove.');
-  });
 
   function syncGear() {
     const signedIn = Boolean(supplies.nickname);
@@ -3545,7 +3510,7 @@ function start() {
   }
 
   function syncStandButton() {
-    const action = player.stand ? 'Remove stand' : 'Tree stand';
+    const action = player.stand ? 'Climb down' : 'Tree seat';
     standButton.textContent = touchMode.matches ? action : `${action} (T)`;
     standButton.setAttribute('aria-pressed', Boolean(player.stand));
   }
@@ -3612,6 +3577,7 @@ function start() {
     player.stand = null;
     player.x = origin.x;
     player.z = origin.z;
+    eyeHeight = 1.66;
     gl.deleteBuffer(mesh.buffer);
     syncStandButton();
   }
@@ -3627,29 +3593,35 @@ function start() {
         (shoreline(player.x, player.z, lake) < 0 && ground(player.x, player.z) < lake.level + .05) ||
         Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 17 ||
         Math.hypot(player.x - tower.x, player.z - tower.north) < 6) {
-      tellPlayer('Place your stand on dry ground outside.');
+      tellPlayer('Find a tree on dry ground outdoors.');
       return;
     }
     const origin = { x: player.x, z: player.z };
-    let tree = null, distance = 3.6;
+    let seat = null, distance = 3.6;
     for (const candidate of trees) {
-      if (candidate.height < standTreeHeight) continue;
       const gap = Math.hypot(candidate.x - origin.x, candidate.z - origin.z);
-      if (gap >= distance || !canWalk(candidate.x + 1.84, candidate.z + .88) ||
-          !canWalk(candidate.x + 1.97, candidate.z + 1.53)) continue;
+      if (gap >= distance) continue;
+      const onIsland = shoreline(candidate.x, candidate.z, island) < 0;
+      if (candidate.height < (onIsland ? islandSeatTreeHeight : standTreeHeight)) continue;
+      const position = treeSeatPosition(candidate, origin);
+      if (!canWalk(position.x, position.z, true)) continue;
       distance = gap;
-      tree = candidate;
+      seat = position;
     }
-    if (!tree) {
-      tellPlayer('Get close to a huge tree with room for a stand.');
+    if (!seat) {
+      tellPlayer('Get close to a medium island tree or a huge tree.');
       return;
     }
-    const stand = makeTreeStand(tree, origin);
-    player.stand = stand;
-    player.x = stand.x;
-    player.z = stand.front - .48;
+    player.stand = makeTreeSeat(seat);
+    player.x = seat.x;
+    player.z = seat.z;
+    player.yaw = seat.yaw;
+    player.pitch = 0;
+    stance = '';
+    eyeHeight = .96;
     jumpHeight = 0;
     jumpVelocity = 0;
+    syncStance();
     syncStandButton();
     syncCampButtons();
   }
@@ -3752,7 +3724,7 @@ function start() {
   }
 
   function changeStance(name) {
-    if (!inField() || riding) return;
+    if (!inField() || riding || player.stand) return;
     stance = stance === name ? '' : name;
     syncStance();
   }
@@ -3891,7 +3863,7 @@ function start() {
     if (!callMenu.open) return;
     callMenu.close();
     const x = player.x, z = player.z;
-    let animal = null, nearest = 54;
+    let animal = null, nearest = animalCallRange;
     for (const creature of wildlife) {
       if (creature.respawn > 0 || (creature.animal.species ?? creature.animal.name) !== call.name) continue;
       const distance = Math.hypot(x - creature.x, z - creature.z);
@@ -3901,7 +3873,7 @@ function start() {
     }
     activeCall = { call, x, z, animal, replyIn: animal ? 1.18 + nearest * .017 : 2.25, remaining: 8 };
     callButton.disabled = true;
-    heardTime = 2.35;
+    heardTime = activeCall.replyIn + .1;
     heardMessage = 'Listening for a reply…';
     heardReply = false;
     noiseLevel = Math.max(noiseLevel, 58);
@@ -3927,11 +3899,11 @@ function start() {
     heardTime = 3.8;
     heardReply = false;
     heardMessage = 'No reply heard';
-    if (animal && animal.respawn === 0 && distance < 63) {
+    if (animal && animal.respawn === 0 && distance < animalCallRange + 9) {
       const { direction, pan } = soundLocation(animal.x - player.x, animal.z - player.z);
       heardReply = true;
       heardMessage = `${call.name} called back · ${direction}`;
-      playCall(call, .102 - distance * .00108, pan, true);
+      playCall(call, Math.max(.035, .102 - distance * .00075), pan, true);
     }
     refreshSound();
   }
@@ -4437,11 +4409,7 @@ function start() {
 
   function canWalk(x, z, fieldObject = false) {
     if (Math.max(Math.abs(x), Math.abs(z)) >= mapEdge - .30) return false;
-    if (!fieldObject && player.stand) {
-      const { left, right, back, front, trunkX, trunkRadius, z: treeZ } = player.stand;
-      return x >= left + .17 && x <= right - .17 && z >= back + .17 && z <= front - .17
-        && Math.hypot(x - trunkX, z - treeZ) > trunkRadius + .16;
-    }
+    if (!fieldObject && player.stand) return false;
     const lx = x - camp.cabinX, dx = Math.abs(lx), dz = z - camp.cabinZ;
     const inside = dx < camp.halfWidth + .35 && Math.abs(dz) < camp.halfDepth + .35;
     if (fieldObject) {
@@ -4576,6 +4544,10 @@ function start() {
     creature.fleeZ = z;
   }
 
+  function soundReach(noise) {
+    return noise > 5 ? noise * 1.08 : 0;
+  }
+
   const fleeTurns = [0, .55, -.55, 1.15, -1.15, 1.75, -1.75, 2.55, -2.55, Math.PI];
   function updateWildlife(step, movingStance = stance) {
     const playerEye = fieldEye();
@@ -4583,6 +4555,9 @@ function start() {
     const grassCover = (movingStance === 'crawl' || movingStance === 'crouch') && !player.stand && inMeadow(player.x, player.z) ? .57 : 1;
     const wolfNotice = 12 + nightAmount() * 10;
     const friend = online?.link.isHost && online.friend.name ? online.friend : null;
+    const playerSoundRange = soundReach(noiseLevel);
+    const friendSoundRange = friend ? soundReach(friend.noise) : 0;
+    const callSound = activeCall && ownSoundTime > 0 && ownSound === `Your ${activeCall.call.name.toLowerCase()} call`;
     const meadowDistance = Math.min(Math.hypot(player.x - grassField.x, player.z - grassField.z),
       friend ? Math.hypot(friend.x - grassField.x, friend.z - grassField.z) : Infinity);
     if (!meadowVisited && meadowDistance < 104) {
@@ -4614,10 +4589,18 @@ function start() {
       const distance = Math.hypot(player.x - creature.x, player.z - creature.z);
       const friendDistance = friend ? Math.hypot(friend.x - creature.x, friend.z - creature.z) : Infinity;
       creature.moving = false;
-      if (Math.min(distance, friendDistance) > 73 && creature.fleeTime === 0) continue;
+      const heardCall = activeCall && activeCall.call.name === (creature.animal.species ?? creature.animal.name) &&
+        Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < animalCallRange;
+      if (!heardCall && distance > Math.max(73, playerSoundRange) &&
+          friendDistance > Math.max(73, friendSoundRange) && creature.fleeTime === 0) continue;
       const pack = creature.pack;
       const defensive = pack || creature.animal.build === bear;
-      const notice = (pack ? wolfNotice : 10) * stealth * grassCover + noiseLevel * .055;
+      const called = heardCall && inHabitat(creature, activeCall.x, activeCall.z);
+      const heardPlayer = !(called && callSound) && distance < playerSoundRange;
+      const heardFriend = friendDistance < friendSoundRange;
+      if (heardFriend && (!heardPlayer || friendDistance < distance)) startFleeing(creature, 6, friend.x, friend.z);
+      else if (heardPlayer) startFleeing(creature, 6);
+      const notice = (pack ? wolfNotice : 10) * stealth * grassCover;
       const alerted = distance < notice || (pack && wildlife.some(other =>
         other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
       const nearCampfire = campsite && !campsite.packing && campsite.time >= .64 &&
@@ -4643,15 +4626,10 @@ function start() {
         continue;
       }
       const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
-      const heard = activeCall && activeCall.call.name === (creature.animal.species ?? creature.animal.name) &&
-        Math.hypot(activeCall.x - creature.x, activeCall.z - creature.z) < 54;
-      const called = heard && inHabitat(creature, activeCall.x, activeCall.z);
-      if (!defensive) {
-        const matchingCall = called && ownSoundTime > 0 && ownSound === `Your ${activeCall.call.name.toLowerCase()} call`;
-        const heardPlayer = !matchingCall && noiseLevel > 8 && distance < noiseLevel * .36;
+      if (!defensive && !heardPlayer && !heardFriend) {
         let sawPlayer = false;
         creature.sightCheck = Math.max(0, creature.sightCheck - step);
-        if (!heardPlayer && creature.sightCheck === 0 && distance < 23 * stealth * grassCover) {
+        if (creature.sightCheck === 0 && distance < 23 * stealth * grassCover) {
           creature.sightCheck = .12;
           const from = [creature.x, ground(creature.x, creature.z) + creature.animal.center[1] * 1.32 * creature.scale, creature.z];
           const delta = playerEye.map((value, axis) => value - from[axis]);
@@ -4660,8 +4638,8 @@ function start() {
           sawPlayer = length < .3 || ((distance < 5 || facing > -.38 * distance) &&
             clearView(from, delta.map(value => value / length), length));
         }
-        if (heardPlayer || sawPlayer) startFleeing(creature, 5);
-        else if (friend && (friendDistance < friend.noise * .36 || friendDistance < 12)) {
+        if (sawPlayer) startFleeing(creature, 5);
+        else if (friendDistance < 12) {
           startFleeing(creature, 5, friend.x, friend.z);
         }
       }
@@ -4781,7 +4759,7 @@ function start() {
   }
 
   function startleOnMiss(eye, aim, range, loud) {
-    const hearingRange = loud ? 52 : 12;
+    const hearingRange = loud ? 112 : 30;
     let startled = false;
     for (const creature of wildlife) {
       if (creature.respawn > 0 || (creature.herd && !herdPresent)) continue;
@@ -4963,9 +4941,10 @@ function start() {
     const [forward, strafe] = movementInput();
     const movement = Math.hypot(forward, strafe);
     const movingStance = stance === 'crouch' && movement > 0 ? 'crawl' : stance;
-    eyeHeight = mix(eyeHeight, riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66, Math.min(1, step * 10));
+    const postureHeight = player.stand ? .96 : riding ? 1.54 : movementModes[movingStance]?.height ?? 1.66;
+    eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
-    if (!movement) return;
+    if (!movement || player.stand) return;
     const speed = riding ? rideModes[rideMode][Number.isFinite(waterSurface(player.x, player.z)) ? 'water' : 'land']
       : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5;
     const moved = moveOnGround(player, forward, strafe, step * speed,
