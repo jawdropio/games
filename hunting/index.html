@@ -24,7 +24,9 @@
   .map-frame h2 { position: absolute; top: 10px; left: 13px; margin: 0; color: #f9e8c0; font-size: clamp(14px, 2.5vw, 20px); text-shadow: 0 2px 6px #131c15; }
   .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
   .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
-  #view { position: absolute; right: 10px; bottom: 10px; padding: 6px 9px; font-size: 12px; }
+  .map-actions { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 5px; }
+  .map-actions button { padding: 6px 9px; font-size: 12px; }
+  #trophy-travel { color: #172720; background: #a5dfb0; }
   .gallery-title { position: absolute; top: clamp(94px, 14%, 116px); left: 0; right: 0; text-align: center; pointer-events: none; text-shadow: 0 2px 12px #050b13; }
   .gallery-title h2 { font-size: clamp(26px, 6vw, 48px); margin: 0; }
   .gallery-title p { margin: 3px 0 0; color: #f1ca87; font-weight: 700; }
@@ -243,7 +245,10 @@
     <canvas id="terrain-map" width="640" height="640" aria-label="Square map showing northern mountains, lakeside plains, the wooded island in the center, and your location"></canvas>
     <h2 id="map-title">Trail map</h2>
     <p class="map-legend"><span></span> You</p>
-    <button id="view" type="button">Explore</button>
+    <div class="map-actions">
+      <button id="trophy-travel" type="button" title="Travel to the Trophy Grove trailhead">To grove</button>
+      <button id="view" type="button">Explore</button>
+    </div>
   </div>
 </section>
 <header>
@@ -659,11 +664,23 @@ function start() {
   const lake = { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 };
   const island = { x: 0, z: 0, radiusX: 200, radiusZ: 170 };
   const grassField = { x: 155, z: 273, radiusX: 66, radiusZ: 40 };
-  const trophySpring = { x: 388, z: -388, radiusX: 8.7, radiusZ: 6.5, level: 31.1 };
-  const trophyGrove = { x: 359, z: -371, radius: 22, level: 36.2 };
+  const trophySpring = { x: -321, z: -168, radiusX: 9.7, radiusZ: 7.2, level: 22.15 };
+  const trophyGrove = { x: -292, z: -159, radius: 24, level: 23.85 };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const mix = (a, b, amount) => a + (b - a) * amount;
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) - 325 * Math.exp(-((z / 242) ** 2));
+  const trophyTrailFork = -106;
+  const trophyTrailEnd = -143;
+  const trophyTrailArrival = -131;
+  const trophyTrailStartX = trail(trophyTrailFork);
+  function trophyTrailX(z) {
+    const progress = clamp((trophyTrailFork - z) / (trophyTrailFork - trophyTrailEnd), 0, 1);
+    return mix(trophyTrailStartX, trophyGrove.x + 1.7, progress) + 4 * Math.sin(Math.PI * progress);
+  }
+
+  function trophyTrailGap(x, z) {
+    return z <= trophyTrailFork + 3 && z >= trophyTrailEnd - 3 ? Math.abs(x - trophyTrailX(z)) : Infinity;
+  }
   const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
   const doorX = camp.cabinX;
   const doorZ = camp.cabinZ + camp.halfDepth;
@@ -730,6 +747,10 @@ function start() {
       + .17 * Math.cos(z * .071 - x * .028) + .11 * Math.sin(x * .099 - z * .051);
   }
 
+  function valleyCover(x, z) {
+    return clamp(1 - Math.hypot((x + 301) / 56, (z + 155) / 47), 0, 1);
+  }
+
   // Leave clearings between denser groves and keep trunks far enough apart to walk through.
   const treeCellSize = 11;
   const islandTreeCells = new Map();
@@ -794,7 +815,14 @@ function start() {
         const blend = clamp((springDistance - 20) / 23, 0, 1);
         const shore = shoreline(x, z, trophySpring);
         const basin = trophySpring.level + clamp(shore * .20, -1.24, 1.12);
-        return mix(basin, surface, blend * blend * (3 - 2 * blend));
+        surface = mix(basin, surface, blend * blend * (3 - 2 * blend));
+      }
+      const trailGap = trophyTrailGap(x, z);
+      if (trailGap < 10) {
+        const progress = clamp((trophyTrailFork - z) / (trophyTrailFork - trophyTrailEnd), 0, 1);
+        const edge = clamp((10 - trailGap) / 6, 0, 1);
+        const ends = clamp((trophyTrailFork + 3 - z) / 4, 0, 1) * clamp((z - trophyTrailEnd + 3) / 4, 0, 1);
+        surface = mix(surface, mix(7.5, trophyGrove.level, progress), edge * edge * (3 - 2 * edge) * ends);
       }
       return surface;
     }
@@ -872,13 +900,15 @@ function start() {
     const campsitePath = x >= Math.min(camp.x - 1, trail(z)) && x <= camp.cabinX + 1.4
       ? clamp((2.4 - Math.abs(z - porch.bottom)) / 1.2, 0, 1)
       : 0;
-    const path = Math.max(campsitePath, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
+    const branch = clamp((5.6 - trophyTrailGap(x, z)) / 1.7, 0, 1);
+    const path = Math.max(campsitePath, branch, z <= camp.z + 2 ? clamp((4.6 - distance) / 1.6, 0, 1) : 0);
     const wooded = shoreline(x, z, island) < -1;
     const field = shoreline(x, z, grassField) < 0;
     const grove = Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius;
     const springBank = Math.abs(x - trophySpring.x) < 16 && Math.abs(z - trophySpring.z) < 13
       && shoreline(x, z, trophySpring) < 3;
-    const color = springBank || grove ? [.34 + noise, .49 + noise, .36 + noise]
+    const valley = x > -359 && x < -242 && z < -107 && z > -203 ? valleyCover(x, z) : 0;
+    const color = springBank || grove ? [.25 + noise, .53 + noise, .28 + noise]
       : wooded ? [.22 + noise, .38 + noise, .235 + noise]
       : field ? [.367 + noise, .47 + noise, .22 + noise]
       : z < mountainEdge ? [.28 + noise, .36 + noise, .25 + noise] : [.37 + noise, .47 + noise, .27 + noise];
@@ -891,10 +921,15 @@ function start() {
       }
     }
     const dirt = [.66 + noise, .52 + noise, .34 + noise];
-    const stone = wooded || springBank || grove ? 0 : clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1);
+    const stone = wooded || springBank || grove ? 0 :
+      clamp(((a[1] + b[1] + c[1]) / 3 - 17) / 21, 0, 1) * (1 - clamp(valley * 2.8, 0, 1));
     const shore = Math.min(Math.abs(shoreline(x, z, lake)), Math.abs(shoreline(x, z, island)));
     const sand = clamp((2.25 - shore) / 1.75, 0, 1);
-    triangle(a, b, c, color.map((value, i) => mix(mix(mix(value * (1 - shade), dirt[i], path), [.43, .46, .40][i], stone), [.58, .51, .34][i], sand)));
+    const valleyGreen = [.22 + noise, .50 + noise, .27 + noise];
+    triangle(a, b, c, color.map((value, i) => {
+      const groundColor = mix(mix(value * (1 - shade), valleyGreen[i], clamp(valley * 1.6, 0, 1)), [.43, .46, .40][i], stone);
+      return mix(mix(groundColor, dirt[i], path), [.58, .51, .34][i], sand);
+    }));
   }
 
   for (let z = -mapEdge; z < mapEdge; z += grid) {
@@ -1690,7 +1725,7 @@ function start() {
   for (let i = 0; i < 760; i++) {
     const x = (random() - .5) * (mapSpan - 4);
     const z = (random() - .5) * (mapSpan - 4);
-    if (Math.abs(x - trail(z)) < 4 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
+    if (Math.abs(x - trail(z)) < 6 || trophyTrailGap(x, z) < 8 || Math.hypot(x - camp.x, z - camp.z) < 10 ||
         Math.hypot(x - camp.cabinX, z - camp.cabinZ) < 24 || Math.hypot(x - trophySpring.x, z - trophySpring.z) < 26 ||
         Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius + 2) continue;
     const bank = shoreline(x, z, lake);
@@ -1719,6 +1754,29 @@ function start() {
   for (const [x, z, size] of [[-6, -5, 1.2], [-2, -7, 1.6], [.8, -7.3, 2.5], [3.6, -6.9, 1.7],
     [8.3, 1.9, .85], [5.7, 5.0, .74], [-8.1, 2.6, .91]]) {
     placeRock(trophySpring.x + x, trophySpring.z + z, size);
+  }
+  for (let sample = 0, planted = 0; sample < 170 && planted < 25; sample++) {
+    const x = -353 + patchNoise(sample, 111) * 103;
+    const z = -198 + patchNoise(sample, 131) * 86;
+    if (valleyCover(x, z) < .12 || Math.abs(x - trail(z)) < 7 || trophyTrailGap(x, z) < 8 ||
+        Math.hypot(x - trophyGrove.x, z - trophyGrove.z) < trophyGrove.radius ||
+        shoreline(x, z, trophySpring) < 4 || obstacles.some(other => Math.hypot(x - other.x, z - other.z) < 4.2 + other.radius)) continue;
+    const size = patchNoise(sample, 173);
+    placeTree(x, z, mix(8, 25, size), size < .34 ? 'birch' : size < .66 ? 'oak' : 'pine');
+    planted++;
+  }
+  function valleyTrailMarker(x, z) {
+    const y = ground(x, z);
+    box(x - .12, y - .1, z - .12, x + .12, y + 1.07, z + .12, [.38, .25, .14]);
+    box(x - .27, y + .79, z - .20, x + .27, y + 1.16, z + .20, [.38, .80, .52]);
+  }
+  for (const z of [357, 287, 217, 147, 77, 7, -63, trophyTrailFork]) {
+    const x = trail(z) - 3.1;
+    placeScenery(x, z, () => valleyTrailMarker(x, z));
+  }
+  for (const z of [-115, -128, -142]) {
+    const x = trophyTrailX(z) - 4.25;
+    placeScenery(x, z, () => valleyTrailMarker(x, z));
   }
 
   function grass(x, z, size, blades, sample = random) {
@@ -1752,6 +1810,29 @@ function start() {
       if (shoreline(gx, gz, grassField) < 0 && shoreline(gx, gz, lake) > .3) {
         placeScenery(gx, gz, () => grass(gx, gz, .88 + .11 * random(), 5));
       }
+    }
+  }
+  for (let z = -201; z <= -110; z += 2.3) {
+    for (let x = -355; x <= -247; x += 2.3) {
+      const gx = x + .85 * (patchNoise(z, x) - .5), gz = z + .85 * (patchNoise(x, z) - .5);
+      const cover = valleyCover(gx, gz);
+      const choice = patchNoise(gx, gz + 17);
+      if (cover < .11 || trophyTrailGap(gx, gz) < 5.9 || Math.abs(gx - trail(gz)) < 4.9 ||
+          (shoreline(gx, gz, trophySpring) < 1.2 && ground(gx, gz) < trophySpring.level + .17) ||
+          choice > .43 + cover * .51) continue;
+      placeScenery(gx, gz, () => {
+        let salt = 0;
+        grass(gx, gz, .43 + cover * .4, 5, () => patchNoise(gx + ++salt * .39, gz + salt * .67));
+        if (choice < .12) {
+          const y = ground(gx, gz);
+          const color = choice < .055 ? [.91, .74, .31] : [.68, .42, .84];
+          for (const [dx, dz, h] of [[-.2, .1, .38], [.18, -.09, .51]]) {
+            const cx = gx + dx, cz = gz + dz;
+            triangle([cx - .04, y, cz], [cx + .05, y, cz], [cx, y + h, cz], [.28, .49, .20]);
+            cap(ring(cx, y + h, cz, .12, 5, .8), [cx, y + h + .05, cz], color);
+          }
+        }
+      });
     }
   }
 
@@ -2033,6 +2114,18 @@ function start() {
     context.stroke();
     context.setLineDash([]);
 
+    context.beginPath();
+    context.moveTo(mapX(trail(camp.z)), mapZ(camp.z));
+    for (let z = camp.z - 1; z > trophyTrailFork; z -= 2) {
+      context.lineTo(mapX(trail(z)), mapZ(z));
+    }
+    for (let z = trophyTrailFork; z >= trophyTrailEnd; z -= 1) {
+      context.lineTo(mapX(trophyTrailX(z)), mapZ(z));
+    }
+    context.strokeStyle = '#a3dfaf';
+    context.lineWidth = 3.2;
+    context.stroke();
+
     for (const tree of trees) {
       const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / mapSpan * mapSize * .27;
       context.fillStyle = '#253f30';
@@ -2065,12 +2158,12 @@ function start() {
     context.beginPath();
     context.arc(mapX(trophySpring.x), mapZ(trophySpring.z), 6, 0, Math.PI * 2);
     context.fill();
-    label('Trophy Spring', trophySpring.x - 112, trophySpring.z + 6);
+    label('Trophy Spring', trophySpring.x + 49, trophySpring.z - 29);
     context.fillStyle = '#ffcf67';
     context.beginPath();
     context.arc(mapX(trophyGrove.x), mapZ(trophyGrove.z), 6, 0, Math.PI * 2);
     context.fill();
-    label('Trophy Grove', trophyGrove.x - 110, trophyGrove.z + 23);
+    label('Trophy Grove', trophyGrove.x + 106, trophyGrove.z + 5);
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
     label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
@@ -2755,6 +2848,7 @@ function start() {
   }
   const forestControls = document.querySelectorAll('.desktop, .touch, #pause, .field-stock, .trail-actions, .sound-tracker');
   const onlineButton = document.querySelector('#online-play');
+  const trophyTravelButton = document.querySelector('#trophy-travel');
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
   const nicknameMenu = document.querySelector('#nickname-menu');
@@ -2966,6 +3060,7 @@ function start() {
     syncScope();
     showSupplies();
     mapView.hidden = !showingMap;
+    trophyTravelButton.hidden = Boolean(online);
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
     gallery.hidden = showingMap || !showingAnimals;
@@ -3019,6 +3114,17 @@ function start() {
   }
 
   mapButton.addEventListener('click', toggleMap);
+  trophyTravelButton.addEventListener('click', () => {
+    if (!showingMap || online || paused) return;
+    resetPlayerAtCamp();
+    const x = trophyTrailX(trophyTrailArrival);
+    player.x = x;
+    player.z = trophyTrailArrival;
+    player.yaw = Math.atan2(trophyTrailX(trophyTrailEnd) - x, trophyTrailArrival - trophyTrailEnd);
+    showingAnimals = showingMap = false;
+    syncView();
+    tellPlayer('Follow the trail uphill into Trophy Grove.');
+  });
 
   function syncGear() {
     const signedIn = Boolean(supplies.nickname);
