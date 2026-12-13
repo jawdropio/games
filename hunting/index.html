@@ -355,6 +355,7 @@
     <button id="guns-close" type="button">Close</button>
   </div>
   <p id="gun-pricing"></p>
+  <button id="gear-sign-in" type="button" hidden>Sign in to unlock gear</button>
   <button id="motorcycle-buy" type="button"></button>
   <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
 </dialog>
@@ -2561,6 +2562,7 @@ function start() {
   const gunList = document.querySelector('#gun-list');
   const gearOffers = [];
   const gearBalance = document.querySelector('#gun-pricing');
+  const gearSignIn = document.querySelector('#gear-sign-in');
   const motorcycleBuy = document.querySelector('#motorcycle-buy');
   const motorcyclePrice = 12000;
   for (const [index, {name, variant, focus, bonus, noise, perk}] of gear.entries()) {
@@ -2776,7 +2778,7 @@ function start() {
   const legacySaveKey = 'hunting-camp-supplies';
   const lastNicknameKey = 'hunting-last-nickname';
   const legacyOwnerKey = 'hunting-legacy-owner';
-  const guestSaveKey = 'hunting-guest-save';
+  const legacyGuestSaveKey = 'hunting-guest-save';
   const sessionSaves = new Map();
   const legacySave = readAccountSave(legacySaveKey);
   let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
@@ -2992,14 +2994,18 @@ function start() {
   mapButton.addEventListener('click', toggleMap);
 
   function syncGear() {
-    gearBalance.textContent = `${coinBalance()} · Buy gear once and equip it anytime.`;
+    const signedIn = Boolean(supplies.nickname);
+    gearBalance.textContent = signedIn ? `${coinBalance()} · Buy gear once and equip it anytime.`
+      : online ? 'Guest gear is limited to the starter rifle. Leave online to sign in.'
+      : 'Guests use the starter rifle. Sign in to keep progress and buy gear.';
+    gearSignIn.hidden = signedIn || Boolean(online);
     for (const offer of gearOffers) {
       const active = supplies.equipped === offer.name;
       const owned = supplies.ownedGear.includes(offer.name);
-      offer.button.disabled = active || (!owned && !canAfford(offer.price));
-      offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : 'Buy & equip';
+      offer.button.disabled = active || (!owned && (!signedIn || !canAfford(offer.price)));
+      offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : signedIn ? 'Buy & equip' : 'Sign-in required';
     }
-    motorcycleBuy.disabled = supplies.motorcycle || !canAfford(motorcyclePrice);
+    motorcycleBuy.disabled = !signedIn || supplies.motorcycle || !canAfford(motorcyclePrice);
     motorcycleBuy.textContent = supplies.motorcycle ? 'Motorcycle owned' : `Buy motorcycle · ${motorcyclePrice.toLocaleString()} coins`;
   }
 
@@ -3010,7 +3016,7 @@ function start() {
     gunsMenu.showModal();
   }
   function equipGear(name, price) {
-    if (!gunsMenu.open || !gearByName.has(name) || supplies.equipped === name) return;
+    if (!gunsMenu.open || !supplies.nickname || !gearByName.has(name) || supplies.equipped === name) return;
     if (!supplies.ownedGear.includes(name)) {
       if (!spendCoins(price)) return;
       supplies.ownedGear.push(name);
@@ -3024,8 +3030,12 @@ function start() {
   gunsButton.addEventListener('click', openGear);
   gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(); });
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
+  gearSignIn.addEventListener('click', () => {
+    gunsMenu.close();
+    openNickname();
+  });
   motorcycleBuy.addEventListener('click', () => {
-    if (!gunsMenu.open || supplies.motorcycle || !spendCoins(motorcyclePrice)) return;
+    if (!gunsMenu.open || !supplies.nickname || supplies.motorcycle || !spendCoins(motorcyclePrice)) return;
     supplies.motorcycle = true;
     saveSupplies();
     syncGear();
@@ -3070,7 +3080,7 @@ function start() {
   }
 
   function accountKey(nickname) {
-    return nickname ? `hunting-profile:${nickname.toLowerCase()}` : guestSaveKey;
+    return `hunting-profile:${nickname.toLowerCase()}`;
   }
 
   function readAccountSave(key) {
@@ -3217,7 +3227,7 @@ function start() {
 
       const isBonus = name.toUpperCase() === bonusNickname;
       const owner = readAccountSave(legacyOwnerKey) || legacyOwner;
-      const previousProgress = saved ?? (legacySave && (!owner || (owner !== guestSaveKey && accountKey(owner) === key)) ? legacySave : null);
+      const previousProgress = saved ?? (legacySave && (!owner || (owner !== legacyGuestSaveKey && accountKey(owner) === key)) ? legacySave : null);
       const nextNickname = isBonus ? bonusNickname : cleanNickname(saved?.nickname) || name;
       const next = loadAccountSupplies(previousProgress, nextNickname, { salt, hash, millionCoinBoost: isBonus });
       if (isBonus && (!saved || !existing?.millionCoinBoost)) next.coins = Math.max(next.coins, coinBoost);
@@ -3256,16 +3266,12 @@ function start() {
       lastNickname = supplies.nickname;
       writeAccountSave(lastNicknameKey, lastNickname);
     }
-    showOnlineStatus(progressSaved ? '' : 'This browser blocked saves. Try Full screen to keep your progress.');
+    accountsButton.textContent = supplies.nickname ? 'Accounts' : 'Sign in to save';
+    showOnlineStatus(!supplies.nickname || progressSaved ? '' : 'This browser blocked saves. Try Full screen to keep your progress.');
   }
 
   function startGuest() {
-    let saved = readAccountSave(guestSaveKey);
-    if (!saved && legacySave && !legacyOwner && !readAccountSave(legacyOwnerKey)) {
-      saved = legacySave;
-      writeAccountSave(legacyOwnerKey, guestSaveKey);
-    }
-    activateAccount(loadAccountSupplies(saved));
+    activateAccount(loadAccountSupplies());
   }
 
   onlineButton.addEventListener('click', async () => {
@@ -3903,7 +3909,7 @@ function start() {
 
   function saveSupplies() {
     showSupplies();
-    return writeAccountSave(accountKey(supplies.nickname), supplies);
+    return Boolean(supplies.nickname) && writeAccountSave(accountKey(supplies.nickname), supplies);
   }
 
   function grabTent() {
@@ -4040,9 +4046,13 @@ function start() {
         coinShortcutStep = event.code === coinShortcut[coinShortcutStep] ? coinShortcutStep + 1 : Number(event.code === coinShortcut[0]);
         if (coinShortcutStep === coinShortcut.length) {
           coinShortcutStep = 0;
-          supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
-          saveSupplies();
-          tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
+          if (supplies.nickname) {
+            supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
+            saveSupplies();
+            tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
+          } else {
+            tellPlayer('Sign in to use the coin shortcut.');
+          }
         }
         return;
       }
