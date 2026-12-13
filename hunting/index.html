@@ -322,10 +322,10 @@
 <dialog id="nickname-menu" aria-labelledby="nickname-title">
   <form>
     <h2 id="nickname-title">Welcome to HUNTING</h2>
-    <label for="nickname">Make up a trail nickname</label>
+    <label for="nickname">Trail nickname</label>
     <input id="nickname" name="nickname" required maxlength="16" pattern="[A-Za-z0-9 ]{2,16}" autocomplete="off">
-    <label id="coin-code-label" for="coin-code" hidden>Set your coin code</label>
-    <input id="coin-code" type="password" minlength="4" maxlength="32" autocomplete="off" hidden>
+    <label id="coin-code-label" for="coin-code">Nickname code</label>
+    <input id="coin-code" type="password" minlength="4" maxlength="32" autocomplete="off" required>
     <p id="nickname-error" role="status" hidden></p>
     <button type="submit">Continue</button>
     <button id="nickname-close" type="button">Cancel</button>
@@ -335,7 +335,7 @@
 <dialog id="menu">
   <h2>Paused</h2>
   <button id="resume" type="button">Resume</button>
-  <button id="change-nickname" type="button">Nickname</button>
+  <button id="change-nickname" type="button">Switch account</button>
 </dialog>
 <dialog id="guns-menu" aria-labelledby="guns-title">
   <div class="guns-heading">
@@ -2743,46 +2743,16 @@ function start() {
   const quiverPack = { arrows: 100, bolts: 100, cost: 50 };
   buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
   quiverButton.textContent = `${quiverPack.arrows} bow arrows + ${quiverPack.bolts} crossbow bolts · ${quiverPack.cost} coins`;
-  const suppliesKey = 'hunting-camp-supplies';
-  let starterKitAdded = true;
-  let campSaveChanged = false;
-  const supplies = {
-    coins: 50, ammo: starterRounds, arrows: quiverPack.arrows, bolts: quiverPack.bolts,
-    tentKit: false, points: 0, equipped: starterGear, ownedGear: [starterGear],
-    motorcycle: false, camp: null, starterKit: true,
-    nickname: '', coinCode: null
-  };
-  try {
-    const saved = JSON.parse(localStorage.getItem(suppliesKey));
-    if (saved && Number.isSafeInteger(saved.coins) && saved.coins >= 0 && Number.isSafeInteger(saved.ammo) && saved.ammo >= 0) {
-      starterKitAdded = saved.starterKit !== true;
-      const equipped = gearByName.has(saved.equipped) ? saved.equipped : starterGear;
-      const ownedGear = Array.isArray(saved.ownedGear)
-        ? saved.ownedGear.filter(name => gearByName.has(name)) : [equipped];
-      Object.assign(supplies, {
-        coins: saved.coins, ammo: starterKitAdded ? Math.max(saved.ammo, starterRounds) : saved.ammo,
-        arrows: Number.isSafeInteger(saved.arrows) && saved.arrows >= 0 ? saved.arrows : quiverPack.arrows,
-        bolts: Number.isSafeInteger(saved.bolts) && saved.bolts >= 0 ? saved.bolts : quiverPack.bolts,
-        tentKit: saved.tentKit === true || (Number.isInteger(saved.tents) && saved.tents > 0),
-        points: Number.isSafeInteger(saved.points) && saved.points >= 0 ? saved.points : 0,
-        equipped: ownedGear.includes(equipped) ? equipped : starterGear,
-        ownedGear: [...new Set([starterGear, ...ownedGear])],
-        motorcycle: saved.motorcycle === true,
-        nickname: cleanNickname(saved.nickname),
-        coinCode: typeof saved.coinCode?.salt === 'string' && typeof saved.coinCode?.hash === 'string' ? saved.coinCode : null
-      });
-      const savedCamps = Array.isArray(saved.camps) ? saved.camps : [];
-      const site = saved.camp ?? savedCamps.find(site => Number.isFinite(site?.x) && Number.isFinite(site?.z));
-      campSaveChanged = 'tents' in saved || 'camps' in saved;
-      if (Number.isFinite(site?.x) && Number.isFinite(site?.z)) {
-        supplies.tentKit = true;
-        supplies.camp = restoreCamp(site);
-        campSaveChanged ||= supplies.camp?.x !== site.x || supplies.camp?.z !== site.z;
-      }
-    }
-  } catch {}
-  let profileReady = supplies.nickname.length >= 2 && supplies.nickname.toUpperCase() !== bonusNickname;
-  let campsite = supplies.camp ? buildCampsite(supplies.camp.x, supplies.camp.z) : null;
+  const legacySaveKey = 'hunting-camp-supplies';
+  const lastNicknameKey = 'hunting-last-nickname';
+  const legacyOwnerKey = 'hunting-legacy-owner';
+  const sessionSaves = new Map();
+  const legacySave = readAccountSave(legacySaveKey);
+  let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
+  let legacyOwner = cleanNickname(legacySave?.nickname) || cleanNickname(readAccountSave(legacyOwnerKey));
+  const supplies = loadAccountSupplies();
+  let profileReady = false;
+  let campsite = null;
   let selectedAnimal = animals[0];
   let showingAnimals = true;
   let showingMap = false;
@@ -2950,12 +2920,7 @@ function start() {
     updateMouseHint();
   }
 
-  playButton.addEventListener('click', () => {
-    if (guestOnline()) {
-      showingAnimals = showingMap = false;
-      syncView();
-      return;
-    }
+  function resetPlayerAtCamp() {
     removeStand();
     Object.assign(player, campStart);
     riding = false;
@@ -2971,9 +2936,14 @@ function start() {
     callButton.disabled = false;
     refreshSound();
     syncStance();
+  }
+
+  playButton.addEventListener('click', () => {
+    if (!guestOnline()) resetPlayerAtCamp();
     showingAnimals = false;
     showingMap = false;
     syncView();
+    if (guestOnline()) return;
     captureMouse();
     startFieldAudio();
   });
@@ -3069,6 +3039,52 @@ function start() {
     return typeof value === 'string' ? value.replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, 16) : '';
   }
 
+  function accountKey(nickname) {
+    return `hunting-profile:${nickname.toLowerCase()}`;
+  }
+
+  function readAccountSave(key) {
+    if (sessionSaves.has(key)) return sessionSaves.get(key);
+    try {
+      const value = localStorage.getItem(key);
+      if (value !== null) return JSON.parse(value);
+    } catch {}
+    return null;
+  }
+
+  function writeAccountSave(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      sessionSaves.delete(key);
+      return true;
+    } catch {
+      sessionSaves.set(key, JSON.parse(JSON.stringify(value)));
+      return false;
+    }
+  }
+
+  function loadAccountSupplies(saved, nickname = '', coinCode = null) {
+    const count = (value, fallback) => Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+    const ownedGear = [starterGear, ...(Array.isArray(saved?.ownedGear) ? saved.ownedGear.filter(name => gearByName.has(name))
+      : gearByName.has(saved?.equipped) ? [saved.equipped] : [])];
+    const oldCamps = Array.isArray(saved?.camps) ? saved.camps : [];
+    const site = saved?.camp ?? oldCamps.find(site => Number.isFinite(site?.x) && Number.isFinite(site?.z));
+    const hasCamp = Number.isFinite(site?.x) && Number.isFinite(site?.z);
+    return {
+      nickname, coinCode, coins: count(saved?.coins, 50), points: count(saved?.points, 0),
+      ammo: saved?.starterKit === true ? count(saved.ammo, starterRounds) : Math.max(count(saved?.ammo, 0), starterRounds),
+      arrows: count(saved?.arrows, quiverPack.arrows), bolts: count(saved?.bolts, quiverPack.bolts), starterKit: true,
+      tentKit: saved?.tentKit === true || count(saved?.tents, 0) > 0 || hasCamp, camp: hasCamp ? restoreCamp(site) : null,
+      equipped: ownedGear.includes(saved?.equipped) ? saved.equipped : starterGear,
+      ownedGear: [...new Set(ownedGear)], motorcycle: saved?.motorcycle === true
+    };
+  }
+
+  function accountCode(nickname, saved) {
+    const code = saved?.coinCode ?? (nickname.toUpperCase() === bonusNickname ? legacySave?.coinCode : null);
+    return typeof code?.salt === 'string' && typeof code?.hash === 'string' ? code : null;
+  }
+
   function endOnline(message) {
     const session = online;
     if (!session) return;
@@ -3095,23 +3111,21 @@ function start() {
   const changeNickname = document.querySelector('#change-nickname');
 
   function refreshNicknameForm() {
-    const needsCode = cleanNickname(nicknameInput.value).toUpperCase() === bonusNickname;
-    coinCodeInput.hidden = coinCodeLabel.hidden = !needsCode;
-    coinCodeInput.required = needsCode;
-    coinCodeLabel.textContent = supplies.coinCode ? 'Enter your coin code' : 'Set a coin code on this browser';
+    const nickname = cleanNickname(nicknameInput.value);
+    const code = accountCode(nickname, readAccountSave(accountKey(nickname)));
+    coinCodeLabel.textContent = code ? 'Enter your nickname code' : 'Set a nickname code on this browser';
+    profileSubmit.textContent = code ? 'Sign in' : 'Save nickname';
     nicknameError.hidden = true;
   }
 
   function openNickname() {
-    const unlockSavedProfile = !profileReady && supplies.nickname.toUpperCase() === bonusNickname;
     nicknameCancel.hidden = !profileReady;
     nicknameArcade.hidden = profileReady;
-    nicknameInput.readOnly = unlockSavedProfile;
-    nicknameInput.value = supplies.nickname;
+    nicknameInput.value = lastNickname;
     coinCodeInput.value = '';
     refreshNicknameForm();
     nicknameMenu.showModal();
-    if (unlockSavedProfile) coinCodeInput.focus();
+    if (lastNickname) coinCodeInput.focus();
   }
 
   async function coinCodeHash(code, salt) {
@@ -3139,7 +3153,7 @@ function start() {
   nicknameMenu.querySelector('form').addEventListener('submit', async event => {
     event.preventDefault();
     if (profileSubmit.disabled) return;
-    const name = nicknameInput.readOnly ? supplies.nickname : cleanNickname(nicknameInput.value);
+    const name = cleanNickname(nicknameInput.value);
     if (name.length < 2) {
       nicknameError.textContent = 'Use at least two letters or numbers.';
       nicknameError.hidden = false;
@@ -3147,32 +3161,63 @@ function start() {
     }
     profileSubmit.disabled = true;
     try {
-      if (name.toUpperCase() === bonusNickname) {
-        const code = coinCodeInput.value;
-        if (code.length < 4 || code.length > 32) throw new Error('Use a coin code with at least four characters.');
-        const existing = supplies.coinCode;
-        const salt = existing?.salt ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('');
-        const hash = await coinCodeHash(code, salt);
-        if (existing && existing.hash !== hash) throw new Error('That coin code does not match.');
-        if (!existing?.millionCoinBoost) {
-          supplies.coinCode = { salt, hash, millionCoinBoost: true };
-          supplies.coins = Math.max(supplies.coins, coinBoost);
-        }
+      const code = coinCodeInput.value;
+      if (code.length < 4 || code.length > 32) throw new Error('Use a code with at least four characters.');
+      const key = accountKey(name);
+      let saved = readAccountSave(key);
+      let existing = accountCode(name, saved);
+      let salt = existing?.salt ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      let hash = await coinCodeHash(code, salt);
+      saved = readAccountSave(key);
+      existing = accountCode(name, saved);
+      if (existing && salt !== existing.salt) {
+        salt = existing.salt;
+        hash = await coinCodeHash(code, salt);
       }
-      supplies.nickname = name.toUpperCase() === bonusNickname ? bonusNickname : name;
-      profileReady = true;
-      saveSupplies();
+      if (existing && hash !== existing.hash) throw new Error('That nickname code does not match.');
+
+      const isBonus = name.toUpperCase() === bonusNickname;
+      const owner = cleanNickname(readAccountSave(legacyOwnerKey)) || legacyOwner;
+      const previousProgress = saved ?? (legacySave && (!owner || accountKey(owner) === key) ? legacySave : null);
+      const nextNickname = isBonus ? bonusNickname : cleanNickname(saved?.nickname) || name;
+      const next = loadAccountSupplies(previousProgress, nextNickname, { salt, hash, millionCoinBoost: isBonus });
+      if (isBonus && (!saved || !existing?.millionCoinBoost)) next.coins = Math.max(next.coins, coinBoost);
+      if (!owner && previousProgress === legacySave && legacySave) {
+        legacyOwner = nextNickname;
+        writeAccountSave(legacyOwnerKey, legacyOwner);
+      }
+      activateAccount(next);
       coinCodeInput.value = '';
       nicknameMenu.close();
-      document.documentElement.removeAttribute('data-profile');
       syncView();
     } catch (error) {
-      nicknameError.textContent = !globalThis.crypto?.subtle ? 'Open HUNTING in a secure browser tab to set the coin code.' : error.message;
+      nicknameError.textContent = !globalThis.crypto?.subtle ? 'Open HUNTING in a secure browser tab to use nickname codes.' : error.message;
       nicknameError.hidden = false;
     } finally {
       profileSubmit.disabled = false;
     }
   });
+
+  function activateAccount(next) {
+    const nextCamp = next.camp ? buildCampsite(next.camp.x, next.camp.z) : null;
+    if (campsite) {
+      for (const prop of [...campsite.tents, campsite.fire]) gl.deleteBuffer(prop.buffer);
+    }
+    campsite = nextCamp;
+    Object.assign(supplies, next);
+    lastNickname = supplies.nickname;
+    profileReady = true;
+    resetPlayerAtCamp();
+    health = 100;
+    shotCooldown = shotFlash = hitTime = 0;
+    heldGear.dataset.fired = crosshair.dataset.hit = 'false';
+    showingAnimals = true;
+    showingMap = false;
+    document.documentElement.removeAttribute('data-profile');
+    const progressSaved = saveSupplies();
+    const nicknameSaved = writeAccountSave(lastNicknameKey, lastNickname);
+    showOnlineStatus(progressSaved && nicknameSaved ? '' : 'This browser blocked saves. Try Full screen to keep your account.');
+  }
 
   onlineButton.addEventListener('click', async () => {
     if (online) {
@@ -3806,10 +3851,8 @@ function start() {
   }
 
   function saveSupplies() {
-    try {
-      localStorage.setItem(suppliesKey, JSON.stringify(supplies));
-    } catch {}
     showSupplies();
+    return profileReady && writeAccountSave(accountKey(supplies.nickname), supplies);
   }
 
   function grabTent() {
@@ -3858,8 +3901,7 @@ function start() {
     saveSupplies();
     shopMessage.textContent = `Added ${quiverPack.arrows} arrows and ${quiverPack.bolts} bolts.`;
   });
-  if (starterKitAdded || campSaveChanged) saveSupplies();
-  else showSupplies();
+  showSupplies();
 
   function selectAnimal(animal) {
     selectedAnimal = animal;
@@ -3911,7 +3953,7 @@ function start() {
     clearInput();
     if (paused) {
       changeNickname.hidden = Boolean(online);
-      changeNickname.textContent = `Nickname · ${supplies.nickname}`;
+      changeNickname.textContent = `Switch account · ${supplies.nickname}`;
       menu.showModal();
     }
     else menu.close();
@@ -5020,13 +5062,7 @@ function start() {
       break;
     }
   }
-  if (profileReady) {
-    document.documentElement.removeAttribute('data-profile');
-    draw();
-  } else {
-    if (supplies.nickname.length < 2) supplies.nickname = '';
-    openNickname();
-  }
+  openNickname();
   requestAnimationFrame(frame);
 }
 
