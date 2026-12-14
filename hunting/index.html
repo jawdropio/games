@@ -2998,16 +2998,6 @@ function start() {
     savannaTail([-.78, 1.18, 0], [-1.00, 1.10, .03], [-1.11, .99, .07], coat, charcoal);
   }
 
-  function impala() {
-    const coat = 0xb57446;
-    savannaBody(coat, 0xa56a3b, 1.47, 1.31, 1.04, .35, .38, .083);
-    part(-.23, 1.15, 0, .74, .19, .32, ivory);
-    part(.78, 1.73, 0, .29, .48, .23, coat, -.42);
-    savannaHead(1.07, 2.04, .31, coat, 0xd7af83, true);
-    savannaHorns([[.98, 2.23, .13], [.83, 2.57, .30], [.91, 2.83, .37], [1.09, 3.03, .30]], 0x47413b, .082);
-    savannaTail([-.90, 1.34, 0], [-1.16, 1.30, .03], [-1.21, 1.09, .08], ivory, charcoal);
-  }
-
   function capeBuffalo() {
     const coat = 0x4b4138;
     savannaBody(coat, 0x453a33, 1.98, 1.71, 1.46, .61, .62, .175);
@@ -3070,12 +3060,14 @@ function start() {
     { name: 'Giraffe', build: giraffe, head: [1.17, 4.52], center: [.18, 2.69, 0], size: 1.10, health: 198, speed: 58, value: 270, groups: [[155, 299, 3], [295, -371, 3], [-513, 584, 3]] },
     { name: 'Wildebeest', build: wildebeest, head: [1.04, 1.70], center: [.08, 1.20, 0], size: .89, health: 138, speed: 62, value: 158, groups: [[-239, 168, 4], [510, 285, 4], [211, -785, 4]] },
     { name: 'Gazelle', build: gazelle, head: [.85, 1.56], center: [.03, 1.10, 0], size: .75, health: 63, speed: 79, value: 78, groups: [[-95, 240, 5], [185, -267, 4], [-629, 200, 4]] },
-    { name: 'Impala', build: impala, head: [.98, 1.76], center: [.06, 1.28, 0], size: .81, health: 78, speed: 76, value: 101, groups: [[218, 190, 4], [-102, -312, 4], [745, -567, 5]] },
     { name: 'Cape Buffalo', build: capeBuffalo, head: [1.25, 1.55], center: [.12, 1.26, 0], size: 1.03, health: 218, speed: 52, value: 233, charge: 31, groups: [[265, 291, 3], [-367, 40, 4], [-406, -737, 3]] },
     { name: 'Hyena', build: hyena, head: [1.03, 1.31], center: [0, 1, 0], size: .75, health: 91, speed: 64, value: 138, charge: 15, groups: [[-223, 361, 3], [389, -95, 2], [-905, 334, 3]] },
-    { name: 'Cheetah', build: cheetah, head: [1.02, 1.42], center: [-.09, 1, 0], size: .79, health: 98, speed: 94, value: 207, groups: [[141, 170, 2], [-280, -316, 2], [812, 239, 2]] }
+    { name: 'Cheetah', build: cheetah, head: [1.02, 1.42], center: [-.09, 1, 0], size: .79, health: 98,
+      speed: 100, fleeSpeed: 28, fleeRadius: 50, value: 207, coins: 1600,
+      groups: [[141, 170, 2], [-280, -316, 2], [812, 239, 2], [218, 190, 4], [-102, -312, 4], [745, -567, 5]] }
   ].map(animal => ({
-    ...animal, habitat: habitats.savannaPlains, points: animal.value, sizeCoins: animal.value, alertness: animal.charge ? 82 : 72,
+    ...animal, habitat: habitats.savannaPlains, points: animal.value, sizeCoins: animal.coins ?? animal.value,
+    alertness: animal.fleeRadius ? 100 : animal.charge ? 82 : 72,
     fieldScale: animal.size, distance: 3.85 + animal.center[1] * 2.2, stage: animal.center[1] > 2 ? 3.2 : 2.75
   }));
   const animals = (savanna ? savannaAnimals : [...regularAnimals, ...trophyAnimals]).sort((a, b) => b.points - a.points);
@@ -3319,7 +3311,7 @@ function start() {
     return { x: shape.x + x * (1 + offset / radius), z: shape.z + z * (1 + offset / radius), angle };
   }
 
-  const shoreSpecies = savanna ? [elephant, zebra, impala, gazelle, giraffe, wildebeest, zebra, capeBuffalo, gazelle, impala, hyena, giraffe]
+  const shoreSpecies = savanna ? [elephant, zebra, cheetah, gazelle, giraffe, wildebeest, zebra, capeBuffalo, gazelle, cheetah, hyena, giraffe]
     : originalMap ? [deer, raccoon, fox, deer, raccoon, deer]
     : [deer, moose, elk, raccoon, deer, bear, elk, deer, moose, fox, deer, elk, raccoon, deer, moose, fox, deer, elk];
   const shoreVisitors = shoreSpecies.map((build, index) => {
@@ -5407,8 +5399,11 @@ function start() {
       const holdsGround = charge && distance < notice && !riding;
       const heardPlayer = !holdsGround && !(called && callSound) && distance < playerSoundRange;
       const heardFriend = friendDistance < friendSoundRange;
-      if (heardFriend && (!heardPlayer || friendDistance < distance)) startFleeing(creature, 6, friend.x, friend.z);
-      else if (heardPlayer) startFleeing(creature, 6);
+      const fleeRadius = creature.animal.fleeRadius ?? 0;
+      const avoidPlayer = heardPlayer || (fleeRadius > 0 && distance <= fleeRadius);
+      const avoidFriend = heardFriend || (fleeRadius > 0 && friendDistance <= fleeRadius);
+      if (avoidFriend && (!avoidPlayer || friendDistance < distance)) startFleeing(creature, 6, friend.x, friend.z);
+      else if (avoidPlayer) startFleeing(creature, 6);
       const alerted = distance < notice || (pack && wildlife.some(other =>
         other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
       const nearCampfire = campsite && !campsite.packing && campsite.time >= .64 &&
@@ -5438,7 +5433,7 @@ function start() {
         continue;
       }
       const time = wildlifeTime * (pack ? .19 : .25) + (pack?.phase ?? 1);
-      if (!defensive && !heardPlayer && !heardFriend) {
+      if (!defensive && !avoidPlayer && !avoidFriend) {
         let sawPlayer = false;
         creature.sightCheck = Math.max(0, creature.sightCheck - step);
         if (creature.sightCheck === 0 && distance < 23 * stealth * grassCover) {
@@ -5474,7 +5469,7 @@ function start() {
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       let yaw = Math.atan2(dz, dx);
-      const fleeSpeed = mix(8.7, 15.5, creature.animal.speed / 100);
+      const fleeSpeed = creature.animal.fleeSpeed ?? mix(8.7, 15.5, creature.animal.speed / 100);
       const speed = (panicked ? fleeSpeed : chasing ? (charge ? 3 + creature.animal.speed * .062 : pack ? 4.5 : 3.8) : (pack ? 2.15 : 1.4)) *
         (creature.legInjury ? .55 : 1);
       if (panicked) {
