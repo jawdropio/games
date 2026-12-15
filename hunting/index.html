@@ -25,6 +25,20 @@
   .map-view { position: absolute; inset: 0; display: grid; place-items: center; padding: 76px 12px 14px; background: #0a1519e8; }
   .map-frame { position: relative; width: min(650px, calc(100vw - 24px), calc(100vh - 148px)); aspect-ratio: 1; overflow: hidden; border: 1px solid #9da887; border-radius: 14px; box-shadow: 0 16px 45px #061012b8; background: #303e30; }
   .map-frame canvas { display: block; }
+  #mini-map {
+    z-index: 2; inset: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 48px) auto auto 50%;
+    width: clamp(72px, 15vw, 120px); height: auto; aspect-ratio: 1; transform: translateX(-50%);
+    border: 1px solid #f1ca87bd; border-radius: 12px; box-shadow: 0 3px 12px #101810a0;
+    background: #263e36; pointer-events: none;
+  }
+  body[data-touch="true"] #mini-map { top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 101px); }
+  @media (max-width: 520px) and (orientation: portrait) {
+    #mini-map { z-index: 1; top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 88px); left: max(10px, env(safe-area-inset-left)); transform: none; }
+    body[data-touch="true"] #mini-map { top: calc(max(clamp(10px, 2vw, 22px), env(safe-area-inset-top)) + 141px); }
+  }
+  @media (max-height: 420px) and (orientation: landscape) {
+    #mini-map { width: 68px; left: calc(50% - 82px); }
+  }
   .map-frame h2 { position: absolute; top: 10px; left: 13px; margin: 0; color: #f9e8c0; font-size: clamp(14px, 2.5vw, 20px); text-shadow: 0 2px 6px #131c15; }
   .map-legend { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 5px 8px; border-radius: 6px; background: #14231dec; color: #fff0c7; font-size: 12px; }
   .map-legend span { display: inline-block; width: 7px; height: 7px; margin: 0 4px 1px 1px; border-radius: 50%; background: #ffd35c; }
@@ -330,6 +344,7 @@
     <button id="fullscreen" type="button" aria-label="Full screen" title="Full screen" hidden>⛶</button>
   </div>
 </header>
+<canvas id="mini-map" width="160" height="160" role="img" aria-label="Mini-map of nearby terrain with an arrow showing your direction" hidden></canvas>
 <p id="fullscreen-status" class="hint" role="status" hidden></p>
 <section id="gallery" aria-label="Animal preview">
   <div class="gallery-title">
@@ -2281,6 +2296,8 @@ function start() {
   }
 
   const mapSize = terrainMap.width;
+  const miniMap = document.querySelector('#mini-map');
+  const miniMapContext = miniMap.getContext('2d');
   const mapScaleButton = document.querySelector('#map-scale');
   const mapTitle = document.querySelector('#map-title');
   const mapDestination = document.querySelector('#map-destination');
@@ -2291,8 +2308,7 @@ function start() {
   mapDestination.value = mapId;
   travelButton.disabled = true;
   let showCampMap = false;
-  const shownMapEdge = () => showCampMap ? campAreaEdge : mapEdge;
-  const mapPoint = coordinate => (coordinate / (shownMapEdge() * 2) + .5) * mapSize;
+  const mapPoint = (coordinate, edge) => (coordinate / (edge * 2) + .5) * mapSize;
   const mapArtworks = new Map();
 
   mapScaleButton.addEventListener('click', () => {
@@ -2302,12 +2318,16 @@ function start() {
     drawMap();
   });
 
-  function paintMap() {
+  function mapArtwork(edge) {
+    if (!mapArtworks.has(edge)) mapArtworks.set(edge, paintMap(edge));
+    return mapArtworks.get(edge);
+  }
+
+  function paintMap(edge) {
     const artwork = document.createElement('canvas');
     artwork.width = artwork.height = mapSize;
     const context = artwork.getContext('2d');
     const pixels = context.createImageData(mapSize, mapSize);
-    const edge = shownMapEdge();
     const span = edge * 2;
     const pixelStep = span / mapSize;
     for (let row = 0; row < mapSize; row += 2) {
@@ -2352,7 +2372,7 @@ function start() {
     }
     context.putImageData(pixels, 0, 0);
 
-    const mapX = mapPoint, mapZ = mapPoint;
+    const mapX = coordinate => mapPoint(coordinate, edge), mapZ = mapX;
     context.beginPath();
     for (const route of backcountryRoutes) {
       const [startX, startZ] = route.point(route.from);
@@ -2402,7 +2422,7 @@ function start() {
 
     for (const tree of trees) {
       if (Math.max(Math.abs(tree.x), Math.abs(tree.z)) > edge) continue;
-      if (forestMap && !showCampMap && patchNoise(tree.x, tree.z) < .77) continue;
+      if (forestMap && edge === mapEdge && patchNoise(tree.x, tree.z) < .77) continue;
       const x = mapX(tree.x), z = mapZ(tree.z), size = tree.height / span * mapSize * .27;
       context.fillStyle = '#253f30';
       context.beginPath();
@@ -2414,6 +2434,13 @@ function start() {
       context.fill();
     }
 
+    return artwork;
+  }
+
+  function drawMapLabels(context, edge) {
+    const span = edge * 2;
+    const mapX = coordinate => mapPoint(coordinate, edge), mapZ = mapX;
+    context.save();
     function label(text, x, z, size = 24) {
       context.textAlign = 'center';
       context.font = `bold ${size}px system-ui, sans-serif`;
@@ -2425,7 +2452,7 @@ function start() {
       context.fillText(text, mapX(x), mapZ(z));
     }
     label('N ↑', -edge + span * .058, -edge + span * .121, 21);
-    if (!showCampMap) {
+    if (edge === mapEdge) {
       if (originalMap) label('North Peak Range', 70, -906, 22);
       label(forestMap ? 'West Woods' : 'Western Plains', -841, 12, 22);
       label(forestMap ? 'East Woods' : 'Eastern Plains', 849, 46, 22);
@@ -2434,7 +2461,8 @@ function start() {
       context.fillStyle = '#ffcf67';
       context.fillRect(mapX(camp.cabinX) - 4, mapZ(camp.cabinZ) - 4, 8, 8);
       label('Camp', camp.cabinX - 78, camp.cabinZ + 105, 19);
-      return artwork;
+      context.restore();
+      return;
     }
     if (island) {
       label('Wooded island', island.x, island.z);
@@ -2456,16 +2484,16 @@ function start() {
     context.fillStyle = '#ffcf67';
     context.fillRect(mapX(camp.cabinX) - 5, mapZ(camp.cabinZ) - 5, 10, 10);
     label('Camp', camp.cabinX - 18, camp.cabinZ + 33);
-    return artwork;
+    context.restore();
   }
 
   function drawMap() {
-    if (!mapArtworks.has(showCampMap)) mapArtworks.set(showCampMap, paintMap());
     const context = terrainMap.getContext('2d');
-    const mapX = mapPoint, mapZ = mapPoint;
-    const edge = shownMapEdge();
+    const edge = showCampMap ? campAreaEdge : mapEdge;
+    const mapX = coordinate => mapPoint(coordinate, edge), mapZ = mapX;
     const onMap = ({ x, z }) => Math.max(Math.abs(x), Math.abs(z)) <= edge;
-    context.drawImage(mapArtworks.get(showCampMap), 0, 0);
+    context.drawImage(mapArtwork(edge), 0, 0);
+    drawMapLabels(context, edge);
     if (showCampMap && !onMap(player)) {
       context.font = 'bold 19px system-ui';
       context.fillStyle = '#182822';
@@ -2514,6 +2542,48 @@ function start() {
     }
     if (!onMap(player)) return;
     const x = clamp(mapX(player.x), 17, mapSize - 17), z = clamp(mapZ(player.z), 17, mapSize - 17);
+    drawMapPlayer(context, x, z);
+  }
+
+  function drawMiniMap() {
+    if (miniMap.hidden) return;
+    const context = miniMapContext;
+    const size = miniMap.width;
+    const windowSize = 380 / (2 * mapEdge) * mapSize;
+    const playerX = mapPoint(player.x, mapEdge), playerZ = mapPoint(player.z, mapEdge);
+    const left = clamp(playerX - windowSize / 2, 0, mapSize - windowSize);
+    const top = clamp(playerZ - windowSize / 2, 0, mapSize - windowSize);
+    const scale = size / windowSize;
+    context.drawImage(mapArtwork(mapEdge), left, top, windowSize, windowSize, 0, 0, size, size);
+
+    const friend = online?.friend;
+    const markers = [
+      [{ x: camp.cabinX, z: camp.cabinZ }, '#ffe6a0'],
+      [supplies.camp, '#ffc976'],
+      [parkedJeep, '#d8eb9e'],
+      [friend?.name ? friend : null, '#83dae3']
+    ];
+    for (const [point, color] of markers) {
+      if (!point) continue;
+      const x = (mapPoint(point.x, mapEdge) - left) * scale;
+      const z = (mapPoint(point.z, mapEdge) - top) * scale;
+      if (x < 6 || z < 6 || x > size - 6 || z > size - 6) continue;
+      context.fillStyle = color;
+      context.strokeStyle = '#1a241c';
+      context.lineWidth = 2;
+      context.fillRect(x - 4, z - 4, 8, 8);
+      context.strokeRect(x - 4, z - 4, 8, 8);
+    }
+    drawMapPlayer(context, clamp((playerX - left) * scale, 17, size - 17), clamp((playerZ - top) * scale, 17, size - 17));
+    context.font = 'bold 17px system-ui, sans-serif';
+    context.lineWidth = 4;
+    context.strokeStyle = '#182822';
+    context.fillStyle = '#fff1cc';
+    context.strokeText('N', 10, 23);
+    context.fillText('N', 10, 23);
+  }
+
+  function drawMapPlayer(context, x, z) {
     context.save();
     context.translate(x, z);
     context.rotate(player.yaw);
@@ -3743,6 +3813,7 @@ function start() {
     mapView.hidden = !showingMap;
     mapButton.setAttribute('aria-pressed', showingMap);
     canvas.hidden = showingMap;
+    miniMap.hidden = showingMap || showingAnimals;
     gallery.hidden = showingMap || !showingAnimals;
     for (const control of forestControls) control.hidden = showingMap || showingAnimals;
     syncTouchTools();
@@ -5952,6 +6023,7 @@ function start() {
   }
 
   function draw() {
+    drawMiniMap();
     lastWidth = canvas.clientWidth;
     lastHeight = canvas.clientHeight;
     const area = Math.max(1, lastWidth * lastHeight);
