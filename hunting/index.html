@@ -3497,6 +3497,7 @@ function start() {
   let hitTime = 0;
   let shotCooldown = 0;
   let shotFlash = 0;
+  const mouseFiring = Symbol('mouse firing');
   let firingPointer = null;
   let doorOpen = false;
   let trapOpen = false;
@@ -3545,6 +3546,7 @@ function start() {
   const stick = { pointerId: null, x: 0, y: 0 };
   let mouseLookUnavailable = !canvas.requestPointerLock;
   let mouseLookPending = false;
+  let mouseLockCancelled = false;
   let mouseWasLocked = false;
   let mouseUnlockedAt = -Infinity;
   let lastMouse = null;
@@ -3631,8 +3633,9 @@ function start() {
   }
 
   function mouseLookDenied() {
+    if (!mouseLookPending) return;
     mouseLookPending = false;
-    mouseLookUnavailable = true;
+    if (!mouseLockCancelled) mouseLookUnavailable = true;
     updateMouseHint();
   }
 
@@ -3640,6 +3643,7 @@ function start() {
     if (!inField() || touchMode.matches || mouseLookUnavailable || document.pointerLockElement === canvas) return false;
     if (mouseLookPending) return true;
     mouseLookPending = true;
+    mouseLockCancelled = false;
     try {
       canvas.requestPointerLock()?.catch(mouseLookDenied);
       return true;
@@ -3650,6 +3654,7 @@ function start() {
   }
 
   function freeMouse() {
+    if (mouseLookPending) mouseLockCancelled = true;
     if (document.pointerLockElement === canvas) document.exitPointerLock();
   }
 
@@ -3665,7 +3670,7 @@ function start() {
     }
     mouseWasLocked = locked;
     if (locked) mouseLookUnavailable = false;
-    if (!inField()) freeMouse();
+    if (mouseLockCancelled || !inField()) freeMouse();
     updateMouseHint();
   });
   document.addEventListener('pointerlockerror', mouseLookDenied);
@@ -4956,7 +4961,7 @@ function start() {
       tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
       return;
     }
-    if (event.code === 'Escape' && (document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
+    if (event.code === 'Escape' && (mouseLookPending || document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
       event.preventDefault();
       freeMouse();
       return;
@@ -5009,13 +5014,18 @@ function start() {
     }
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
-  window.addEventListener('blur', clearInput);
+  function releaseMouseInput() {
+    clearInput();
+    freeMouse();
+  }
+  window.addEventListener('blur', releaseMouseInput);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearInput();
+    if (document.hidden) releaseMouseInput();
   });
   for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     window.addEventListener(eventName, event => {
       if (event.pointerId === firingPointer && (eventName !== 'pointerup' || event.button === 0)) firingPointer = null;
+      if (eventName === 'pointercancel' && event.pointerType === 'mouse' && firingPointer === mouseFiring) firingPointer = null;
     });
   }
 
@@ -5026,7 +5036,16 @@ function start() {
   });
 
   canvas.addEventListener('mousedown', event => {
-    if (event.button === 2) toggleScope();
+    if (!inField()) return;
+    if (event.button === 2) {
+      toggleScope();
+    } else if (event.button === 0 && !drag) {
+      startFieldAudio();
+      if (!captureMouse()) startShot(mouseFiring);
+    }
+  });
+  window.addEventListener('mouseup', event => {
+    if (event.button === 0 && firingPointer === mouseFiring) firingPointer = null;
   });
   canvas.addEventListener('contextmenu', event => {
     if (inField()) event.preventDefault();
@@ -5034,10 +5053,10 @@ function start() {
 
   canvas.addEventListener('pointerdown', event => {
     if (paused || drag || event.button !== 0) return;
-    if (inField()) startFieldAudio();
-    if (inField() && event.pointerType === 'mouse') {
-      if (!captureMouse()) startShot(event.pointerId);
-      return;
+    if (inField()) {
+      if (event.pointerType === 'mouse') return;
+      event.preventDefault(); // Touch and pen use the drag controls without generating mouse shots.
+      startFieldAudio();
     }
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, travel: 0 };
