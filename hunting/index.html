@@ -160,8 +160,6 @@
   .sound-meter::-webkit-progress-value { background: #f3c451; border-radius: 5px; }
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
   .gear-buy:disabled { opacity: .55; cursor: default; }
-  .gear-upgrades { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-  #motorcycle-buy:disabled { opacity: .55; }
   .motorcycle-view { position: absolute; z-index: 1; bottom: 0; left: 50%; width: min(76vw, 490px); height: min(14vh, 110px); transform: translateX(-50%); pointer-events: none; }
   .motorcycle-view::before, .motorcycle-view::after { content: ""; position: absolute; }
   .motorcycle-view[data-mode="bike"] { height: min(17vh, 130px); transform: translateX(-50%) rotate(var(--bike-lean, 0deg)); transform-origin: bottom center; }
@@ -311,11 +309,15 @@
   .guns-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   #guns-menu h2 { margin: 0; font-size: 21px; }
   #guns-menu p { margin: 6px 0 12px; color: #d7dbc6; font-size: 13px; }
-  #gun-list { min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr)); align-items: stretch; gap: 9px; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
-  #gun-list li { display: flex; flex-direction: column; gap: 8px; padding: 11px; border: 1px solid #b98d3577; border-radius: 10px; background: #09090b; }
+  .shop-tabs { display: flex; gap: 7px; margin-bottom: 10px; }
+  .shop-tabs button { min-height: 44px; }
+  .shop-tabs button[aria-pressed="true"] { color: #192436; background: #f1ca87; }
+  .shop-list { min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr)); align-items: stretch; gap: 9px; overflow-y: auto; margin: 0; padding: 0 3px 0 0; list-style: none; }
+  .shop-list li { display: flex; flex-direction: column; gap: 8px; padding: 11px; border: 1px solid #b98d3577; border-radius: 10px; background: #09090b; }
+  #gear-list .gear-buy { min-height: 40px; }
   .gun-card-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 5px 10px; }
   #gun-list small { display: block; margin-top: 2px; color: #bdc2b4; font-size: 11px; }
-  #gun-list .gun-description { flex: 1; margin: 0; color: #ece4cc; font-size: 13px; }
+  .shop-list .gun-description { flex: 1; margin: 0; color: #ece4cc; font-size: 13px; }
   .gun-price { color: #ffce4f; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .gun-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 </style>
@@ -348,7 +350,7 @@
 <header>
   <a href="../">← Arcade</a>
   <nav class="header-actions" aria-label="Game menu">
-    <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Guns</button>
+    <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Shop</button>
     <button id="play" type="button">Play</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
   </nav>
@@ -424,7 +426,7 @@
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
   <button id="cabin-door" type="button">Open door (E)</button>
   <button id="cabin-secret" type="button" hidden>Inspect (E)</button>
-  <button id="gear-shop" type="button">Gear rack</button>
+  <button id="gear-shop" type="button">Gear shop</button>
   <button id="grab-tent" type="button">Grab tent kit (E)</button>
   <button id="sleep" type="button">Sleep (R)</button>
 </aside>
@@ -466,19 +468,17 @@
 </dialog>
 <dialog id="guns-menu" aria-labelledby="guns-title">
   <div class="guns-heading">
-    <h2 id="guns-title">Guns &amp; bows</h2>
+    <h2 id="guns-title">Shop</h2>
     <button id="guns-close" type="button">Close</button>
   </div>
   <p id="gun-pricing"></p>
   <button id="gear-sign-in" type="button" hidden>Sign in to unlock gear</button>
-  <div class="gear-upgrades">
-    <button id="scope-buy" type="button"></button>
-    <button id="heat-goggles-buy" type="button" title="Use Q or tap Heat goggles to see at night."></button>
-    <button id="quiet-boots-buy" type="button" title="Footsteps and landings make 45% less noise."></button>
-    <button id="camo-buy" type="button" title="Animals need to be 30% closer to spot you on foot."></button>
-    <button id="motorcycle-buy" type="button"></button>
+  <div class="shop-tabs" role="group" aria-label="Shop sections">
+    <button id="shop-guns" type="button" aria-controls="gun-list" aria-pressed="true">Guns</button>
+    <button id="shop-gear" type="button" aria-controls="gear-list" aria-pressed="false">🎒 Gear</button>
   </div>
-  <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
+  <ul id="gun-list" class="shop-list" aria-label="Guns and bows" tabindex="0"></ul>
+  <ul id="gear-list" class="shop-list" aria-label="Trail gear" tabindex="0" hidden></ul>
 </dialog>
 <dialog id="ammo-menu" aria-labelledby="ammo-title">
   <h2 id="ammo-title">Cabin ammo shop</h2>
@@ -2601,7 +2601,28 @@ function start() {
       context.fillRect(x - 4, z - 4, 8, 8);
       context.strokeRect(x - 4, z - 4, 8, 8);
     }
-    drawMapPlayer(context, clamp((playerX - left) * scale, 17, size - 17), clamp((playerZ - top) * scale, 17, size - 17));
+    const arrowX = clamp((playerX - left) * scale, 17, size - 17);
+    const arrowZ = clamp((playerZ - top) * scale, 17, size - 17);
+    if (supplies.trophyCompass) {
+      const nearest = nearestTrophyForMap();
+      if (nearest) {
+        const dx = (mapPoint(nearest.x, mapEdge) - playerX) * scale;
+        const dz = (mapPoint(nearest.z, mapEdge) - playerZ) * scale;
+        const reachX = (dx < 0 ? arrowX - 10 : size - 10 - arrowX) / Math.abs(dx);
+        const reachZ = (dz < 0 ? arrowZ - 10 : size - 10 - arrowZ) / Math.abs(dz);
+        const reach = Math.min(1, reachX, reachZ);
+        context.save();
+        context.translate(arrowX + dx * reach, arrowZ + dz * reach);
+        context.rotate(Math.PI / 4);
+        context.fillStyle = '#ffca52';
+        context.strokeStyle = '#292418';
+        context.lineWidth = 2;
+        context.fillRect(-5, -5, 10, 10);
+        context.strokeRect(-5, -5, 10, 10);
+        context.restore();
+      }
+    }
+    drawMapPlayer(context, arrowX, arrowZ);
     context.font = 'bold 17px system-ui, sans-serif';
     context.lineWidth = 4;
     context.strokeStyle = '#182822';
@@ -3281,18 +3302,43 @@ function start() {
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
   const gunList = document.querySelector('#gun-list');
+  const gearList = document.querySelector('#gear-list');
+  const gunsSection = document.querySelector('#shop-guns');
+  const gearSection = document.querySelector('#shop-gear');
   const gearOffers = [];
   const gearBalance = document.querySelector('#gun-pricing');
   const gearSignIn = document.querySelector('#gear-sign-in');
-  const motorcycleBuy = document.querySelector('#motorcycle-buy');
-  const motorcyclePrice = 400_000;
-  const scopeBuy = document.querySelector('#scope-buy');
-  const scopePrice = 50_000;
   const trailGear = [
-    { key: 'heatGoggles', name: 'Heat goggles', price: 1_500, button: document.querySelector('#heat-goggles-buy') },
-    { key: 'quietBoots', name: 'Quiet boots', price: 900, button: document.querySelector('#quiet-boots-buy') },
-    { key: 'camo', name: 'Camo', price: 1_200, button: document.querySelector('#camo-buy') }
+    { key: 'heatGoggles', name: 'Heat goggles', price: 1_500, description: 'Press Q or tap Heat goggles to see in the dark.' },
+    { key: 'quietBoots', name: 'Quiet boots', price: 900, description: 'Footsteps and landings make 45% less noise.' },
+    { key: 'camo', name: 'Camo', price: 1_200, description: 'Animals have to get 30% closer to spot you on foot.' },
+    { key: 'lightPack', name: 'Light pack', price: 1_600, description: 'Move 15% faster on foot.' },
+    { key: 'paddedJacket', name: 'Padded jacket', price: 2_000, description: 'Take about 30% less damage from animals.' },
+    { key: 'trophyCompass', name: 'Trophy compass', price: 1_000, description: 'A gold diamond on the mini-map leads to the nearest trophy crate.' },
+    { key: 'opScope', name: 'OP scope', price: 50_000, description: 'Thermal rifle scope that shows range, damage, and one-shot predictions.' },
+    { key: 'motorcycle', name: 'Motorcycle', price: 400_000, description: 'Press B to ride around the northern maps.' }
   ];
+  for (const item of trailGear) {
+    const card = document.createElement('li');
+    const heading = document.createElement('div');
+    heading.className = 'gun-card-heading';
+    const title = document.createElement('strong');
+    title.textContent = item.name;
+    const price = document.createElement('span');
+    price.className = 'gun-price';
+    price.textContent = `${item.price.toLocaleString()} coins`;
+    heading.append(title, price);
+    const description = document.createElement('p');
+    description.className = 'gun-description';
+    description.textContent = item.description;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gear-buy';
+    button.addEventListener('click', () => buyTrailGear(item));
+    item.button = button;
+    card.append(heading, description, button);
+    gearList.append(card);
+  }
   for (const [index, itemGear] of gear.entries()) {
     const { name, variant, damage, focus, bonus, noise, perk, thermal } = itemGear;
     const price = index === 0 ? 0 : Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
@@ -3962,7 +4008,7 @@ function start() {
 
   function syncGear() {
     const signedIn = Boolean(supplies.nickname);
-    gearBalance.textContent = signedIn ? `${coinBalance()} · Buy gear once and equip it anytime.`
+    gearBalance.textContent = signedIn ? coinBalance()
       : online ? 'Guest gear is limited to the starter rifle. Leave online to sign in.'
       : 'Guests use the starter rifle. Sign in to keep progress and buy gear.';
     gearSignIn.hidden = signedIn || Boolean(online);
@@ -3972,23 +4018,27 @@ function start() {
       offer.button.disabled = active || (!owned && (!signedIn || !canAfford(offer.price)));
       offer.button.textContent = active ? 'Equipped' : owned ? 'Equip' : signedIn ? 'Buy & equip' : 'Sign-in required';
     }
-    motorcycleBuy.disabled = !signedIn || supplies.motorcycle || !canAfford(motorcyclePrice);
-    motorcycleBuy.textContent = supplies.motorcycle ? 'Motorcycle owned' : `Buy motorcycle · ${motorcyclePrice.toLocaleString()} coins`;
-    scopeBuy.disabled = !signedIn || (!supplies.opScope && !canAfford(scopePrice));
-    scopeBuy.textContent = supplies.opScope
-      ? `OP scope: ${supplies.opScopeEnabled ? 'On' : 'Off'}`
-      : `Buy OP scope · ${scopePrice.toLocaleString()} coins`;
-    scopeBuy.title = 'Rifle upgrade with thermal vision, distance, damage, and one-shot prediction.';
     for (const { key, name, price, button } of trailGear) {
-      button.disabled = !signedIn || supplies[key] || !canAfford(price);
-      button.textContent = supplies[key] ? `${name} equipped` : `Buy ${name.toLowerCase()} · ${price.toLocaleString()} coins`;
+      const owned = supplies[key];
+      button.disabled = !signedIn || (owned ? key !== 'opScope' : !canAfford(price));
+      button.textContent = !owned ? `Buy ${name}`
+        : key === 'opScope' ? (supplies.opScopeEnabled ? 'Turn OP scope off' : 'Turn OP scope on')
+        : key === 'motorcycle' ? 'Motorcycle owned' : `${name} equipped`;
     }
   }
 
-  function openGear() {
+  function showShopSection(showEquipment) {
+    gunList.hidden = showEquipment;
+    gearList.hidden = !showEquipment;
+    gunsSection.setAttribute('aria-pressed', !showEquipment);
+    gearSection.setAttribute('aria-pressed', showEquipment);
+  }
+
+  function openShop(showEquipment = false) {
     freeMouse();
     clearInput();
     syncGear();
+    showShopSection(showEquipment);
     gunsMenu.showModal();
   }
   function equipGear(name, price) {
@@ -4003,39 +4053,28 @@ function start() {
     saveSupplies();
     syncGear();
   }
-  gunsButton.addEventListener('click', openGear);
-  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openGear(); });
+  gunsButton.addEventListener('click', () => openShop());
+  gearShop.addEventListener('click', () => { if (inField() && near(gearDesk)) openShop(true); });
+  gunsSection.addEventListener('click', () => showShopSection(false));
+  gearSection.addEventListener('click', () => showShopSection(true));
   document.querySelector('#guns-close').addEventListener('click', () => gunsMenu.close());
   gearSignIn.addEventListener('click', () => {
     gunsMenu.close();
     openNickname();
   });
-  motorcycleBuy.addEventListener('click', () => {
-    if (!gunsMenu.open || !supplies.nickname || supplies.motorcycle || !spendCoins(motorcyclePrice)) return;
-    supplies.motorcycle = true;
-    saveSupplies();
-    syncGear();
-    syncScope();
-  });
-  scopeBuy.addEventListener('click', () => {
+  function buyTrailGear({ key, price }) {
     if (!gunsMenu.open || !supplies.nickname) return;
-    if (supplies.opScope) supplies.opScopeEnabled = !supplies.opScopeEnabled;
-    else {
-      if (!spendCoins(scopePrice)) return;
-      supplies.opScope = supplies.opScopeEnabled = true;
+    if (supplies[key]) {
+      if (key !== 'opScope') return;
+      supplies.opScopeEnabled = !supplies.opScopeEnabled;
+    } else {
+      if (!spendCoins(price)) return;
+      supplies[key] = true;
+      if (key === 'opScope') supplies.opScopeEnabled = true;
     }
     saveSupplies();
     syncGear();
     syncScope();
-  });
-  for (const { key, price, button } of trailGear) {
-    button.addEventListener('click', () => {
-      if (!gunsMenu.open || !supplies.nickname || supplies[key] || !spendCoins(price)) return;
-      supplies[key] = true;
-      saveSupplies();
-      syncGear();
-      syncScope();
-    });
   }
 
   function nearCabin() {
@@ -4119,9 +4158,9 @@ function start() {
       tentKit: saved?.tentKit === true || count(saved?.tents, 0) > 0 || Object.keys(mapCamps).length > 0,
       camp: mapCamps[mapId] ? restoreCamp(mapCamps[mapId]) : null, mapCamps,
       equipped: ownedGear.includes(saved?.equipped) ? saved.equipped : starterGear,
-      ownedGear: [...new Set(ownedGear)], motorcycle: saved?.motorcycle === true,
-      opScope: saved?.opScope === true, opScopeEnabled: saved?.opScope === true && saved.opScopeEnabled !== false,
-      heatGoggles: saved?.heatGoggles === true, quietBoots: saved?.quietBoots === true, camo: saved?.camo === true
+      ownedGear: [...new Set(ownedGear)],
+      ...Object.fromEntries(trailGear.map(({ key }) => [key, saved?.[key] === true])),
+      opScopeEnabled: saved?.opScope === true && saved.opScopeEnabled !== false
     };
   }
 
@@ -4372,6 +4411,7 @@ function start() {
         friend.riding = savanna && message.atv === true;
         friend.quietBoots = message.quietBoots === true;
         friend.camo = message.camo === true;
+        friend.lightPack = message.lightPack === true;
         friend.stance = Object.hasOwn(movementModes, message.stance) ? message.stance : '';
         friend.lastInput = session.clock;
         setFriendName(friend, message.name);
@@ -4814,7 +4854,7 @@ function start() {
     syncDaylight();
     let message = 'Daybreak.';
     if (!wasNight) {
-      message = 'Night fell. Use a heat scope or buy heat goggles in Guns.';
+      message = 'Night fell. Use a heat scope or buy goggles in Shop → Gear.';
       if (supplies.heatGoggles) {
         message = touchMode.matches ? 'Night fell. Tap Heat goggles to see.' : 'Night fell. Press Q for heat goggles.';
       }
@@ -5163,6 +5203,18 @@ function start() {
     return closest;
   }
 
+  function nearestTrophyForMap() {
+    let nearest = null;
+    let range = Infinity;
+    for (const drop of drops.values()) {
+      const distance = Math.hypot(player.x - drop.x, player.z - drop.z);
+      if (distance >= range) continue;
+      nearest = drop;
+      range = distance;
+    }
+    return nearest;
+  }
+
   function syncPickup() {
     pickupButton.hidden = !inField() || !nearbyDrop();
   }
@@ -5201,7 +5253,7 @@ function start() {
     else if (!supplies.tentKit && near(tentRack)) grabTent();
     else if (!guestOnline() && atSecret()) toggleSecret();
     else if (!guestOnline() && atDoor()) toggleDoor();
-    else if (near(gearDesk)) openGear();
+    else if (near(gearDesk)) openShop(true);
     else openAmmoShop();
   }
 
@@ -5664,6 +5716,14 @@ function start() {
     return hasCamo && !mounted ? .70 : 1;
   }
 
+  function footTravelSpeed(mode, lightPack) {
+    return (movementModes[mode]?.speed ?? 5) * (lightPack ? 1.15 : 1);
+  }
+
+  function animalStrikeDamage(damage) {
+    return supplies.paddedJacket ? Math.round(damage * .70) : damage;
+  }
+
   function addDrinkingSpots(shape, side) {
     for (let index = 0; index < 72; index++) {
       const angle = index * Math.PI / 36;
@@ -5810,7 +5870,7 @@ function start() {
         inHabitat(creature, player.x, player.z) && !nearCampfire;
       const strikeRange = charge ? Math.min(3.45, 1.45 + creature.scale * 1.10) : pack ? 1.95 : 2.3;
       if (chasing && distance < strikeRange && creature.strike === 0) {
-        health = Math.max(0, health - (charge ?? (pack ? 14 : 30)));
+        health = Math.max(0, health - animalStrikeDamage(charge ?? (pack ? 14 : 30)));
         creature.strike = 1.25;
         if (health === 0) {
           if (savanna) resetPlayerAtCamp();
@@ -6205,7 +6265,7 @@ function start() {
       return;
     }
     if (!movement || player.stand) return;
-    const speed = riding ? jeepSpeed : swimming() ? 2.9 : movementModes[movingStance]?.speed ?? 5;
+    const speed = riding ? jeepSpeed : swimming() ? 2.9 : footTravelSpeed(movingStance, supplies.lightPack);
     const moved = moveOnGround(player, forward, strafe, step * speed,
       riding ? canMoveVehicle : guestOnline() ? canWalkOutside : canWalk);
     if (guestOnline()) online.lastMove = performance.now();
@@ -6277,7 +6337,7 @@ function start() {
         const mode = friend.stance === 'crouch' && (friend.forward || friend.strafe) ? 'crawl' : friend.stance;
         const postureHeight = friend.riding ? jeepEyeHeight : movementModes[mode]?.height ?? 1.66;
         friend.eyeHeight = mix(friend.eyeHeight, postureHeight, Math.min(1, step * 10));
-        const speed = friend.riding ? jeepSpeed : swimming(friend) ? 2.9 : movementModes[mode]?.speed ?? 5;
+        const speed = friend.riding ? jeepSpeed : swimming(friend) ? 2.9 : footTravelSpeed(mode, friend.lightPack);
         const canMove = friend.riding ? canMoveVehicle : canWalkOutside;
         const moved = moveOnGround(friend, friend.forward, friend.strafe, step * speed, canMove);
         if (moved > 0) friend.noise = Math.max(friend.noise, friend.riding ? 37 : movementNoise(mode, friend.quietBoots));
@@ -6307,7 +6367,7 @@ function start() {
       link.send({
         type: 'input', name: online.name, map: mapId, forward, strafe, stance,
         yaw: player.yaw, pitch: player.pitch, atv: savanna && riding,
-        quietBoots: supplies.quietBoots, camo: supplies.camo
+        quietBoots: supplies.quietBoots, camo: supplies.camo, lightPack: supplies.lightPack
       });
     }
   }
