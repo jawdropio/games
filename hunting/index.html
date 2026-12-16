@@ -184,6 +184,9 @@
   .wall-plaques strong { display: block; line-height: 1.2; }
   .wall-points { margin-top: 5px; color: #ffe09f; font-weight: 700; font-variant-numeric: tabular-nums; }
   #chat-menu { width: min(390px, 92vw); }
+  .online-choices { display: grid; gap: 8px; }
+  .online-choices button { min-height: 44px; }
+  #online-safari { background: #f1ca87; color: #192436; }
   #chat-log { max-height: 30dvh; overflow: auto; padding-left: 20px; text-align: left; }
   #chat-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 7px 0; }
   #chat-choices button { padding: 6px; font-size: 13px; }
@@ -410,7 +413,7 @@
 <div class="trail-hud">
   <canvas id="mini-map" width="160" height="160" role="img" aria-label="Mini-map of nearby terrain with an arrow showing your direction" hidden></canvas>
   <div class="online-controls">
-    <button id="online-play" type="button">🔗 Play online</button>
+    <button id="online-play" type="button" aria-haspopup="dialog">🔗 Play online</button>
     <button id="accounts" type="button">Accounts</button>
     <button id="room-chat" type="button" hidden>Chat</button>
     <button id="wall-toggle" type="button">Trophy wall</button>
@@ -584,6 +587,15 @@
   <ol id="chat-log" aria-live="polite"></ol>
   <div id="chat-choices"></div>
   <button class="dialog-close" type="button">Close</button>
+</dialog>
+<dialog id="online-menu" aria-labelledby="online-title">
+  <h2 id="online-title">Play online</h2>
+  <p>Host a room or join with a four-letter code. Up to four players.</p>
+  <div class="online-choices">
+    <button id="online-safari" type="button" autofocus>Safari Lake</button>
+    <button id="online-current" type="button">Play this map</button>
+    <button class="dialog-close" type="button">Back</button>
+  </div>
 </dialog>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -3714,7 +3726,8 @@ function start() {
       animal, x, z, homeX: x, homeZ: z, strength,
       scale: animal.fieldScale * (animal.species ? 1 : mix(.94, 1.06, patchNoise(x + 17, z - 23))),
       endurance: strength, slot, pack,
-      yaw: slot + .4, gait: 0, pace: 0, strike: 0, respawn: 0, fleeTime: 0, fleeAge: 0, fleeX: x, fleeZ: z, legInjury: false,
+      yaw: slot + .4, gait: 0, pace: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z, legInjury: false,
+      fleeAgility: clamp(animal.speed / (53 * Math.sqrt(animal.fieldScale)), .60, 1.65) * mix(.89, 1.11, patchNoise(x - 11, z + 31)),
       legHeight: Math.max(.54, animalHitRegions.get(animal.build).leg * 1.45),
       swervePhase: patchNoise(x + 71, z + 3) * 2 * Math.PI, drinkRest: 5 + patchNoise(z + 13, x) * 20, drinkTime: 0, drinkPose: 0,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
@@ -3782,7 +3795,8 @@ function start() {
   const tagsMenu = document.querySelector('#tags-menu');
   const wallMenu = document.querySelector('#wall-menu');
   const chatMenu = document.querySelector('#chat-menu');
-  const extraDialogs = [tagsMenu, wallMenu, chatMenu];
+  const onlineMenu = document.querySelector('#online-menu');
+  const extraDialogs = [tagsMenu, wallMenu, chatMenu, onlineMenu];
   const boatButton = document.querySelector('#boat-toggle');
   const hungerBar = document.querySelector('#hunger-bar');
   const healthBar = document.querySelector('#health-bar');
@@ -3852,6 +3866,7 @@ function start() {
   const legacyOwnerKey = 'hunting-legacy-owner';
   const legacyGuestSaveKey = 'hunting-guest-save';
   const mapTravelKey = 'hunting-map-travel';
+  let openRoomAfterTravel = false;
   const sessionSaves = new Map();
   const tagPool = [
     { name: 'Trail Scout', rarity: 'Common', weight: 32, icon: '🌿' },
@@ -4150,7 +4165,10 @@ function start() {
   });
   document.querySelector('#map-travel').addEventListener('submit', event => {
     event.preventDefault();
-    const destination = mapDestination.value;
+    travelToMap(mapDestination.value);
+  });
+
+  function travelToMap(destination, openRoom = false) {
     if (!Object.hasOwn(mapNames, destination) || destination === mapId) return;
     if (online || onlineButton.disabled) {
       travelStatus.textContent = 'Leave online play before traveling.';
@@ -4169,12 +4187,13 @@ function start() {
       supplies.reservePass = true;
     }
     try {
-      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies }));
+      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies, openRoom }));
     } catch {
       supplies.coins = previousCoins;
       if (buyingPass) supplies.reservePass = false;
       travelStatus.textContent = 'This browser blocked the travel save. Try Full screen to switch maps.';
       travelStatus.hidden = false;
+      if (openRoom) showOnlineStatus(travelStatus.textContent);
       return;
     }
     saveSupplies();
@@ -4182,7 +4201,7 @@ function start() {
     if (destination === 'island') url.searchParams.delete('map');
     else url.searchParams.set('map', destination);
     window.location.replace(url);
-  });
+  }
 
   function canEnterReserve() {
     if (!trophyReserve || supplies.reservePass) return true;
@@ -4555,14 +4574,29 @@ function start() {
     const nickname = cleanNickname(travel.supplies.nickname);
     activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
     showingAnimals = trophyReserve && !supplies.reservePass;
+    openRoomAfterTravel = safariRoom && travel.openRoom === true;
     return true;
   }
 
-  onlineButton.addEventListener('click', async () => {
+  onlineButton.addEventListener('click', () => {
     if (online) {
       endOnline('You left the online game.');
       return;
     }
+    if (onlineButton.disabled) return;
+    if (safariRoom) openOnlineLobby();
+    else openExtra(onlineMenu);
+  });
+  document.querySelector('#online-safari').addEventListener('click', () => {
+    onlineMenu.close();
+    travelToMap('safari-room', true);
+  });
+  document.querySelector('#online-current').addEventListener('click', () => {
+    onlineMenu.close();
+    openOnlineLobby();
+  });
+
+  async function openOnlineLobby() {
     if (onlineButton.disabled || !canEnterReserve()) return;
     freeMouse();
     clearInput();
@@ -4603,7 +4637,7 @@ function start() {
     } finally {
       onlineButton.disabled = false;
     }
-  });
+  }
 
   function receiveOnline(session, message, from) {
     const { link } = session;
@@ -6296,8 +6330,9 @@ function start() {
 
   function startFleeing(creature, seconds, x = player.x, z = player.z) {
     if (creature.fleeTime <= 0) {
-      creature.fleeAge = 0;
-      creature.fleeHeading = Math.atan2(creature.z - z, creature.x - x);
+      creature.fleeHeading = creature.yaw;
+      creature.fleeTurnTime = 0;
+      creature.fleeSide = Math.random() < .5 ? -1 : 1;
     }
     creature.fleeTime = Math.max(creature.fleeTime, seconds);
     creature.fleeX = x;
@@ -6406,7 +6441,53 @@ function start() {
     creature.drinkRest = 12 + 4 * creature.swervePhase;
   }
 
-  const fleeTurns = [0, .55, -.55, 1.15, -1.15, 1.75, -1.75, 2.55, -2.55, Math.PI];
+  const fleeTurns = [0, .45, -.45, .95, -.95, 1.50, -1.50, 2.12, -2.12, Math.PI];
+
+  function escapePathOpen(creature, yaw, reach) {
+    const x = creature.x + Math.cos(yaw) * reach;
+    const z = creature.z + Math.sin(yaw) * reach;
+    return inHabitat(creature, x, z) && canWalk(x, z, true);
+  }
+
+  function escapeHeading(creature, step, speed, mountainPatrol) {
+    const agility = creature.fleeAgility;
+    const reach = clamp(speed * .12, .9, 2.8);
+    creature.fleeTurnTime -= step;
+    if (creature.fleeTurnTime <= 0) {
+      creature.fleeTurnTime = mix(.36, 1.04, Math.random()) / agility;
+      if (Math.random() < .76) creature.fleeSide *= -1;
+      const away = Math.atan2(creature.z - creature.fleeZ, creature.x - creature.fleeX);
+      const veer = mix(.18, .79, Math.random()) * agility * creature.fleeSide;
+      let desired = away + veer;
+      if (mountainPatrol) {
+        const goalZ = creature.z + Math.sign(creature.z - creature.fleeZ || 1) * mix(4, 8, Math.random());
+        const goalX = trail(goalZ) + mix(.4, 2.2, Math.random()) * creature.fleeSide;
+        desired = Math.atan2(goalZ - creature.z, goalX - creature.x);
+        creature.fleeTurnTime = Math.min(creature.fleeTurnTime, .28);
+      }
+      const turn = fleeTurns.find(offset => {
+        const yaw = desired + offset * creature.fleeSide;
+        return escapePathOpen(creature, yaw, reach * .5) && escapePathOpen(creature, yaw, reach * 1.7);
+      });
+      creature.fleeTargetHeading = desired + (turn ?? 0) * creature.fleeSide;
+    }
+
+    let yaw = turnToward(creature.fleeHeading, creature.fleeTargetHeading, step * (mountainPatrol ? 7 : 4.8 * agility));
+    if (!escapePathOpen(creature, yaw, reach)) {
+      const turn = fleeTurns.find(offset => {
+        const direction = yaw + offset * creature.fleeSide;
+        return escapePathOpen(creature, direction, reach * .33) && escapePathOpen(creature, direction, reach);
+      });
+      if (turn !== undefined) {
+        yaw += turn * creature.fleeSide;
+        creature.fleeTargetHeading = yaw;
+      }
+      creature.fleeTurnTime = Math.min(creature.fleeTurnTime, .18);
+    }
+    creature.fleeHeading = yaw;
+    return yaw;
+  }
+
   function updateWildlife(step, movingStance = stance) {
     const playerEye = fieldEye();
     const stealth = movingStance === 'crawl' ? .55 : movingStance === 'crouch' ? .76 : movingStance === 'sprint' ? 1.20 : 1;
@@ -6539,29 +6620,12 @@ function start() {
         goalX = drinkTarget.x;
         goalZ = drinkTarget.z;
       }
-      if (panicked && mountainPatrol) goalZ = creature.z + Math.sign(creature.z - creature.fleeZ || 1) * 14;
-      if (mountainPatrol) goalX = trail(goalZ) + (panicked ? Math.sin(creature.fleeAge * 2.5) * 1.65 : Math.sin(time) * 2.2);
+      if (mountainPatrol) goalX = trail(goalZ) + Math.sin(time) * 2.2;
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
-      let yaw = Math.atan2(dz, dx);
       const runSpeed = creature.animal.speed / 3.6;
       const speed = runSpeed * (panicked ? 1 : chasing ? .76 : .13) * (creature.legInjury ? .55 : 1);
-      if (panicked) {
-        creature.fleeAge += step;
-        if (!mountainPatrol) {
-          const away = Math.atan2(creature.z - creature.fleeZ, creature.x - creature.fleeX);
-          yaw = away + Math.sin(creature.fleeAge * 2.9 + creature.swervePhase) * .76;
-        }
-        yaw = turnToward(creature.fleeHeading, yaw, step * (mountainPatrol ? 6 : 4));
-        const turn = fleeTurns.find(offset => {
-          const angle = yaw + offset;
-          const x = creature.x + Math.cos(angle) * 1.3;
-          const z = creature.z + Math.sin(angle) * 1.3;
-          return inHabitat(creature, x, z) && canWalk(x, z, true);
-        });
-        yaw += turn ?? 0;
-        creature.fleeHeading = yaw;
-      }
+      const yaw = panicked ? escapeHeading(creature, step, speed, mountainPatrol) : Math.atan2(dz, dx);
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
       const oldX = creature.x, oldZ = creature.z;
@@ -7455,6 +7519,7 @@ function start() {
   if (safariRoom) onlineButton.textContent = '🔗 Join Safari online';
   syncView();
   draw();
+  if (openRoomAfterTravel) requestAnimationFrame(openOnlineLobby);
   requestAnimationFrame(frame);
 }
 
