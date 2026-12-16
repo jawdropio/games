@@ -114,6 +114,8 @@
   #online-play, #accounts { padding: 5px 8px; font-size: 12px; }
   #online-status { max-width: 43vw; margin: 4px 0 0; padding: 4px 7px; border-radius: 6px; background: #192e27ed; font-size: 12px; }
   #nickname-menu input { width: 100%; padding: 8px; margin: 8px 0 12px; border-radius: 6px; font: inherit; }
+  #nickname-menu .remember-account { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 14px; font-size: 13px; }
+  #nickname-menu #remember-account { width: 18px; height: 18px; margin: 0; accent-color: #f1ca87; }
   .field-stock { position: absolute; top: clamp(65px, 12vh, 96px); right: clamp(10px, 2vw, 22px); display: flex; flex-direction: column; align-items: flex-end; gap: 7px; font-size: 13px; }
   .field-stock p { margin: 0; padding: 7px 10px; border: 1px solid #fff6df55; border-radius: 8px; background: #192e27ed; color: #ffda8b; font-weight: 700; }
   #ammo-shop { font-size: 13px; border-color: #f1ca87aa; }
@@ -450,6 +452,7 @@
     <input id="nickname" name="nickname" required maxlength="16" pattern="[A-Za-z0-9 ]{2,16}" autocomplete="off">
     <label id="coin-code-label" for="coin-code">Nickname code</label>
     <input id="coin-code" type="password" minlength="4" maxlength="32" autocomplete="off" required>
+    <label class="remember-account"><input id="remember-account" type="checkbox" checked> Keep me signed in on this browser</label>
     <p id="nickname-error" role="status" hidden></p>
     <button type="submit">Continue</button>
     <button id="guest-play" type="button" hidden>Play as guest</button>
@@ -3646,6 +3649,7 @@ function start() {
   quiverButton.textContent = `${quiverPack.arrows} bow arrows + ${quiverPack.bolts} crossbow bolts · ${quiverPack.cost} coins`;
   const legacySaveKey = 'hunting-camp-supplies';
   const lastNicknameKey = 'hunting-last-nickname';
+  const rememberedAccountKey = 'hunting-remembered-account';
   const legacyOwnerKey = 'hunting-legacy-owner';
   const legacyGuestSaveKey = 'hunting-guest-save';
   const mapTravelKey = 'hunting-map-travel';
@@ -4135,6 +4139,7 @@ function start() {
   const nicknameCancel = document.querySelector('#nickname-close');
   const guestPlay = document.querySelector('#guest-play');
   const changeNickname = document.querySelector('#change-nickname');
+  const rememberAccount = document.querySelector('#remember-account');
 
   function refreshNicknameForm() {
     const nickname = cleanNickname(nicknameInput.value);
@@ -4151,6 +4156,7 @@ function start() {
     guestPlay.hidden = !supplies.nickname;
     nicknameInput.value = lastNickname;
     coinCodeInput.value = '';
+    rememberAccount.checked = !supplies.nickname || readAccountSave(rememberedAccountKey) === supplies.nickname;
     refreshNicknameForm();
     nicknameMenu.showModal();
     if (lastNickname) coinCodeInput.focus();
@@ -4180,9 +4186,11 @@ function start() {
   accountsButton.addEventListener('click', openNickname);
   guestPlay.addEventListener('click', () => {
     if (profileSubmit.disabled) return;
+    const signedOut = writeAccountSave(rememberedAccountKey, null);
     startGuest();
     nicknameMenu.close();
     syncView();
+    if (!signedOut) showOnlineStatus('This browser blocked clearing the saved sign-in.');
   });
   nicknameMenu.querySelector('form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -4193,6 +4201,7 @@ function start() {
       nicknameError.hidden = false;
       return;
     }
+    const remember = rememberAccount.checked;
     profileSubmit.disabled = true;
     try {
       const code = coinCodeInput.value;
@@ -4220,10 +4229,12 @@ function start() {
         legacyOwner = nextNickname;
         writeAccountSave(legacyOwnerKey, legacyOwner);
       }
-      activateAccount(next);
+      const progressSaved = activateAccount(next);
+      const signInSaved = writeAccountSave(rememberedAccountKey, remember && progressSaved ? nextNickname : null);
       coinCodeInput.value = '';
       nicknameMenu.close();
       syncView();
+      if (progressSaved && !signInSaved) showOnlineStatus('This browser blocked saving your sign-in choice.');
     } catch (error) {
       nicknameError.textContent = !globalThis.crypto?.subtle ? 'Open HUNTING in a secure browser tab to use nickname codes.' : error.message;
       nicknameError.hidden = false;
@@ -4254,10 +4265,21 @@ function start() {
     }
     accountsButton.textContent = supplies.nickname ? 'Accounts' : 'Sign in to save';
     showOnlineStatus(!supplies.nickname || progressSaved ? '' : 'This browser blocked saves. Try Full screen to keep your progress.');
+    return progressSaved;
   }
 
   function startGuest() {
     activateAccount(loadAccountSupplies());
+  }
+
+  function resumeRememberedAccount() {
+    const nickname = cleanNickname(readAccountSave(rememberedAccountKey));
+    if (nickname.length < 2) return false;
+    const saved = readAccountSave(accountKey(nickname));
+    const code = accountCode(nickname, saved);
+    if (saved?.nickname !== nickname || !saved.coinCode || !code) return false;
+    activateAccount(loadAccountSupplies(saved, nickname, code));
+    return true;
   }
 
   function resumeMapTravel() {
@@ -6629,7 +6651,7 @@ function start() {
     creature.drinkRest = 16 + index;
     creature.drinkPose = 1;
   }
-  if (!resumeMapTravel()) startGuest();
+  if (!resumeMapTravel() && !resumeRememberedAccount()) startGuest();
   syncView();
   draw();
   requestAnimationFrame(frame);
