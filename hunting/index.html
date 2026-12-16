@@ -206,6 +206,29 @@
   #play-map-options input { accent-color: #f1ca87; }
   #play-map-form button { min-height: 44px; }
   #play-map-go { background: #f1ca87; color: #192436; }
+  #play-mode, .trail-site-actions select { padding: 6px 8px; border: 1px solid #fff6df55; border-radius: 8px; background: #14261e; color: inherit; font: inherit; }
+  #expedition-status { position: absolute; z-index: 2; left: 50%; top: 76px; transform: translateX(-50%); margin: 0; padding: 4px 8px; border-radius: 7px; background: #162b26ed; color: #ffdc9d; font-size: 12px; white-space: nowrap; pointer-events: none; }
+  body[data-touch="true"] #expedition-status { top: calc(max(10px, env(safe-area-inset-top)) + 103px); }
+  #trail-site-button { position: absolute; z-index: 2; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #f1ca87; color: #192436; min-height: 42px; }
+  #trail-site-menu { width: min(620px, 93vw); max-height: 88dvh; overflow: auto; }
+  .trail-site-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .trail-journal { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 7px; list-style: none; padding: 0; }
+  .trail-journal li { background: #12261d; padding: 7px; border-radius: 8px; font-size: 12px; }
+  .trail-journal canvas { position: static; width: 100%; height: auto; }
+  #world-weather { position: absolute; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
+  #world-weather[data-weather="fog"] { background: radial-gradient(ellipse at 50% 48%, #cedcd057, #b4c4b31c 70%); }
+  #world-weather[data-weather="rain"], #world-weather[data-weather="thunderstorm"] { background: #34495a39; }
+  #world-weather[data-weather="rain"]::after, #world-weather[data-weather="thunderstorm"]::after, #world-weather[data-weather="snow"]::after {
+    content: ""; position: absolute; inset: -120px 0 0; opacity: .55;
+    background: repeating-linear-gradient(110deg, transparent 0 19px, #d2ecff75 20px, transparent 21px 43px);
+    mask-image: repeating-linear-gradient(0deg, transparent 0 22px, #000 22px 40px, transparent 40px 66px);
+    animation: weather-drift .65s linear infinite;
+  }
+  #world-weather[data-weather="snow"]::after { background: radial-gradient(circle, #f5f9ee 1px, transparent 2px) 5px 7px / 39px 43px, radial-gradient(circle, #eef8ef 1px, transparent 3px) 9px 17px / 61px 67px; mask-image: none; animation-duration: 5s; }
+  #world-weather[data-weather="thunderstorm"]::before { content: ""; position: absolute; inset: 0; background: #e1e8ff; opacity: 0; animation: storm-glow 14s ease-out infinite; }
+  @keyframes weather-drift { to { transform: translate(-24px, 66px); } }
+  @keyframes storm-glow { 0%, 92%, 100% { opacity: 0; } 94% { opacity: .16; } }
+  @media (prefers-reduced-motion: reduce) { #world-weather::before, #world-weather::after { animation: none !important; } }
   #chat-log { max-height: 30dvh; overflow: auto; padding-left: 20px; text-align: left; }
   #chat-log li { margin: 4px 0; overflow-wrap: anywhere; }
   #chat-help, #chat-status { margin: 8px 0; font-size: 13px; color: #efd0a0; }
@@ -234,6 +257,8 @@
   .gear-buy { align-self: flex-start; padding: 5px 9px; background: #332b1c; font-size: 12px; }
   .gear-buy:disabled { opacity: .55; cursor: default; }
   .motorcycle-view { position: absolute; z-index: 1; bottom: 0; left: 50%; width: min(76vw, 490px); height: min(14vh, 110px); transform: translateX(-50%); pointer-events: none; }
+  .motorcycle-view[data-mode="bike"] { filter: drop-shadow(0 4px 6px var(--ride-paint, #78854a)); }
+  .motorcycle-view[data-mode="jeep"] { border-bottom: 6px solid var(--ride-paint, #78854a); border-radius: 28% 28% 0 0; }
   .motorcycle-view::before, .motorcycle-view::after { content: ""; position: absolute; }
   .motorcycle-view[data-mode="bike"] { height: min(17vh, 130px); transform: translateX(-50%) rotate(var(--bike-lean, 0deg)); transform-origin: bottom center; }
   .motorcycle-view[data-mode="bike"]::before { inset: 37% 1% auto; height: 13%; border-radius: 9px; transform: perspective(120px) rotateX(-12deg); background: linear-gradient(90deg, #20272a 0 20%, #b1b9b6 21% 79%, #20272a 80%); box-shadow: inset 0 3px #d2ddc080, 0 3px 4px #101a24b0; }
@@ -397,6 +422,7 @@
 </head>
 <body>
 <canvas id="world" aria-label="3D animal preview" tabindex="-1"></canvas>
+<div id="world-weather" aria-hidden="true" hidden></div>
 <section id="map-view" class="map-view" aria-labelledby="map-title" hidden>
  <div>
   <div class="map-frame">
@@ -436,6 +462,7 @@
 </header>
 <button id="tags-toggle" type="button" aria-haspopup="dialog" aria-controls="tags-menu">🎰 Tag slots</button>
 <div id="player-nameplates" aria-hidden="true" hidden></div>
+<p id="expedition-status" hidden></p>
 <div class="trail-hud">
   <canvas id="mini-map" width="160" height="160" role="img" aria-label="Mini-map of nearby terrain with an arrow showing your direction" hidden></canvas>
   <div class="online-controls">
@@ -503,6 +530,7 @@
 <div class="touch-tools" role="group" aria-label="Quick field tools" hidden></div>
 <p class="field-message" role="status" hidden></p>
 <button id="pick-up" type="button" hidden>Pick up (E)</button>
+<button id="trail-site-button" type="button" hidden></button>
 <div class="sleep-shade" role="status" hidden>Resting…</div>
 <aside class="field-stock" aria-label="Field supplies" hidden>
   <p id="equipped-gear"></p>
@@ -512,6 +540,7 @@
   <label class="hud-meter">Health <progress id="health-bar" max="100" value="100"></progress></label>
   <label class="hud-meter">Hunger <progress id="hunger-bar" max="100" value="100"></progress></label>
   <button id="trail-food" type="button">Eat trail snack</button>
+  <button id="trail-save" type="button" hidden>Save at cabin</button>
   <button id="boat-toggle" type="button" hidden></button>
   <button id="backpack-toggle" type="button" aria-haspopup="dialog" aria-controls="backpack">🎒 Backpack</button>
   <button id="ammo-shop" type="button" aria-haspopup="dialog" aria-controls="ammo-menu">Ammo shop</button>
@@ -629,11 +658,25 @@
   <h2 id="play-map-title">Choose a map</h2>
   <p id="play-map-help" hidden></p>
   <form id="play-map-form">
+    <label>Mode <select id="play-mode"><option value="explore">Explore</option><option value="survival">Survival</option></select></label>
     <fieldset id="play-map-options" aria-label="Maps"></fieldset>
     <p id="play-map-status" role="status" hidden></p>
     <button id="play-map-go" type="submit">Play</button>
     <button class="dialog-close" type="button">Back</button>
   </form>
+</dialog>
+<dialog id="trail-site-menu" aria-labelledby="trail-site-title">
+  <h2 id="trail-site-title"></h2>
+  <p id="trail-site-info" role="status"></p>
+  <ul id="trail-journal" class="trail-journal" hidden></ul>
+  <div id="trail-site-actions" class="trail-site-actions"></div>
+  <button class="dialog-close" type="button">Close</button>
+</dialog>
+<dialog id="survival-end" aria-labelledby="survival-end-title">
+  <h2 id="survival-end-title">Survival run over</h2>
+  <p id="survival-summary"></p>
+  <button id="survival-retry" type="button">Try again</button>
+  <button class="dialog-close" type="button">Close</button>
 </dialog>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -654,8 +697,10 @@ const mapNames = {
   'golden-savanna': 'Golden Savanna', 'acacia-savanna': 'Acacia Savanna', 'waterhole-savanna': 'Waterhole Savanna',
   'safari-room': 'Online World', 'trophy-reserve': 'Trophy Reserve'
 };
-const requestedMap = new URLSearchParams(window.location.search).get('map');
+const gameParams = new URLSearchParams(window.location.search);
+const requestedMap = gameParams.get('map');
 const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
+const survivalMode = gameParams.get('mode') === 'survival';
 
 function start() {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
@@ -1021,6 +1066,24 @@ function start() {
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) -
     (savanna ? -156 : originalMap ? 325 : forestMap ? -88 : 409) * Math.exp(-(((z - (mapId === 'lake' ? lake.z : 0)) / 242) ** 2));
   const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
+  const creek = { x: camp.cabinX + 55, north: 319, south: 411, level: .62 };
+  const bridge = { x: creek.x, z: camp.z + 6, half: 10, width: 2, y: 1.20 };
+
+  function creekHalfWidth(z) {
+    return 4.8 + 3.4 * Math.max(0, 1 - Math.abs(z - 326) / 10);
+  }
+
+  function creekSurface(x, z) {
+    return z >= creek.north && z <= creek.south && Math.abs(x - creek.x) < creekHalfWidth(z)
+      ? creek.level : -Infinity;
+  }
+
+  function bridgeHeight(x, z) {
+    const edge = Math.abs(x - bridge.x);
+    if (edge > bridge.half || Math.abs(z - bridge.z) > bridge.width - .12) return -Infinity;
+    const bank = ground(bridge.x + Math.sign(x - bridge.x || 1) * bridge.half, z);
+    return mix(bridge.y, bank, clamp((edge - 6.5) / (bridge.half - 6.5), 0, 1));
+  }
   const eastWestTrail = x => 329 + 29 * Math.sin((x + 36) / 164) + 24 * Math.sin(x / 329);
   const southTrail = z => trail(camp.z) + 46 * Math.sin((z - camp.z) / 195) + 31 * Math.sin((z - camp.z) / 94);
   const backcountryRoutes = [
@@ -1191,7 +1254,11 @@ function start() {
       const nearby = Math.max(Math.abs(x - camp.cabinX) - camp.halfWidth, Math.abs(z - camp.cabinZ) - camp.halfDepth);
       const natural = bank > 12 ? terrain : mix(lake.level + bank * .52, terrain, clamp((bank - 2) / 10, 0, 1));
       const edge = clamp((nearby - 1.1) / 4.6, 0, 1);
-      return mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+      const elevation = mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
+      const streamFade = clamp(Math.min(z - creek.north, creek.south - z) / 7, 0, 1);
+      if (!streamFade) return elevation;
+      const channel = creek.level + (Math.abs(x - creek.x) - creekHalfWidth(z)) * .27;
+      return mix(elevation, Math.min(elevation, channel), streamFade);
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
     if (!island) return bed;
@@ -2650,6 +2717,19 @@ function start() {
       context.fillText(text, mapX(x), mapZ(z));
     }
     label('N ↑', -edge + span * .058, -edge + span * .121, 21);
+    context.strokeStyle = '#4d9ea2';
+    context.lineWidth = 2.7;
+    context.beginPath();
+    context.moveTo(mapX(creek.x), mapZ(creek.north));
+    context.lineTo(mapX(creek.x), mapZ(creek.south));
+    context.stroke();
+    for (const site of trailSites) {
+      if (site.hiddenOnMap && !supplies.trailFinds.includes(`${site.id}:${mapId}`)) continue;
+      if (Math.max(Math.abs(site.x), Math.abs(site.z)) > edge) continue;
+      context.fillStyle = '#efc886';
+      context.fillRect(mapX(site.x) - 2.5, mapZ(site.z) - 2.5, 5, 5);
+      if (['lookout', 'fish', 'fall'].includes(site.id)) label(site.name, site.x, site.z - edge * .035, 13);
+    }
     for (const [index, dock] of docks.entries()) {
       context.fillStyle = '#e5a576';
       context.fillRect(mapX(dock.x) - 4, mapZ(dock.z) - 4, 8, 8);
@@ -3491,10 +3571,10 @@ function start() {
     crossbow: { supply: 'bolts', unit: 'crossbow bolts', cooldown: .51, zoom: 2.5 }
   };
   const gearZoom = item => item.zoom ?? equipment[item.kind ?? 'rifle'].zoom;
-  const shotRange = item => item.kind === 'sniper' ? 108 : 65;
-  const tracerSpeed = 340;
+  const shotRange = item => item.kind === 'sniper' ? 175 : item.kind === 'bow' || item.kind === 'crossbow' ? 95 : 140;
+  const tracerSpeed = 520;
   const tracerSpacing = 1.35;
-  const shotDrop = .00014;
+  const shotDrop = .000035;
   const animalValues = regularAnimals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
@@ -3717,12 +3797,25 @@ function start() {
   }
   if (!trophyReserve) addShoreVisitors(lake, shoreSpecies, 1);
   if (island) addShoreVisitors(island, [moose, elk, bear], -1);
+  if (!trophyReserve) {
+    const streamAnimals = savanna ? [zebra, wildebeest, gazelle] : [deer, fox, deer];
+    for (const [index, build] of streamAnimals.entries()) {
+      const animal = savannaAnimals.find(animal => animal.build === build) ?? regularByBuild.get(build);
+      wildlife.push(makeWildlife(animal, creek.x + (index % 2 ? 9 : -10), 344 + index * 9, index));
+    }
+  }
   const drinkingSpots = [];
   let herdPresent = false;
   let meadowVisited = false;
-  const jeepMesh = savanna ? buildProp(() => {
+  const vehiclePaints = [
+    { name: 'Trail green', color: [.47, .52, .29], css: '#78854a' },
+    { name: 'Lake blue', color: [.24, .56, .72], css: '#3d8fb8' },
+    { name: 'Brick red', color: [.70, .31, .24], css: '#b3503d' },
+    { name: 'Sand gold', color: [.77, .62, .29], css: '#c49e4a' }
+  ];
+  const jeepModels = savanna ? vehiclePaints.map(({ color }) => buildProp(() => {
     const tires = 0x232724, hubs = 0x777e6c;
-    const green = [.47, .52, .29], trim = [.33, .38, .22], frame = [.16, .19, .16];
+    const green = color, trim = [.33, .38, .22], frame = [.16, .19, .16];
     const lights = 0xf8dfac;
     for (const side of [-1, 1]) {
       const x = side * .85;
@@ -3756,7 +3849,7 @@ function start() {
     branch([-.73, 1.93, .61], [.73, 1.93, .61], .045, .045, tires);
     branch([.05, 1.04, 1.55], [.05, 1.04, 1.82], .39, .39, tires);
     part(.05, 1.04, 1.84, .19, .19, .044, hubs);
-  }) : null;
+  })) : [];
   const friendMesh = buildProp(() => {
     box(-.33, .67, -.18, .33, 1.47, .18, [.34, .67, .75]);
     box(-.23, 1.47, -.20, .23, 1.90, .20, [.85, .68, .48]);
@@ -3786,6 +3879,125 @@ function start() {
     for (const x of [-.87, .73]) box(x, .12, -1.7, x + .14, .59, 1.31, [.82, .23, .14]);
     box(-.72, .39, .52, .72, .58, .75, [.34, .20, .11]);
   }) : null;
+  const fishingBank = docks[0] ?? (() => {
+    const x = lake.x, outer = lake.z + lake.radiusZ;
+    for (let z = outer + 22; z >= outer - 36; z--) {
+      if (Number.isFinite(waterSurface(x, z))) return { x, z, landZ: z + 4, waterZ: z - 8 };
+    }
+    return { x, z: outer, landZ: outer + 4, waterZ: outer - 8 };
+  })();
+  const trailSites = [
+    { id: 'lodge', name: 'Animal Lodge', x: camp.x - 26, z: camp.z + 15, color: [.44, .25, .17] },
+    { id: 'storage', name: 'Storage Shed', x: camp.x + 17, z: camp.z + 18, color: [.32, .37, .25] },
+    { id: 'ranger', name: 'Ranger Station', x: camp.x + 33, z: camp.z - 4, color: [.28, .41, .36] },
+    { id: 'garage', name: 'Garage', x: camp.x - 33, z: camp.z - 5, color: [.33, .37, .44] },
+    { id: 'fish', name: 'Fishing Dock', x: fishingBank.x, z: fishingBank.landZ },
+    { id: 'fish', name: 'River Fishing', x: creek.x + 7, z: 388, river: true },
+    { id: 'cave', name: 'Hidden Cave', x: creek.x + 23, z: 341, hiddenOnMap: true },
+    { id: 'abandoned', name: 'Abandoned Cabin', x: camp.x - 84, z: camp.z + 17, color: [.36, .26, .22], hiddenOnMap: true },
+    { id: 'lookout', name: 'Mountain Lookout', x: originalMap ? trail(-458) + 12 : creek.x + 39, z: originalMap ? -458 : camp.z + 40 },
+    { id: 'fall', name: 'Waterfall Pool', x: creek.x, z: 326 },
+    { id: 'crossing', name: 'River Crossing', x: creek.x, z: 394 }
+  ];
+
+  function buildTrailHut(site, y) {
+    const { x, z, color } = site;
+    const wide = site.id === 'garage' ? 4.8 : site.id === 'storage' ? 2.1 : 3.4;
+    const depth = site.id === 'storage' ? 2 : 2.8;
+    const wood = [.33, .23, .16], roof = [.25, .19, .17];
+    box(x - wide, y - .40, z - depth, x + wide, y + .13, z + depth, wood);
+    box(x - wide, y, z - depth, x + wide, y + 2.5, z - depth + .18, color);
+    for (const side of [-1, 1]) {
+      const edge = x + side * (wide - .12);
+      box(edge - .12, y, z - depth, edge + .12, y + 2.55, z + depth, color);
+      box(x + side * ((wide + 1.10) / 2) - (wide - 1.10) / 2, y, z + depth - .18,
+        x + side * ((wide + 1.10) / 2) + (wide - 1.10) / 2, y + 2.5, z + depth, color);
+      box(x + side * (wide - .73) - .42, y + 1.14, z + depth, x + side * (wide - .73) + .42, y + 1.78, z + depth + .035, [.75, .64, .32]);
+      const left = x + side * (wide + .22);
+      const a = [left, y + 2.48, z - depth - .28], b = [left, y + 2.48, z + depth + .28];
+      const c = [x, y + 3.55, z - depth - .28], d = [x, y + 3.55, z + depth + .28];
+      triangle(a, b, c, roof);
+      triangle(c, b, d, roof);
+      triangle([left, y + 2.48, z + depth], [x, y + 2.48, z + depth], [x, y + 3.55, z + depth], color);
+    }
+    box(x - 1.2, y + 2.06, z + depth - .05, x + 1.2, y + 2.4, z + depth + .09, [.77, .58, .32]);
+  }
+
+  for (const site of trailSites) {
+    site.y = ground(site.x, site.z);
+    if (site.id === 'crossing') continue;
+    site.mesh = buildProp(() => {
+      const { x, z, y } = site;
+      if (site.color) buildTrailHut(site, y);
+      if (site.river) {
+        box(x - 3, y - .12, z - 1.25, x + 1.6, y + .09, z + 1.25, [.50, .34, .20]);
+        box(x - 3, y - .8, z - 1.27, x - 2.82, y + .5, z - 1.05, [.36, .23, .14]);
+      } else if (site.id === 'fish' && !safariRoom) {
+        const deck = Math.max(creek.level + .3, y + .1);
+        box(x - 2, deck - .17, fishingBank.waterZ, x + 2, deck, z, [.50, .34, .20]);
+        for (const side of [-1, 1]) {
+          box(x + side * 1.78 - .12, lake.level - 2, fishingBank.waterZ, x + side * 1.78 + .12, deck + .67, fishingBank.waterZ + .22, [.39, .25, .15]);
+        }
+      }
+      if (site.id === 'cave') {
+        const stone = [.32, .31, .30];
+        box(x - 4.3, y - .35, z - 4.2, x - 1.8, y + 3.0, z + 2.4, stone);
+        box(x + 1.8, y - .35, z - 4.2, x + 4.3, y + 3.3, z + 1.3, stone);
+        box(x - 3.9, y - .35, z - 4.8, x + 4, y + 3.2, z - 3.6, [.24, .23, .24]);
+        box(x - 3.5, y + 2.35, z - 4.1, x + 3.7, y + 3.45, z + 2.0, stone);
+        box(x - .14, y + .2, z - 2, x + .14, y + .8, z - 1.7, [.70, .37, .85]);
+      }
+      if (site.id === 'lookout') {
+        for (const dx of [-2.55, 2.55]) for (const dz of [-2.55, 2.55]) {
+          box(x + dx - .12, ground(x + dx, z + dz) - .15, z + dz - .12, x + dx + .12, y + 5.9, z + dz + .12, [.42, .30, .20]);
+        }
+        box(x - 2.8, y + 4.85, z - 2.8, x + 2.8, y + 5.05, z + 2.8, [.47, .36, .25]);
+        for (const dx of [-2.65, 2.65]) box(x + dx - .10, y + 5.75, z - 2.65, x + dx + .10, y + 5.90, z + 2.65, [.54, .38, .23]);
+      }
+      if (site.id === 'fall') {
+        const rock = [.33, .34, .31];
+        box(x - 8.8, creek.level - 1, creek.north - 2.4, x - 3.6, creek.level + 5, creek.north + 4, rock);
+        box(x + 3.6, creek.level - 1, creek.north - 2, x + 8.2, creek.level + 5.6, creek.north + 3, rock);
+        box(x - 4, creek.level - 1, creek.north - 2, x + 4, creek.level + 4.3, creek.north, rock);
+      }
+    });
+  }
+  const bridgeMesh = buildProp(() => {
+    for (let x = bridge.x - bridge.half; x < bridge.x + bridge.half; x += .5) {
+      const z = bridge.z, edge = bridge.width - .15;
+      const a = bridgeHeight(x, z), b = bridgeHeight(x + .5, z);
+      const shade = .34 + .09 * patchNoise(x, z);
+      const color = [shade, shade * .76, shade * .48];
+      triangle([x, a, z - edge], [x, a, z + edge], [x + .5, b, z - edge], color);
+      triangle([x + .5, b, z - edge], [x, a, z + edge], [x + .5, b, z + edge], color);
+    }
+    for (const side of [-1, 1]) {
+      const z = bridge.z + bridge.width * side;
+      box(bridge.x - 6.5, bridge.y + .76, z - .07, bridge.x + 6.5, bridge.y + .88, z + .07, [.44, .30, .19]);
+      for (const dx of [-6, -2, 2, 6]) box(bridge.x + dx - .09, bridge.y - .3, z - .1, bridge.x + dx + .09, bridge.y + .92, z + .1, [.37, .26, .18]);
+    }
+  });
+  const creekMesh = buildProp(() => {
+    const color = [.24, .57, .68];
+    for (let z = creek.north; z < creek.south; z++) {
+      const a = creekHalfWidth(z), b = creekHalfWidth(z + 1), y = creek.level;
+      triangle([creek.x - a, y, z], [creek.x - b, y, z + 1], [creek.x + a, y, z], color);
+      triangle([creek.x + a, y, z], [creek.x - b, y, z + 1], [creek.x + b, y, z + 1], color);
+    }
+    for (let i = -7; i < 7; i++) {
+      const x = creek.x + i * .52, z = creek.north + .35, y = creek.level;
+      const shade = .65 + patchNoise(x, z) * .25;
+      const ribbon = [.48 * shade, .82 * shade, shade];
+      triangle([x, y, z + 1], [x + .52, y, z + 1], [x, y + 4.25, z], ribbon);
+      triangle([x, y + 4.25, z], [x + .52, y, z + 1], [x + .52, y + 4.25, z], ribbon);
+    }
+  });
+  const trailTrackMesh = buildProp(() => {
+    for (const side of [-1, 1]) {
+      const x = side * .115, z = side * .07;
+      box(x - .055, 0, z - .075, x + .055, .013, z + .075, [.165, .117, .071]);
+    }
+  });
   const tracerMesh = buildProp(() => {
     box(-.05, -.05, -.05, .05, .05, .05, [1, .87, .42]);
   });
@@ -3882,12 +4094,18 @@ function start() {
   const playMapOptions = document.querySelector('#play-map-options');
   const playMapStatus = document.querySelector('#play-map-status');
   const playMapGo = document.querySelector('#play-map-go');
-  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu];
+  const playMode = document.querySelector('#play-mode');
+  const trailSiteMenu = document.querySelector('#trail-site-menu');
+  const survivalEnd = document.querySelector('#survival-end');
+  const expeditionStatus = document.querySelector('#expedition-status');
+  const worldWeather = document.querySelector('#world-weather');
+  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu, trailSiteMenu, survivalEnd];
   let pickingOnlineMap = false;
   const boatButton = document.querySelector('#boat-toggle');
   const hungerBar = document.querySelector('#hunger-bar');
   const healthBar = document.querySelector('#health-bar');
   const foodButton = document.querySelector('#trail-food');
+  const trailSaveButton = document.querySelector('#trail-save');
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
   const roomPlayers = document.querySelector('#room-players');
@@ -3981,6 +4199,11 @@ function start() {
   let hunger = 100;
   let snacks = 3;
   let hungerDamageTime = 0;
+  let survivalNights = 0;
+  let survivalOut = false;
+  let survivalStarted = false;
+  let survivalTime = 0;
+  let lookout = null;
   let restTime = 0;
   let sleepUntilMorning = false;
   let messageTime = 0;
@@ -4191,6 +4414,8 @@ function start() {
     syncTouchTools();
     syncCampButtons();
     syncPickup();
+    syncTrailSite();
+    syncExpeditionStatus();
     syncBoatButton();
     syncStandButton();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
@@ -4206,6 +4431,7 @@ function start() {
     player.boat = false;
     player.jeepDriver = '';
     player.protectedUntil = 0;
+    lookout = null;
     riding = savanna;
     parkedJeep = null;
     bikeSpeed = bikeLean = 0;
@@ -4255,6 +4481,8 @@ function start() {
     playMapHelp.hidden = !onlineMode && !online;
     playMapHelp.textContent = onlineMode ? 'Up to four players. Host a room or join with a four-letter code.'
       : online ? 'Leave your online room to switch maps.' : '';
+    playMode.value = survivalMode ? 'survival' : 'explore';
+    playMode.disabled = Boolean(online);
     const destination = onlineMode && !savanna ? 'safari-room' : mapId;
     for (const input of playMapChoices) {
       input.checked = input.value === destination;
@@ -4270,8 +4498,9 @@ function start() {
     event.preventDefault();
     const destination = playMapChoices.find(input => input.checked && !input.disabled)?.value;
     if (!destination) return;
-    if (destination !== mapId) {
-      travelToMap(destination, { openRoom: pickingOnlineMap, report: showPlayMapStatus });
+    const survival = playMode.value === 'survival';
+    if (destination !== mapId || survival !== survivalMode) {
+      travelToMap(destination, { openRoom: pickingOnlineMap, survival, report: showPlayMapStatus });
       return;
     }
     playMapMenu.close();
@@ -4282,6 +4511,7 @@ function start() {
   function playCurrentMap() {
     if (!canEnterReserve()) return;
     if (!online) resetPlayerAtCamp();
+    if (survivalMode && !online) beginSurvival(true);
     showingAnimals = false;
     showingMap = false;
     syncView();
@@ -4292,6 +4522,7 @@ function start() {
 
   viewButton.addEventListener('click', () => {
     if (showingAnimals && !canEnterReserve()) return;
+    if (showingAnimals && survivalMode && !survivalStarted) beginSurvival(true);
     showingAnimals = !showingAnimals;
     showingMap = false;
     syncView();
@@ -4320,8 +4551,8 @@ function start() {
     travelStatus.hidden = false;
   }
 
-  function travelToMap(destination, { openRoom = false, report = showTravelStatus } = {}) {
-    if (!Object.hasOwn(mapNames, destination) || destination === mapId) return;
+  function travelToMap(destination, { openRoom = false, survival = survivalMode, report = showTravelStatus } = {}) {
+    if (!Object.hasOwn(mapNames, destination) || (destination === mapId && survival === survivalMode)) return;
     if (online || onlineButton.disabled) {
       report('Leave online play before traveling.');
       return;
@@ -4338,7 +4569,7 @@ function start() {
       supplies.reservePass = true;
     }
     try {
-      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies, openRoom }));
+      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies, openRoom, survival }));
     } catch {
       supplies.coins = previousCoins;
       if (buyingPass) supplies.reservePass = false;
@@ -4349,6 +4580,8 @@ function start() {
     const url = new URL(window.location.href);
     if (destination === 'island') url.searchParams.delete('map');
     else url.searchParams.set('map', destination);
+    if (survival) url.searchParams.set('mode', 'survival');
+    else url.searchParams.delete('mode');
     window.location.replace(url);
   }
 
@@ -4452,7 +4685,7 @@ function start() {
   }
 
   function inField() {
-    return !paused && !showingAnimals && !showingMap &&
+    return !survivalOut && !paused && !showingAnimals && !showingMap &&
       !gunsMenu.open && !ammoMenu.open && !callMenu.open && !nicknameMenu.open && !backpack.open &&
       !extraDialogs.some(dialog => dialog.open) && restTime === 0;
   }
@@ -4518,6 +4751,16 @@ function start() {
       ...Object.fromEntries(trailGear.map(({ key }) => [key, saved?.[key] === true])),
       opScopeEnabled: saved?.opScope === true && saved.opScopeEnabled !== false,
       reservePass: saved?.reservePass === true, boat: saved?.boat === true,
+      storedMeals: Math.min(30, count(saved?.storedMeals, 0)), fishCaught: count(saved?.fishCaught, 0),
+      storedRounds: Math.min(1_000, count(saved?.storedRounds, 0)),
+      storedTent: saved?.storedTent === true,
+      trackFinds: count(saved?.trackFinds, 0), trophyFinds: count(saved?.trophyFinds, 0),
+      journal: Array.isArray(saved?.journal) ? [...new Set(saved.journal.filter(name => animalByName.has(name)))] : [],
+      trailFinds: Array.isArray(saved?.trailFinds) ? [...new Set(saved.trailFinds.filter(key => typeof key === 'string' && /^(cave|abandoned):[a-z-]+$/.test(key)))].slice(0, 20) : [],
+      claimedMissions: Array.isArray(saved?.claimedMissions) ? saved.claimedMissions.filter(key => ['tracks', 'fish', 'trophies'].includes(key)) : [],
+      jeepPaint: count(saved?.jeepPaint, 0) % 4,
+      survivalBest: Math.min(2, count(saved?.survivalBest, 0)),
+      checkpoint: saved?.checkpoint && Object.hasOwn(mapNames, saved.checkpoint.map) ? saved.checkpoint : null,
       tags: tagPool.filter(tag => Array.isArray(saved?.tags) && saved.tags.includes(tag.name)).map(tag => tag.name),
       equippedTag: Array.isArray(saved?.tags) && saved.tags.includes(saved.equippedTag) ? validTag(saved.equippedTag) : '',
       wall: loadPlaques(saved?.wall),
@@ -4691,6 +4934,8 @@ function start() {
     hunger = 100;
     snacks = 3;
     hungerDamageTime = 0;
+    survivalStarted = survivalOut = false;
+    survivalNights = survivalTime = 0;
     shotCooldown = shotFlash = hitTime = 0;
     heldGear.dataset.fired = crosshair.dataset.hit = 'false';
     showingAnimals = true;
@@ -4728,11 +4973,13 @@ function start() {
       travel = JSON.parse(sessionStorage.getItem(mapTravelKey));
       sessionStorage.removeItem(mapTravelKey);
     } catch { return false; }
-    if (travel?.to !== mapId || !Number.isFinite(travel.time) || Date.now() - travel.time > 60000 || !travel.supplies) return false;
+    if (travel?.to !== mapId || Boolean(travel.survival) !== survivalMode ||
+        !Number.isFinite(travel.time) || Date.now() - travel.time > 60000 || !travel.supplies) return false;
     const nickname = cleanNickname(travel.supplies.nickname);
     activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
     showingAnimals = trophyReserve && !supplies.reservePass;
     openRoomAfterTravel = travel.openRoom === true && (!trophyReserve || supplies.reservePass);
+    if (survivalMode && !showingAnimals && !openRoomAfterTravel) beginSurvival(true);
     return true;
   }
 
@@ -4787,6 +5034,7 @@ function start() {
       });
       link.on('close', () => { if (online === session) endOnline('The host left the hunt.'); });
       resetPlayerAtCamp();
+      if (survivalMode) beginSurvival(false);
       if (!link.isHost) {
         player.x += 4;
         riding = false;
@@ -4806,9 +5054,10 @@ function start() {
 
   function receiveOnline(session, message, from) {
     const { link } = session;
-    if ((message.type === 'world' || message.type === 'players' || message.type === 'input') && (message.map ?? 'island') !== mapId) {
+    if ((message.type === 'world' || message.type === 'players' || message.type === 'input') &&
+        ((message.map ?? 'island') !== mapId || (message.survival === true) !== survivalMode)) {
       if (link.isHost) link.send({ type: 'wrong-map' }, from);
-      else endOnline('Choose the same map before playing online together.');
+      else endOnline('Choose the same map and mode before playing online together.');
       return;
     }
     if (link.isHost) {
@@ -4816,7 +5065,7 @@ function start() {
       if (message.type === 'input' && [message.forward, message.strafe, message.yaw, message.pitch].every(Number.isFinite)) {
         if (!friend) {
           const spawnX = campStart.x + 4 + session.friends.size * 3;
-          friend = { ...campStart, name: '', x: spawnX, spawnX, noise: 0, cooldown: 0,
+          friend = { ...campStart, id: from, name: '', x: spawnX, spawnX, noise: 0, cooldown: 0,
             eyeHeight: 1.66, boat: false, riding: false, jeepDriver: '', hp: 100 };
           session.friends.set(from, friend);
           if (session.friends.size === 1 && session.clock < 6 && Math.hypot(player.x - campStart.x, player.z - campStart.z) < 1.5) {
@@ -4831,6 +5080,8 @@ function start() {
         friend.quietBoots = message.quietBoots === true;
         friend.camo = message.camo === true;
         friend.lightPack = message.lightPack === true;
+        friend.paint = Number.isInteger(message.paint) ? clamp(message.paint, 0, 3) : 0;
+        friend.out = survivalMode && message.out === true;
         friend.stance = Object.hasOwn(movementModes, message.stance) ? message.stance : '';
         friend.lastInput = session.clock;
         setFriendName(friend, message.name);
@@ -4876,7 +5127,7 @@ function start() {
       return;
     }
     if (message.type === 'wrong-map') {
-      endOnline('Choose the same map before playing online together.');
+      endOnline('Choose the same map and mode before playing online together.');
       return;
     }
     if (message.type === 'chat') {
@@ -4910,6 +5161,16 @@ function start() {
       showSupplies();
       return;
     }
+    if (message.type === 'survival-damage' && survivalMode && !survivalOut && Number.isFinite(message.amount)) {
+      health = Math.max(0, health - clamp(message.amount, 1, 100));
+      if (health === 0) endSurvival(false);
+      else {
+        const animal = animalByName.get(message.animal);
+        if (animal) tellPlayer(`${animal.name} charged!`);
+        showSupplies();
+      }
+      return;
+    }
     if (message.type === 'collected') {
       if (drops.delete(message.id)) addTrophy(message);
       return;
@@ -4923,6 +5184,10 @@ function start() {
     if (message.type !== 'world' || !Array.isArray(message.animals) || !Number.isFinite(message.light)) return;
     if (!session.separatePositions) syncRoomPeers(session, message.peers);
     daylight = message.light;
+    if (survivalMode && Number.isFinite(message.nights) && Number.isFinite(message.survivalTime)) {
+      survivalNights = clamp(message.nights, 0, 2);
+      survivalTime = Math.max(0, message.survivalTime);
+    }
     herdPresent = message.herd === true;
     syncOnlineDrops(message.drops);
     for (const [index, creature] of wildlife.entries()) {
@@ -4948,7 +5213,7 @@ function start() {
     const { link } = session;
     const peers = new Map();
     let hasOwnPosition = false;
-    for (const [id, name, x, z, y, yaw, mode, tag, driverId] of rows.filter(row => Array.isArray(row) && row.length >= 8).slice(0, 4)) {
+    for (const [id, name, x, z, y, yaw, mode, tag, driverId, paint] of rows.filter(row => Array.isArray(row) && row.length >= 8).slice(0, 4)) {
       if (typeof id !== 'string' || ![x, z, y, yaw].every(Number.isFinite)) continue;
       const boat = safariRoom && mode === 2;
       const jeepDriver = savanna && mode === 3 && typeof driverId === 'string' ? driverId : '';
@@ -4973,7 +5238,8 @@ function start() {
         }
       } else {
         const friend = session.friends.get(id) ?? {};
-        Object.assign(friend, { name: cleanNickname(name) || 'Guest', x, z, y, yaw, boat, jeepDriver, riding: inJeep, tag: validTag(tag) });
+        Object.assign(friend, { name: cleanNickname(name) || 'Guest', x, z, y, yaw, boat, jeepDriver, riding: inJeep,
+          tag: validTag(tag), paint: Number.isInteger(paint) ? clamp(paint, 0, 3) : 0 });
         peers.set(id, friend);
       }
     }
@@ -5036,8 +5302,9 @@ function start() {
   }
 
   function syncCampButtons() {
+    trailSaveButton.hidden = !survivalMode || Boolean(online) || !nearCabin() || survivalOut;
     shopButton.hidden = !nearCabin();
-    tentButton.hidden = supplies.tentKit || !near(tentRack);
+    tentButton.hidden = supplies.tentKit || supplies.storedTent || !near(tentRack);
     const atCamp = campInReach();
     sleepButton.hidden = !beds.some(near) && !atCamp;
     showText(sleepButton, touchMode.matches ? 'Sleep' : 'Sleep (E)');
@@ -5159,9 +5426,10 @@ function start() {
     touchShoot.disabled = binoculars;
     motorcycleView.hidden = !fieldVisible || !riding || scoped || binoculars;
     motorcycleView.dataset.mode = savanna ? 'jeep' : 'bike';
+    motorcycleView.style.setProperty('--ride-paint', vehiclePaints[supplies.jeepPaint].css);
     motorcycleButton.hidden = !savanna && (!supplies.motorcycle || !!guestOnline());
     standButton.hidden = pitchButton.hidden = riding || !!guestOnline();
-    nightButton.hidden = Boolean(online);
+    nightButton.hidden = Boolean(online) || survivalMode;
     callButton.hidden = !!guestOnline();
     document.querySelector('#jump').hidden = riding || !!guestOnline();
     for (const { button } of Object.values(movementModes)) button.hidden = riding;
@@ -5193,7 +5461,7 @@ function start() {
   }
 
   function toggleMotorcycle() {
-    if (!inField() || player.boat || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
+    if (!inField() || lookout || player.boat || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
     if (savanna && online) {
       if (guestOnline()) online.link.send({ type: 'jeep' });
       else switchRoomJeep('host');
@@ -5472,7 +5740,7 @@ function start() {
       showText(scopeReadout, basicLabel);
       return;
     }
-    const target = aimedAnimal(fieldEye(), cameraAim(), 122);
+    const target = aimedAnimal(fieldEye(), cameraAim(), 180);
     const heading = `OP SCOPE · ${basicLabel}`;
     if (!target) {
       showText(scopeReadout, `${heading}\nAim at an animal`);
@@ -5486,7 +5754,7 @@ function start() {
   }
 
   function toggleDaylight() {
-    if (!inField() || online) return;
+    if (!inField() || online || survivalMode) return;
     const wasNight = nightAmount() > .5;
     daylight = wasNight ? .20 : .72;
     syncDaylight();
@@ -5507,9 +5775,73 @@ function start() {
   }
 
   function advanceDaylight(step) {
-    daylight = (daylight + step / (daylight < .5 ? dayDuration : nightDuration)) % 1;
+    const day = survivalMode ? 260 : dayDuration;
+    const night = survivalMode ? 150 : nightDuration;
+    const next = daylight + step / (daylight < .5 ? day : night);
+    if (survivalMode && survivalStarted) {
+      survivalTime += step;
+      if (next >= 1) survivalNights = Math.min(2, survivalNights + 1);
+    }
+    daylight = next % 1;
     syncDaylight();
   }
+
+  function weatherNow() {
+    return ['fog', 'clear', 'rain', 'clear', 'thunderstorm', 'clear', savanna ? 'rain' : 'snow', 'fog'][Math.floor(daylight * 8) % 8];
+  }
+
+  function syncExpeditionStatus() {
+    const visible = !showingAnimals && !showingMap;
+    const weather = weatherNow();
+    if (worldWeather.dataset.weather !== weather) worldWeather.dataset.weather = weather;
+    worldWeather.hidden = !visible || weather === 'clear';
+    expeditionStatus.hidden = !visible || (!survivalMode && weather === 'clear');
+    showText(expeditionStatus, survivalMode
+      ? `Survival · ${survivalNights}/2 nights · ${weather}`
+      : weather[0].toUpperCase() + weather.slice(1));
+  }
+
+  function beginSurvival(resume) {
+    const saved = resume && supplies.checkpoint?.map === mapId ? supplies.checkpoint : {};
+    survivalStarted = true;
+    survivalOut = false;
+    survivalTime = Number.isFinite(saved.time) ? Math.max(0, saved.time) : 0;
+    survivalNights = Number.isInteger(saved.nights) ? clamp(saved.nights, 0, 1) : 0;
+    daylight = Number.isFinite(saved.daylight) ? clamp(saved.daylight, 0, .9999) : .20;
+    health = Number.isFinite(saved.health) ? clamp(saved.health, 1, 100) : 100;
+    hunger = Number.isFinite(saved.hunger) ? clamp(saved.hunger, 1, 100) : 85;
+    snacks = Number.isInteger(saved.snacks) ? clamp(saved.snacks, 0, 6) : 2;
+    hungerDamageTime = 0;
+    syncDaylight();
+    showSupplies();
+  }
+
+  function endSurvival(won) {
+    if (survivalOut) return;
+    survivalOut = true;
+    supplies.survivalBest = Math.max(supplies.survivalBest, survivalNights);
+    if (!online) supplies.checkpoint = null;
+    if (won) supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + 650);
+    saveSupplies();
+    document.querySelector('#survival-end-title').textContent = won ? 'You survived!' : 'Survival run over';
+    document.querySelector('#survival-summary').textContent = won ? 'Two nights survived. +650 coins!'
+      : `Nights survived ${survivalNights}/2 · Time ${Math.floor(survivalTime / 60)}m ${Math.floor(survivalTime % 60)}s`;
+    document.querySelector('#survival-retry').textContent = online ? 'Leave room' : 'Try again';
+    openExtra(survivalEnd);
+  }
+
+  document.querySelector('#survival-retry').addEventListener('click', () => {
+    survivalEnd.close();
+    if (online) {
+      endOnline('You left the survival room.');
+      showingAnimals = true;
+      syncView();
+    } else {
+      resetPlayerAtCamp();
+      beginSurvival(false);
+      syncView();
+    }
+  });
 
   function playCall(call, strength, pan, reply = false) {
     if (!callAudio) return;
@@ -5783,7 +6115,7 @@ function start() {
   }
 
   function grabTent() {
-    if (!inField() || supplies.tentKit || !near(tentRack)) return;
+    if (!inField() || supplies.tentKit || supplies.storedTent || !near(tentRack)) return;
     supplies.tentKit = true;
     saveSupplies();
     syncCampButtons();
@@ -5796,11 +6128,13 @@ function start() {
     freeMouse();
     clearInput();
     restTime = 1.1;
-    sleepUntilMorning = !online && (atCamp || nightAmount() > .5);
+    sleepUntilMorning = !online && !survivalMode && (atCamp || nightAmount() > .5);
     sleepShade.hidden = false;
-    health = 100;
-    hunger = 100;
-    snacks = 3;
+    health = survivalMode ? Math.min(100, health + 35) : 100;
+    if (!survivalMode) {
+      hunger = 100;
+      snacks = 3;
+    }
     hungerDamageTime = 0;
     showSupplies();
   }
@@ -5885,6 +6219,9 @@ function start() {
     supplies.trophies[name] = Math.min(Number.MAX_SAFE_INTEGER, count + 1);
     supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coins);
     supplies.points = Math.min(Number.MAX_SAFE_INTEGER, supplies.points + points);
+    supplies.trophyFinds = Math.min(Number.MAX_SAFE_INTEGER, supplies.trophyFinds + 1);
+    rememberAnimal(name);
+    if (survivalMode) snacks = Math.min(6, snacks + 1);
     const specimenRating = Number.isFinite(rating) ? clamp(Math.round(rating), points, points + 2_000) : points;
     if (!supplies.specimens.some(specimen => specimen.name === name && specimen.rating === specimenRating)) {
       supplies.specimens.push({ name, rating: specimenRating });
@@ -5965,8 +6302,9 @@ function start() {
   function interact() {
     if (pickUpTrophy()) return;
     if (safariRoom && (player.boat || nearbyDock(player))) { useBoat(); return; }
+    if (interactTrailSite()) return;
     if (!riding && (campInReach() || beds.some(near))) sleep();
-    else if (!supplies.tentKit && near(tentRack)) grabTent();
+    else if (!supplies.tentKit && !supplies.storedTent && near(tentRack)) grabTent();
     else if (!guestOnline() && atSecret()) toggleSecret();
     else if (!guestOnline() && atDoor()) toggleDoor();
     else if (near(gearDesk)) openShop(true);
@@ -5984,6 +6322,15 @@ function start() {
     hunger = Math.min(100, hunger + 35);
     syncVitals();
     tellPlayer('Trail snack eaten.');
+  });
+  trailSaveButton.addEventListener('click', () => {
+    if (!inField() || !survivalMode || online || !nearCabin()) return;
+    if (!supplies.nickname) {
+      tellPlayer('Sign in to keep a cabin checkpoint.');
+      return;
+    }
+    supplies.checkpoint = { map: mapId, time: survivalTime, nights: survivalNights, daylight, health, hunger, snacks };
+    tellPlayer(saveSupplies() ? 'Survival checkpoint saved at the cabin.' : 'This browser blocked the checkpoint save.');
   });
   shopButton.addEventListener('click', openAmmoShop);
   document.querySelector('#ammo-close').addEventListener('click', () => ammoMenu.close());
@@ -6028,6 +6375,256 @@ function start() {
     clearInput();
     dialog.showModal();
   }
+
+  const trailSiteButton = document.querySelector('#trail-site-button');
+  const trailSiteActions = document.querySelector('#trail-site-actions');
+  const trailSiteInfo = document.querySelector('#trail-site-info');
+  const trailJournal = document.querySelector('#trail-journal');
+  const footprints = [];
+  let currentSite = null;
+  let fishing = null;
+  let trackTimer = 0;
+  const missions = [
+    { id: 'tracks', label: 'Inspect 3 tracks', stat: 'trackFinds', goal: 3, reward: 240 },
+    { id: 'fish', label: 'Catch 3 fish', stat: 'fishCaught', goal: 3, reward: 300 },
+    { id: 'trophies', label: 'Collect 3 trophies', stat: 'trophyFinds', goal: 3, reward: 400 }
+  ];
+
+  function rememberAnimal(name) {
+    if (supplies.journal.includes(name)) return false;
+    supplies.journal.push(name);
+    return true;
+  }
+
+  function updateTracks(step) {
+    trackTimer -= step;
+    if (trackTimer > 0) return;
+    trackTimer = .30;
+    for (const animal of wildlife) {
+      if (!animal.moving || animal.respawn > 0 || (animal.herd && !herdPresent)) continue;
+      if (Math.hypot(animal.x - player.x, animal.z - player.z) > 80 || Number.isFinite(waterSurface(animal.x, animal.z))) continue;
+      const prev = animal.lastTrack;
+      if (prev && Math.hypot(animal.x - prev.x, animal.z - prev.z) < 3.6) continue;
+      animal.lastTrack = { x: animal.x, z: animal.z };
+      footprints.push({ ...animal.lastTrack, yaw: animal.yaw, name: animal.animal.name, inspected: false });
+    }
+    if (footprints.length > 90) footprints.splice(0, footprints.length - 90);
+    const eye = fieldEye(), aim = cameraAim();
+    for (const animal of wildlife) {
+      if (animal.respawn > 0 || (animal.herd && !herdPresent) || supplies.journal.includes(animal.animal.name)) continue;
+      if (Math.abs(animal.x - eye[0]) > 30 || Math.abs(animal.z - eye[2]) > 30) continue;
+      const delta = [animal.x - eye[0], ground(animal.x, animal.z) + animal.scale - eye[1], animal.z - eye[2]];
+      const distance = Math.hypot(...delta);
+      const ahead = delta[0] * aim[0] + delta[1] * aim[1] + delta[2] * aim[2];
+      if (distance === 0 || distance > 30 || ahead < distance * .87) continue;
+      if (clearView(eye, delta.map(value => value / distance), distance) && rememberAnimal(animal.animal.name)) saveSupplies();
+    }
+  }
+
+  function nearbyTrailSite() {
+    if (!inField() || player.boat || player.stand || player.stairs || player.level !== 0) return null;
+    let closest = null, distance = 6;
+    for (const site of trailSites) {
+      const gap = Math.hypot(player.x - site.x, player.z - site.z);
+      if (gap >= distance) continue;
+      closest = site;
+      distance = gap;
+    }
+    return closest;
+  }
+
+  function nearbyTrack() {
+    if (!inField() || riding || player.boat || lookout || player.level !== 0) return null;
+    return footprints.findLast(track => !track.inspected && Math.hypot(player.x - track.x, player.z - track.z) < 2.15);
+  }
+
+  function syncTrailSite() {
+    const site = lookout || nearbyTrailSite();
+    const track = !site && nearbyTrack();
+    trailSiteButton.hidden = !inField() || (!site && !track) || (!lookout && !pickupButton.hidden);
+    if (!trailSiteButton.hidden) {
+      const label = lookout ? 'Climb down' : site ? site.name : 'Inspect tracks';
+      const boatTakesKey = safariRoom && site?.id === 'fish' && Boolean(nearbyDock(player));
+      showText(trailSiteButton, touchMode.matches || boatTakesKey ? label : `${label} (E)`);
+    }
+  }
+
+  function interactTrailSite() {
+    if (!inField()) return false;
+    if (lookout) {
+      lookout = null;
+      syncTrailSite();
+      return true;
+    }
+    const site = nearbyTrailSite();
+    if (site) {
+      currentSite = site;
+      fishing = null;
+      renderTrailSite();
+      openExtra(trailSiteMenu);
+      return true;
+    }
+    const track = nearbyTrack();
+    if (!track) return false;
+    track.inspected = true;
+    supplies.trackFinds = Math.min(Number.MAX_SAFE_INTEGER, supplies.trackFinds + 1);
+    rememberAnimal(track.name);
+    saveSupplies();
+    tellPlayer(`${track.name} tracks. Follow the trail!`);
+    syncTrailSite();
+    return true;
+  }
+  trailSiteButton.addEventListener('click', interactTrailSite);
+
+  function trailAction(label, action, disabled = false) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.disabled = disabled;
+    button.addEventListener('click', action);
+    trailSiteActions.append(button);
+  }
+
+  function transferSupplies(field, store, amount, fieldLimit, storeLimit) {
+    const available = amount > 0 ? Math.min(amount, supplies[store], fieldLimit - supplies[field])
+      : -Math.min(-amount, supplies[field], storeLimit - supplies[store]);
+    supplies[field] += available;
+    supplies[store] -= available;
+    saveSupplies();
+    renderTrailSite();
+  }
+
+  function renderTrailSite() {
+    const { id, name } = currentSite;
+    document.querySelector('#trail-site-title').textContent = name;
+    trailSiteActions.replaceChildren();
+    trailJournal.replaceChildren();
+    trailJournal.hidden = id !== 'lodge';
+    if (id === 'lodge') {
+      showText(trailSiteInfo, supplies.journal.length ? `${supplies.journal.length} animals discovered.` : 'Spot wildlife, inspect tracks, or collect a trophy to fill the lodge.');
+      for (const name of [...supplies.journal].sort()) {
+        const animal = animalByName.get(name);
+        const card = document.createElement('li');
+        const caption = document.createElement('strong');
+        caption.textContent = name;
+        const details = document.createElement('p');
+        details.textContent = `${animal.habitat.label} · ${animal.points.toLocaleString()} points`;
+        card.append(trophyPortrait(name), caption, details);
+        trailJournal.append(card);
+      }
+    } else if (id === 'storage') {
+      showText(trailSiteInfo, `Stored ${supplies.storedMeals} meals and ${supplies.storedRounds} rounds. Carrying ${snacks} meals.`);
+      trailAction('Store a meal', () => moveStoredMeal(-1), snacks === 0 || supplies.storedMeals >= 30);
+      trailAction('Take a meal', () => moveStoredMeal(1), supplies.storedMeals === 0 || snacks >= 6);
+      trailAction('Store 25 rounds', () => transferSupplies('ammo', 'storedRounds', -25, Number.MAX_SAFE_INTEGER, 1000), supplies.ammo === 0 || supplies.storedRounds >= 1000);
+      trailAction('Take 25 rounds', () => transferSupplies('ammo', 'storedRounds', 25, Number.MAX_SAFE_INTEGER, 1000), supplies.storedRounds === 0);
+      trailAction(supplies.storedTent ? 'Take tent kit' : 'Store tent kit', () => {
+        if (supplies.camp || supplies.tentKit === supplies.storedTent) return;
+        supplies.storedTent = supplies.tentKit;
+        supplies.tentKit = !supplies.storedTent;
+        saveSupplies();
+        renderTrailSite();
+      }, Boolean(supplies.camp) || supplies.tentKit === supplies.storedTent);
+    } else if (id === 'ranger') {
+      showText(trailSiteInfo, 'Hunter missions. Complete a challenge and claim its coins.');
+      for (const mission of missions) {
+        const done = supplies.claimedMissions.includes(mission.id);
+        const progress = Math.min(mission.goal, supplies[mission.stat]);
+        trailAction(`${mission.label} · ${done ? 'Claimed' : `${progress}/${mission.goal} · ${mission.reward} coins`}`, () => {
+          if (supplies.claimedMissions.includes(mission.id) || supplies[mission.stat] < mission.goal) return;
+          supplies.claimedMissions.push(mission.id);
+          supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + mission.reward);
+          saveSupplies();
+          renderTrailSite();
+        }, done || progress < mission.goal);
+      }
+    } else if (id === 'fish') {
+      showText(trailSiteInfo, 'Cast a line. Reel in when you see a bite.');
+      trailAction('Cast line', () => {
+        if (fishing) return;
+        fishing = { time: 0, bite: 1.2 + Math.random() * 1.8 };
+        showText(trailSiteInfo, 'Line cast…');
+      });
+      trailAction('Reel in', reelFish);
+    } else if (id === 'garage') {
+      showText(trailSiteInfo, 'Choose a paint color for your off-road ride.');
+      for (const [index, paint] of vehiclePaints.entries()) {
+        trailAction(paint.name, () => {
+          supplies.jeepPaint = index;
+          syncScope();
+          saveSupplies();
+          renderTrailSite();
+        }, index === supplies.jeepPaint);
+      }
+      trailAction(riding ? 'Park ride' : 'Call ride', () => {
+        trailSiteMenu.close();
+        toggleMotorcycle();
+      }, !savanna && !supplies.motorcycle);
+    } else if (id === 'cave' || id === 'abandoned') {
+      const found = supplies.trailFinds.includes(`${id}:${mapId}`);
+      const discovery = id === 'cave' ? 'Amethyst shard' : 'Old ranger compass';
+      showText(trailSiteInfo, found ? `${discovery} added to your discoveries.` : 'Something is tucked just inside.');
+      trailAction(`Collect ${discovery}`, () => {
+        supplies.trailFinds.push(`${id}:${mapId}`);
+        supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + (id === 'cave' ? 750 : 350));
+        saveSupplies();
+        renderTrailSite();
+      }, found);
+    } else if (id === 'lookout') {
+      showText(trailSiteInfo, 'Climb the lookout to see the trails below.');
+      trailAction('Climb lookout', () => {
+        trailSiteMenu.close();
+        if (riding || player.boat) {
+          tellPlayer('Hop out before climbing the lookout.');
+          return;
+        }
+        lookout = currentSite;
+        if (!guestOnline()) Object.assign(player, { x: lookout.x, z: lookout.z });
+        syncTrailSite();
+      });
+    } else {
+      showText(trailSiteInfo, id === 'fall' ? 'The waterfall spills into the creek below.' : 'Watch for wildlife along the shallow bank.');
+    }
+  }
+
+  function moveStoredMeal(direction) {
+    if (direction > 0 && supplies.storedMeals > 0 && snacks < 6) {
+      supplies.storedMeals--;
+      snacks++;
+    } else if (direction < 0 && snacks > 0 && supplies.storedMeals < 30) {
+      supplies.storedMeals++;
+      snacks--;
+    }
+    saveSupplies();
+    renderTrailSite();
+  }
+
+  function advanceFishing(step) {
+    if (!fishing || !trailSiteMenu.open) return;
+    fishing.time += step;
+    if (fishing.time >= fishing.bite + 1.65) {
+      fishing = null;
+      showText(trailSiteInfo, 'The fish slipped away. Cast again.');
+    } else if (fishing.time >= fishing.bite) {
+      showText(trailSiteInfo, 'A bite! Reel in now.');
+    }
+  }
+
+  function reelFish() {
+    if (!fishing) return;
+    const caught = fishing.time >= fishing.bite && fishing.time < fishing.bite + 1.65;
+    fishing = null;
+    if (!caught) {
+      showText(trailSiteInfo, 'Too early. Cast again and wait for a bite.');
+      return;
+    }
+    supplies.fishCaught = Math.min(Number.MAX_SAFE_INTEGER, supplies.fishCaught + 1);
+    if (snacks < 6) snacks++;
+    else supplies.storedMeals = Math.min(30, supplies.storedMeals + 1);
+    saveSupplies();
+    showText(trailSiteInfo, 'You caught a fish! It counts as a trail meal.');
+  }
+  trailSiteMenu.addEventListener('close', () => { fishing = null; });
 
   document.querySelector('#tags-toggle').addEventListener('click', () => {
     syncTags();
@@ -6689,7 +7286,7 @@ function start() {
   }
 
   function swimming({ x, z } = player) {
-    return ground(x, z) < waterSurface(x, z) - .8;
+    return !Number.isFinite(bridgeHeight(x, z)) && ground(x, z) < waterSurface(x, z) - .8;
   }
 
   function nearbyDock(walker) {
@@ -6708,7 +7305,7 @@ function start() {
   }
 
   function canSail(x, z) {
-    return Number.isFinite(waterSurface(x, z));
+    return shoreline(x, z, lake) < 2 && ground(x, z) < lake.level;
   }
 
   function syncBoatButton() {
@@ -6745,7 +7342,7 @@ function start() {
   }
 
   function waterSurface(x, z) {
-    return shoreline(x, z, lake) < 2 && ground(x, z) < lake.level ? lake.level : -Infinity;
+    return Math.max(creekSurface(x, z), shoreline(x, z, lake) < 2 && ground(x, z) < lake.level ? lake.level : -Infinity);
   }
 
   function canRide(x, z) {
@@ -6754,12 +7351,15 @@ function start() {
   }
 
   function canMoveVehicle(x, z) {
-    return canRide(x, z) && !Number.isFinite(waterSurface(x, z));
+    return canRide(x, z) && (Number.isFinite(bridgeHeight(x, z)) || !Number.isFinite(waterSurface(x, z)));
   }
 
   function fieldEye() {
     let floor = ground(player.x, player.z);
     const waterLevel = waterSurface(player.x, player.z);
+    if (lookout) return [player.x, lookout.y + 6.7, player.z];
+    const deck = bridgeHeight(player.x, player.z);
+    if (Number.isFinite(deck)) return [player.x, Math.max(deck, floor) + eyeHeight + jumpHeight, player.z];
     if (player.boat) return [player.x, lake.level + 1.6, player.z];
     if (riding) return [player.x, floor + eyeHeight, player.z];
     const dx = Math.abs(player.x - camp.cabinX), dz = player.z - camp.cabinZ;
@@ -6800,7 +7400,7 @@ function start() {
 
   function inHabitat(creature, x, z) {
     const bank = shoreline(x, z, lake);
-    const dryBank = bank >= 2 || (bank > -2 && ground(x, z) >= lake.level);
+    const dryBank = (bank >= 2 || (bank > -2 && ground(x, z) >= lake.level)) && !Number.isFinite(creekSurface(x, z));
     if (safariRoom && shoreline(creature.homeX, creature.homeZ, island) < 0) {
       return shoreline(x, z, island) < 1 && !Number.isFinite(waterSurface(x, z));
     }
@@ -7047,13 +7647,26 @@ function start() {
         other.pack === pack && other.respawn === 0 && Math.hypot(player.x - other.x, player.z - other.z) < notice * .86));
       const nearCampfire = campsite && !campsite.packing && campsite.time >= .64 &&
         Math.hypot(player.x - campsite.light[0], player.z - campsite.light[2]) < 2.3;
-      const chasing = defensive && creature.fleeTime === 0 && alerted && !player.stand && (!riding || !savanna) &&
+      const canChase = defensive && creature.fleeTime === 0;
+      const chaseLocal = canChase && !survivalOut && alerted && !player.stand && (!riding || !savanna) &&
         inHabitat(creature, player.x, player.z) && !nearCampfire;
+      const chaseGuest = canChase && survivalMode && friend && !friend.out && !friend.riding && !friend.boat &&
+        friendDistance < notice && (!chaseLocal || friendDistance < distance) && inHabitat(creature, friend.x, friend.z);
+      const chasing = chaseLocal || chaseGuest;
       const strikeRange = charge ? Math.min(3.45, 1.45 + creature.scale * 1.10) : pack ? 1.95 : 2.3;
-      if (chasing && distance < strikeRange && creature.strike === 0) {
-        health = Math.max(0, health - animalStrikeDamage(charge ?? (pack ? 14 : 30)));
+      if (chasing && (chaseGuest ? friendDistance : distance) < strikeRange && creature.strike === 0) {
+        const attack = charge ?? (pack ? 14 : 30);
         creature.strike = 1.25;
+        if (chaseGuest) {
+          online.link.send({ type: 'survival-damage', amount: attack, animal: creature.animal.name }, friend.id);
+          continue;
+        }
+        health = Math.max(0, health - animalStrikeDamage(attack));
         if (health === 0) {
+          if (survivalMode) {
+            endSurvival(false);
+            continue;
+          }
           if (online) unloadJeep('host');
           if (savanna) resetPlayerAtCamp();
           else {
@@ -7102,8 +7715,9 @@ function start() {
       creature.activity = (creature.activity + step) % cycle;
       if (!chasing && !called && !panicked && !drinkTarget && creature.activity > (pack ? 5 : 2.7)) continue;
       const mountainPatrol = creature.animal.habitat === habitats.mountainPath;
-      let goalZ = chasing ? player.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (mountainPatrol ? 9 : pack ? 4.1 : 3.2);
-      let goalX = chasing ? player.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
+      const chaseTarget = chaseGuest ? friend : player;
+      let goalZ = chasing ? chaseTarget.z : called ? activeCall.z : creature.homeZ + Math.cos(time) * (mountainPatrol ? 9 : pack ? 4.1 : 3.2);
+      let goalX = chasing ? chaseTarget.x : called ? activeCall.x : creature.homeX + Math.sin(time) * (pack ? 5.8 : 3.6);
       if (drinkTarget) {
         goalX = drinkTarget.x;
         goalZ = drinkTarget.z;
@@ -7228,7 +7842,7 @@ function start() {
   }
 
   function roomShotTargets(shooterId) {
-    if (!online?.link.isHost) return [];
+    if (survivalMode || !online?.link.isHost) return [];
     const targets = [];
     for (const [id, walker] of roomMembers()) {
       if (id === shooterId || (walker.protectedUntil ?? 0) > online.clock) continue;
@@ -7441,7 +8055,7 @@ function start() {
   }
 
   function update(step) {
-    if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open)) return;
+    if (survivalOut || paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open)) return;
     advanceCamp(step);
     if (messageTime > 0) {
       messageTime = Math.max(0, messageTime - step);
@@ -7490,6 +8104,10 @@ function start() {
     wildlifeTime = (wildlifeTime + step) % 10000;
     if (!online) advanceDaylight(step);
     else if (guestOnline()) syncDaylight();
+    if (survivalMode && survivalStarted && survivalNights >= 2) {
+      endSurvival(true);
+      return;
+    }
     shotCooldown = shotCooldown > step + 1e-9 ? shotCooldown - step : 0;
     heardTime = Math.max(0, heardTime - step);
     ownSoundTime = Math.max(0, ownSoundTime - step);
@@ -7531,12 +8149,18 @@ function start() {
     const [forward, strafe] = movementInput();
     const movement = Math.hypot(forward, strafe);
     const movingStance = stance === 'crouch' && movement > 0 ? 'crawl' : stance;
-    hunger = Math.max(0, hunger - step * (movingStance === 'sprint' && movement ? .34 : .12));
+    const running = movingStance === 'sprint' && movement;
+    const weather = weatherNow();
+    const foodDrain = survivalMode
+      ? (running ? .58 : .32) + ((weather === 'snow' || weather === 'thunderstorm') && !nearCabin() && !campInReach() ? .13 : 0)
+      : running ? .34 : .12;
+    hunger = Math.max(0, hunger - step * foodDrain);
     if (hunger === 0) {
       hungerDamageTime += step;
       if (hungerDamageTime >= 4) {
         hungerDamageTime = 0;
-        health = Math.max(1, health - 2);
+        health = Math.max(survivalMode ? 0 : 1, health - (survivalMode ? 9 : 2));
+        if (health === 0 && survivalMode) { endSurvival(false); return; }
         showSupplies();
       }
     }
@@ -7544,7 +8168,8 @@ function start() {
     const postureHeight = player.stand ? .96 : riding ? (savanna ? jeepEyeHeight : 1.54) : movementModes[movingStance]?.height ?? 1.66;
     eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
-    if (player.jeepDriver) return;
+    updateTracks(step);
+    if (player.jeepDriver || lookout) return;
     if (player.boat) {
       if (moveOnGround(player, forward, strafe, boatSpeed * step, canSail) > 0 && guestOnline()) online.lastMove = performance.now();
       return;
@@ -7648,16 +8273,17 @@ function start() {
       syncRoomPlayers();
       const eye = fieldEye();
       const peers = [['host', online.name, player.x, player.z, player.boat ? lake.level : eye[1] - eyeHeight,
-        player.yaw, player.boat ? 2 : player.jeepDriver ? 3 : savanna && riding ? 1 : 0, supplies.equippedTag, player.jeepDriver]];
+        player.yaw, player.boat ? 2 : player.jeepDriver ? 3 : savanna && riding ? 1 : 0, supplies.equippedTag, player.jeepDriver, supplies.jeepPaint]];
       for (const [id, friend] of friends) {
         peers.push([id, friend.name, friend.x, friend.z, friend.boat ? lake.level : ground(friend.x, friend.z),
-          friend.yaw, friend.boat ? 2 : friend.jeepDriver ? 3 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '', friend.jeepDriver]);
+          friend.yaw, friend.boat ? 2 : friend.jeepDriver ? 3 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '', friend.jeepDriver, friend.paint ?? 0]);
       }
-      link.send({ type: 'players', map: mapId, peers });
+      link.send({ type: 'players', map: mapId, peers, survival: survivalMode });
       if (online.clock - (online.lastWorld ?? -1) < .10 - 1e-9) return;
       online.lastWorld = online.clock;
       link.send({
         type: 'world', map: mapId, peers, light: daylight, herd: herdPresent,
+        survival: survivalMode, nights: survivalNights, survivalTime,
         drops: Array.from(drops.values(), ({ id, x, z, fall }) => fall
           ? [id, x, z, fall.index, fall.yaw, fall.time, fall.antlers, fall.drink] : [id, x, z]),
         animals: wildlife.map(animal => [animal.x, animal.z, animal.yaw, animal.moving ? animal.gait : -1,
@@ -7669,7 +8295,8 @@ function start() {
       link.send({
         type: 'input', name: online.name, map: mapId, forward, strafe, stance,
         yaw: player.yaw, pitch: player.pitch,
-        quietBoots: supplies.quietBoots, camo: supplies.camo, lightPack: supplies.lightPack
+        quietBoots: supplies.quietBoots, camo: supplies.camo, lightPack: supplies.lightPack,
+        paint: supplies.jeepPaint, survival: survivalMode, out: survivalOut
       });
     }
   }
@@ -7691,6 +8318,13 @@ function start() {
     gl.uniform1f(scene.uniforms.uAnimalScale, scale);
     gl.uniform1f(scene.uniforms.uTurn, yaw);
     gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+  }
+
+  function drawTrailProp(scene, mesh) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 24, 12);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
   function clearPlayerLabels() {
@@ -7923,7 +8557,31 @@ function start() {
         gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
         gl.uniform1f(uniforms.uSceneryYaw, 0);
       }
-      if (parkedJeep) {
+      for (const site of trailSites) {
+        if (site.mesh && visible(site.x, site.y + 2, site.z, 12, 170)) drawTrailProp(scene, site.mesh);
+      }
+      if (visible(bridge.x, bridge.y, bridge.z, 11, 175)) drawTrailProp(scene, bridgeMesh);
+      if (visible(creek.x, creek.level, (creek.north + creek.south) / 2, 48, 190)) {
+        gl.uniform1f(uniforms.uWater, 1);
+        drawTrailProp(scene, creekMesh);
+        gl.uniform1f(uniforms.uWater, 0);
+      }
+      if (footprints.length) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, trailTrackMesh.buffer);
+        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+        gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+        for (const track of footprints) {
+          const y = ground(track.x, track.z) + .025;
+          if (!visible(track.x, y, track.z, .45, 18)) continue;
+          gl.uniform3f(uniforms.uSceneryOffset, track.x, y, track.z);
+          gl.uniform1f(uniforms.uSceneryYaw, track.yaw);
+          gl.drawArrays(gl.TRIANGLES, 0, trailTrackMesh.count);
+        }
+        gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
+        gl.uniform1f(uniforms.uSceneryYaw, 0);
+      }
+      if (parkedJeep && savanna) {
+        const jeepMesh = jeepModels[supplies.jeepPaint];
         const { x, z, yaw } = parkedJeep;
         const y = ground(x, z);
         if (visible(x, y + .95, z, 2.4, 145)) {
@@ -7955,7 +8613,7 @@ function start() {
         const x = friend.drawX = mix(friend.drawX ?? friend.x, friend.x, .34);
         const z = friend.drawZ = mix(friend.drawZ ?? friend.z, friend.z, .34);
         const y = friend.boat ? lake.level : online.link.isHost ? ground(x, z) : friend.y ?? ground(x, z);
-        const vehicle = friend.boat ? boatMesh : friend.riding && !friend.jeepDriver ? jeepMesh : null;
+        const vehicle = friend.boat ? boatMesh : friend.riding && !friend.jeepDriver ? jeepModels[friend.paint ?? 0] : null;
         const offset = [x - eye[0], y + 2.35 - eye[1], z - eye[2]];
         const anchor = projectPlayerLabel(offset, right, up, forward, horizontalLens, verticalLens);
         if (anchor) {
@@ -8012,7 +8670,7 @@ function start() {
       gl.uniform1f(scene.uniforms.uWildlifeShade, 1);
       gl.uniform1f(scene.uniforms.uFallRoll, 0);
       gl.enableVertexAttribArray(scene.normal);
-      const animalRange = zoomAmount() >= 4 ? 122 : 78;
+      const animalRange = zoomAmount() >= 4 ? 175 : 139;
       for (const creature of wildlife) {
         if (creature.respawn > 0 || (creature.herd && !herdPresent)) continue;
         const scale = creature.scale;
@@ -8143,7 +8801,7 @@ function start() {
     const elapsed = Math.min((now - previous) / 1000, .1);
     previous = now;
     const covered = paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open);
-    if ((covered && !online) || document.hidden) {
+    if ((covered && !online && !fishing) || document.hidden) {
       accumulated = 0;
     } else {
       accumulated += elapsed;
@@ -8151,6 +8809,7 @@ function start() {
     const advanced = accumulated >= step;
     while (accumulated >= step) {
       if (!covered) update(step);
+      advanceFishing(step);
       advanceTrophyFalls(step);
       if (online) updateOnline(step, covered);
       accumulated -= step;
@@ -8158,6 +8817,8 @@ function start() {
     if (advanced) {
       syncPickup();
       syncBoatButton();
+      syncTrailSite();
+      syncExpeditionStatus();
       if (inField() && scoped) {
         scopeReadoutTimer -= elapsed;
         if (scopeReadoutTimer <= 0) {
