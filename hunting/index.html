@@ -117,6 +117,9 @@
   body[data-touch="true"] #online-play { min-width: 44px; min-height: 44px; }
   #online-status { max-width: 43vw; margin: 4px 0 0; padding: 4px 7px; border-radius: 6px; background: #192e27ed; font-size: 12px; }
   #room-players { max-width: min(44vw, 240px); margin: 4px 0 0; padding: 5px 8px; border: 1px solid #83dae377; border-radius: 7px; background: #162b26ed; color: #baf5ff; font-size: 12px; line-height: 1.4; white-space: pre-line; }
+  #player-nameplates { position: absolute; z-index: 2; inset: 0; pointer-events: none; }
+  .player-nameplate { position: absolute; transform: translate(-50%, -100%); max-width: 44vw; padding: 3px 7px; border: 1px solid #83dae3; border-radius: 6px; background: #10262de8; color: #d6fcff; font: 700 12px/1.3 system-ui, sans-serif; text-align: center; white-space: nowrap; }
+  .player-nameplate::after { content: "▾"; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); color: #83dae3; }
   #nickname-menu input { width: 100%; padding: 8px; margin: 8px 0 12px; border-radius: 6px; font: inherit; }
   #nickname-menu .remember-account { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 14px; font-size: 13px; }
   #nickname-menu #remember-account { width: 18px; height: 18px; margin: 0; accent-color: #f1ca87; }
@@ -432,6 +435,7 @@
   </div>
 </header>
 <button id="tags-toggle" type="button" aria-haspopup="dialog" aria-controls="tags-menu">🎰 Tag slots</button>
+<div id="player-nameplates" aria-hidden="true" hidden></div>
 <div class="trail-hud">
   <canvas id="mini-map" width="160" height="160" role="img" aria-label="Mini-map of nearby terrain with an arrow showing your direction" hidden></canvas>
   <div class="online-controls">
@@ -842,7 +846,7 @@ function start() {
     varying float vRadius;
     varying vec3 vGrainPosition;
     varying vec2 vAnimalTorso;
-    uniform float uWildlifeShade, uHeatScope, uThermalVitals;
+    uniform float uWildlifeShade, uHeatScope, uThermalVitals, uRoomPlayer;
     uniform mediump float uFallRoll;
     uniform vec4 uVitalsFrame;
     ${fogShader}
@@ -887,6 +891,11 @@ function start() {
       float distanceFromEye = length(vOffset);
       float fog = smoothstep(25., 165., distanceFromEye);
       vec3 color = vColor;
+      if (uRoomPlayer > .5) {
+        vec3 playerColor = mix(color, color * .74 + vec3(.04, .15, .18), uNight);
+        gl_FragColor = vec4(mix(playerColor, vec3(.27, .48, .54), fog * .32), uOpacity);
+        return;
+      }
       // Mountain faces pack their rock coverage into the integer part of blue.
       if (color.b >= 2.) {
         float rockCoverage = (floor(color.b) - 1.) * .25;
@@ -966,7 +975,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uRoomPlayer', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -2754,7 +2763,6 @@ function start() {
       [{ x: camp.cabinX, z: camp.cabinZ }, '#ffe6a0'],
       [supplies.camp, '#ffc976'],
       [parkedJeep, '#d8eb9e'],
-      ...Array.from(online?.friends.values() ?? [], friend => [friend, '#83dae3']),
       ...docks.map(dock => [dock, '#e5a576'])
     ];
     for (const [point, color] of markers) {
@@ -2770,6 +2778,18 @@ function start() {
     }
     const arrowX = clamp((playerX - left) * scale, 17, size - 17);
     const arrowZ = clamp((playerZ - top) * scale, 17, size - 17);
+    for (const friend of online?.friends.values() ?? []) {
+      if (!friend.name) continue;
+      const x = clamp((mapPoint(friend.x, mapEdge) - left) * scale, 6, size - 6);
+      const z = clamp((mapPoint(friend.z, mapEdge) - top) * scale, 6, size - 6);
+      context.beginPath();
+      context.arc(x, z, 5, 0, 2 * Math.PI);
+      context.fillStyle = '#83dae3';
+      context.strokeStyle = '#102f36';
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+    }
     if (supplies.trophyCompass) {
       const nearest = nearestTrophyForMap();
       if (nearest) {
@@ -3871,6 +3891,8 @@ function start() {
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
   const roomPlayers = document.querySelector('#room-players');
+  const playerNameplates = document.querySelector('#player-nameplates');
+  const playerLabels = new Map();
   const nicknameMenu = document.querySelector('#nickname-menu');
   const nicknameInput = document.querySelector('#nickname');
   const coinCodeInput = document.querySelector('#coin-code');
@@ -4151,6 +4173,7 @@ function start() {
 
   function syncView() {
     clearInput();
+    playerNameplates.hidden = !online || showingMap || showingAnimals;
     if (showingMap || showingAnimals) freeMouse();
     restTime = 0;
     sleepShade.hidden = true;
@@ -4512,6 +4535,8 @@ function start() {
     const session = online;
     if (!session) return;
     online = null;
+    syncHiddenRoomClock();
+    clearPlayerLabels();
     session.link.close();
     syncOnlineIcon();
     roomChatButton.hidden = otherWallsButton.hidden = true;
@@ -4736,7 +4761,7 @@ function start() {
       const link = await Jaw.init({ game: 'hunting' }).link.lobby({ players: 4 });
       if (!link) return;
       const name = supplies.nickname || `Guest ${1000 + Math.floor(Math.random() * 9000)}`;
-      const session = { link, name, time: 0, clock: 0, friends: new Map(), walls: new Map() };
+      const session = { link, name, time: .05, clock: 0, friends: new Map(), walls: new Map() };
       online = session;
       chatLog.replaceChildren();
       chatInput.value = '';
@@ -4769,7 +4794,9 @@ function start() {
       showingAnimals = showingMap = false;
       syncView();
       syncOnlineIcon();
-      showOnlineStatus('Connected to the hunting room.');
+      showOnlineStatus('Connected. Waiting for player positions…');
+      updateOnline(0, false);
+      syncHiddenRoomClock();
     } catch {
       showOnlineStatus('Couldn’t connect. Try again together.');
     } finally {
@@ -4779,7 +4806,7 @@ function start() {
 
   function receiveOnline(session, message, from) {
     const { link } = session;
-    if ((message.type === 'world' || message.type === 'input') && (message.map ?? 'island') !== mapId) {
+    if ((message.type === 'world' || message.type === 'players' || message.type === 'input') && (message.map ?? 'island') !== mapId) {
       if (link.isHost) link.send({ type: 'wrong-map' }, from);
       else endOnline('Choose the same map before playing online together.');
       return;
@@ -4792,6 +4819,9 @@ function start() {
           friend = { ...campStart, name: '', x: spawnX, spawnX, noise: 0, cooldown: 0,
             eyeHeight: 1.66, boat: false, riding: false, jeepDriver: '', hp: 100 };
           session.friends.set(from, friend);
+          if (session.friends.size === 1 && session.clock < 6 && Math.hypot(player.x - campStart.x, player.z - campStart.z) < 1.5) {
+            player.yaw = bearingTo(friend);
+          }
           publishWall(from);
         }
         friend.forward = clamp(message.forward, -1, 1);
@@ -4884,15 +4914,47 @@ function start() {
       if (drops.delete(message.id)) addTrophy(message);
       return;
     }
-    if (message.type !== 'world' || !Array.isArray(message.animals) || !Array.isArray(message.peers) ||
-        !Number.isFinite(message.light)) return;
+    if (message.type === 'players') {
+      if (!Array.isArray(message.peers)) return;
+      session.separatePositions = true;
+      syncRoomPeers(session, message.peers);
+      return;
+    }
+    if (message.type !== 'world' || !Array.isArray(message.animals) || !Number.isFinite(message.light)) return;
+    if (!session.separatePositions) syncRoomPeers(session, message.peers);
+    daylight = message.light;
+    herdPresent = message.herd === true;
+    syncOnlineDrops(message.drops);
+    for (const [index, creature] of wildlife.entries()) {
+      const row = message.animals[index];
+      if (!Array.isArray(row) || row.length < 5 || row.length > 8 || !row.every(Number.isFinite)) continue;
+      const [x, z, yaw, gait, state, drink = 0, pace = .35, endurance = creature.strength] = row;
+      creature.x = x;
+      creature.z = z;
+      creature.yaw = yaw;
+      creature.gait = Math.max(0, gait);
+      creature.moving = gait >= 0;
+      creature.pace = clamp(pace, 0, 1);
+      creature.endurance = clamp(endurance, 0, creature.strength);
+      creature.drinkPose = clamp(drink / 12, 0, 1);
+      creature.respawn = state < 0 ? 1 : 0;
+      if (state > 0 && creature.animal.antlerRange && creature.antlerPoints !== state) rollAntlers(creature, state);
+    }
+    refreshOnlineMap(session);
+  }
+
+  function syncRoomPeers(session, rows) {
+    if (!Array.isArray(rows)) return;
+    const { link } = session;
     const peers = new Map();
-    for (const [id, name, x, z, y, yaw, mode, tag, driverId] of message.peers.filter(row => Array.isArray(row) && row.length >= 8).slice(0, 4)) {
+    let hasOwnPosition = false;
+    for (const [id, name, x, z, y, yaw, mode, tag, driverId] of rows.filter(row => Array.isArray(row) && row.length >= 8).slice(0, 4)) {
       if (typeof id !== 'string' || ![x, z, y, yaw].every(Number.isFinite)) continue;
       const boat = safariRoom && mode === 2;
       const jeepDriver = savanna && mode === 3 && typeof driverId === 'string' ? driverId : '';
       const inJeep = savanna && (mode === 1 || Boolean(jeepDriver));
       if (id === link.id) {
+        hasOwnPosition = true;
         const changedBoat = player.boat !== boat;
         const changedJeep = player.jeepDriver !== jeepDriver || (savanna && riding !== inJeep);
         const gap = Math.hypot(x - player.x, z - player.z);
@@ -4911,33 +4973,21 @@ function start() {
         }
       } else {
         const friend = session.friends.get(id) ?? {};
-        Object.assign(friend, { name: cleanNickname(name), x, z, y, yaw, boat, jeepDriver, riding: inJeep, tag: validTag(tag) });
+        Object.assign(friend, { name: cleanNickname(name) || 'Guest', x, z, y, yaw, boat, jeepDriver, riding: inJeep, tag: validTag(tag) });
         peers.set(id, friend);
       }
     }
     session.friends = peers;
     syncRoomPlayers();
-    if (!session.wallPublished && message.peers.some(row => row?.[0] === link.id)) {
+    if (!session.wallPublished && hasOwnPosition) {
       session.wallPublished = true;
       publishWall();
-    }
-    daylight = message.light;
-    herdPresent = message.herd === true;
-    syncOnlineDrops(message.drops);
-    for (const [index, creature] of wildlife.entries()) {
-      const row = message.animals[index];
-      if (!Array.isArray(row) || row.length < 5 || row.length > 8 || !row.every(Number.isFinite)) continue;
-      const [x, z, yaw, gait, state, drink = 0, pace = .35, endurance = creature.strength] = row;
-      creature.x = x;
-      creature.z = z;
-      creature.yaw = yaw;
-      creature.gait = Math.max(0, gait);
-      creature.moving = gait >= 0;
-      creature.pace = clamp(pace, 0, 1);
-      creature.endurance = clamp(endurance, 0, creature.strength);
-      creature.drinkPose = clamp(drink / 12, 0, 1);
-      creature.respawn = state < 0 ? 1 : 0;
-      if (state > 0 && creature.animal.antlerRange && creature.antlerPoints !== state) rollAntlers(creature, state);
+      const host = peers.get('host');
+      if (host) {
+        player.yaw = bearingTo(host);
+        player.pitch = 0;
+        showOnlineStatus(`Hunting with ${host.name}`);
+      }
     }
     refreshOnlineMap(session);
   }
@@ -4961,7 +5011,7 @@ function start() {
       if (!friend.name) continue;
       const dx = friend.x - player.x, dz = friend.z - player.z;
       const distance = Math.hypot(dx, dz);
-      const direction = Math.atan2(dx, -dz) - player.yaw;
+      const direction = bearingTo(friend) - player.yaw;
       const arrow = arrows[(Math.round(direction / (Math.PI / 4)) % 8 + 8) % 8];
       lines.push(distance < 3 ? `● ${friend.name} · Nearby` : `${arrow} ${friend.name} · ${Math.round(distance)} m`);
     }
@@ -4969,8 +5019,12 @@ function start() {
     showText(roomPlayers, lines.join('\n'));
   }
 
+  function bearingTo(target) {
+    return Math.atan2(target.x - player.x, player.z - target.z);
+  }
+
   function refreshOnlineMap(session) {
-    if (!showingMap || session.clock - (session.lastMapDraw ?? -1) < .25) return;
+    if (document.hidden || !showingMap || session.clock - (session.lastMapDraw ?? -1) < .25) return;
     session.lastMapDraw = session.clock;
     drawMap();
   }
@@ -7562,7 +7616,7 @@ function start() {
     return Math.hypot(walker.x - lastX, walker.z - lastZ);
   }
 
-  function updateOnline(step, covered) {
+  function updateOnline(step, covered, send = true) {
     const { link, friends } = online;
     online.clock += step;
     if (link.isHost) {
@@ -7588,7 +7642,7 @@ function start() {
       refreshOnlineMap(online);
     }
     online.time += step;
-    if (online.time < .05 - 1e-9) return;
+    if (!send || online.time < .05 - 1e-9) return;
     online.time = 0;
     if (link.isHost) {
       syncRoomPlayers();
@@ -7599,6 +7653,9 @@ function start() {
         peers.push([id, friend.name, friend.x, friend.z, friend.boat ? lake.level : ground(friend.x, friend.z),
           friend.yaw, friend.boat ? 2 : friend.jeepDriver ? 3 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '', friend.jeepDriver]);
       }
+      link.send({ type: 'players', map: mapId, peers });
+      if (online.clock - (online.lastWorld ?? -1) < .10 - 1e-9) return;
+      online.lastWorld = online.clock;
       link.send({
         type: 'world', map: mapId, peers, light: daylight, herd: herdPresent,
         drops: Array.from(drops.values(), ({ id, x, z, fall }) => fall
@@ -7634,6 +7691,22 @@ function start() {
     gl.uniform1f(scene.uniforms.uAnimalScale, scale);
     gl.uniform1f(scene.uniforms.uTurn, yaw);
     gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+  }
+
+  function clearPlayerLabels() {
+    playerLabels.clear();
+    playerNameplates.replaceChildren();
+    playerNameplates.hidden = true;
+  }
+
+  function projectPlayerLabel(offset, right, up, forward, horizontalLens, verticalLens) {
+    const dot = vector => offset[0] * vector[0] + offset[1] * vector[1] + offset[2] * vector[2];
+    const depth = dot(forward);
+    if (depth < .35) return null;
+    const x = dot(right) * horizontalLens / depth;
+    const y = dot(up) * verticalLens / depth;
+    if (Math.abs(x) > .94 || y < -.94 || y > .94) return null;
+    return [(x + 1) * 50, (1 - y) * 50];
   }
 
   function draw() {
@@ -7676,6 +7749,14 @@ function start() {
     const night = showingAnimals ? 0 : nightAmount();
     const heatScope = heatScopeActive(night);
     const thermalVitals = heatScope && scoped && hasOPScope();
+    playerNameplates.hidden = !online || showingAnimals;
+    for (const [id, label] of playerLabels) {
+      if (online?.friends.has(id)) label.hidden = true;
+      else {
+        label.remove();
+        playerLabels.delete(id);
+      }
+    }
 
     function camera(shader) {
       gl.useProgram(shader);
@@ -7716,6 +7797,7 @@ function start() {
     gl.enable(gl.DEPTH_TEST);
     const scene = camera(world);
     gl.uniform1f(scene.uniforms.uThermalVitals, Number(thermalVitals));
+    gl.uniform1f(scene.uniforms.uRoomPlayer, 0);
     const stride = showingAnimals ? 36 : 24;
     gl.enableVertexAttribArray(scene.position);
     gl.enableVertexAttribArray(scene.color);
@@ -7868,12 +7950,28 @@ function start() {
         }
         gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
       }
-      for (const friend of online?.friends.values() ?? []) {
+      for (const [id, friend] of online?.friends ?? []) {
         if (!friend.name) continue;
         const x = friend.drawX = mix(friend.drawX ?? friend.x, friend.x, .34);
         const z = friend.drawZ = mix(friend.drawZ ?? friend.z, friend.z, .34);
         const y = friend.boat ? lake.level : online.link.isHost ? ground(x, z) : friend.y ?? ground(x, z);
         const vehicle = friend.boat ? boatMesh : friend.riding && !friend.jeepDriver ? jeepMesh : null;
+        const offset = [x - eye[0], y + 2.35 - eye[1], z - eye[2]];
+        const anchor = projectPlayerLabel(offset, right, up, forward, horizontalLens, verticalLens);
+        if (anchor) {
+          let label = playerLabels.get(id);
+          if (!label) {
+            label = document.createElement('span');
+            label.className = 'player-nameplate';
+            playerLabels.set(id, label);
+            playerNameplates.append(label);
+          }
+          const distance = Math.round(Math.hypot(offset[0], offset[2]));
+          showText(label, `${friend.name} · ${distance} m`);
+          label.style.left = `${anchor[0]}%`;
+          label.style.top = `${anchor[1]}%`;
+          label.hidden = false;
+        }
         if (visible(x, y + 1, z, friend.riding ? 2.4 : 1.2, 160)) {
           for (const mesh of vehicle ? [vehicle, friendMesh] : [friendMesh]) {
             const seated = mesh === friendMesh && (friend.riding || friend.boat);
@@ -7883,8 +7981,10 @@ function start() {
             gl.uniform3f(uniforms.uSceneryOffset, x, y + (seated ? .68 : 0), z);
             gl.uniform1f(uniforms.uSceneryYaw, friend.yaw);
             gl.uniform1f(uniforms.uPropScaleY, seated ? .61 : 1);
+            gl.uniform1f(uniforms.uRoomPlayer, Number(mesh === friendMesh));
             gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
           }
+          gl.uniform1f(uniforms.uRoomPlayer, 0);
           gl.uniform1f(uniforms.uPropScaleY, 1);
           gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
           gl.uniform1f(uniforms.uSceneryYaw, 0);
@@ -7983,6 +8083,7 @@ function start() {
   let sampleCount = 0, sampleTime = 0, slowFrames = 0, smoothWindows = 0;
   let previous = performance.now();
   let accumulated = 0;
+  let hiddenRoomTimer = null;
   let lastWidth = 0, lastHeight = 0;
 
   function measureRendering(now) {
@@ -8007,6 +8108,37 @@ function start() {
     sampleCount = sampleTime = slowFrames = 0;
   }
 
+  function advanceTrophyFalls(step) {
+    for (const { fall } of drops.values()) {
+      if (fall && fall.time < fallDuration) fall.time = Math.min(fallDuration, fall.time + step);
+    }
+  }
+
+  function syncHiddenRoomClock() {
+    if (hiddenRoomTimer !== null) clearInterval(hiddenRoomTimer);
+    hiddenRoomTimer = null;
+    if (!online || !document.hidden) return;
+    let last = performance.now();
+    let time = 0;
+    hiddenRoomTimer = setInterval(() => {
+      if (!online || !document.hidden) return;
+      const now = performance.now();
+      time = Math.min(1.1, time + (now - last) / 1000);
+      last = now;
+      while (time >= step) {
+        time -= step;
+        advanceTrophyFalls(step);
+        updateOnline(step, true, time < step);
+      }
+    }, 50);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    previous = performance.now();
+    accumulated = 0;
+    syncHiddenRoomClock();
+  });
+
   function frame(now) {
     const elapsed = Math.min((now - previous) / 1000, .1);
     previous = now;
@@ -8019,9 +8151,7 @@ function start() {
     const advanced = accumulated >= step;
     while (accumulated >= step) {
       if (!covered) update(step);
-      for (const { fall } of drops.values()) {
-        if (fall && fall.time < fallDuration) fall.time = Math.min(fallDuration, fall.time + step);
-      }
+      advanceTrophyFalls(step);
       if (online) updateOnline(step, covered);
       accumulated -= step;
     }
