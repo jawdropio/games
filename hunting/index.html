@@ -863,6 +863,7 @@ function start() {
     uniform mediump float uStorm, uTime;
     uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale, uDrink;
     uniform vec3 uStride;
+    uniform vec4 uLegAnchors;
     uniform mediump float uFallRoll;
     uniform vec3 uAnimalPosition, uSceneryOffset;
     uniform float uPropScaleY, uPropBaseY, uSceneryYaw;
@@ -890,10 +891,23 @@ function start() {
         vNormal.xz = rotation * vNormal.xz;
       }
       if (uWildlife > .5) {
-        float phase = uGait + (position.x * position.z > 0. ? 0. : 3.14159);
-        float leg = (1. - smoothstep(.08, uStride.x, position.y)) * smoothstep(.035, .15, abs(position.z));
-        position.x += sin(phase) * leg * uStride.y;
-        position.y += max(0., cos(phase)) * leg * uStride.z;
+        if (uStride.y > 0.) {
+          bool front = position.x >= 0.;
+          float anchor = front ? uLegAnchors.x : uLegAnchors.y;
+          float width = front ? uLegAnchors.z : uLegAnchors.w;
+          vec2 pivot = vec2(anchor, uStride.x);
+          vec2 limb = position.xy - pivot;
+          float leg = (1. - smoothstep(uStride.x * .36, uStride.x, position.y)) *
+            smoothstep(.035, .13, abs(position.z)) *
+            (1. - smoothstep(width + .22, width + .64, abs(limb.x)));
+          float phase = uGait + (front == (position.z >= 0.) ? 0. : 3.14159265);
+          float angle = sin(phase) * uStride.y;
+          mat2 swing = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+          float shin = 1. - smoothstep(uStride.x * .18, uStride.x * .69, position.y);
+          position.xy += ((swing * limb) - limb) * leg;
+          position.y = max(0., position.y + max(0., cos(phase)) * uStride.z * leg * shin);
+          vNormal.xy = mix(vNormal.xy, swing * vNormal.xy, leg);
+        }
         float drinkWeight = smoothstep(.18, 1.02, aPosition.x) * smoothstep(.48, 1.10, aPosition.y);
         if (uDrink < 0.) drinkWeight = smoothstep(1.74, 2.20, aPosition.x) * (1. - smoothstep(1., 1.9, aPosition.y));
         position.y -= min(max(0., position.y - .10), abs(uDrink) * drinkWeight);
@@ -1058,7 +1072,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uRoomPlayer', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uLegAnchors', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uRoomPlayer', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -1106,15 +1120,11 @@ function start() {
   const trail = z => 12 * Math.sin(z * .018) + 8 * Math.sin(z * .037) -
     (savanna ? -156 : originalMap ? 325 : forestMap ? -88 : 409) * Math.exp(-(((z - (mapId === 'lake' ? lake.z : 0)) / 242) ** 2));
   const camp = { x: trail(369), z: 369, cabinX: trail(360) + 12.5, cabinZ: 348, halfWidth: 10.5, halfDepth: 8.5, padHeight: .86 };
-  const creek = { x: camp.cabinX + 55, north: 319, south: 411, level: .62 };
+  const creek = { x: camp.cabinX + 55, north: 319, south: 411, level: .62, halfWidth: 4.8 };
   const bridge = { x: creek.x, z: camp.z + 6, half: 10, width: 2, y: 1.20 };
 
-  function creekHalfWidth(z) {
-    return 4.8 + 3.4 * Math.max(0, 1 - Math.abs(z - 326) / 10);
-  }
-
   function creekSurface(x, z) {
-    return z >= creek.north && z <= creek.south && Math.abs(x - creek.x) < creekHalfWidth(z)
+    return z >= creek.north && z <= creek.south && Math.abs(x - creek.x) < creek.halfWidth
       ? creek.level : -Infinity;
   }
 
@@ -1297,7 +1307,7 @@ function start() {
       const elevation = mix(camp.padHeight, natural, edge * edge * (3 - 2 * edge));
       const streamFade = clamp(Math.min(z - creek.north, creek.south - z) / 7, 0, 1);
       if (!streamFade) return elevation;
-      const channel = creek.level + (Math.abs(x - creek.x) - creekHalfWidth(z)) * .27;
+      const channel = creek.level + (Math.abs(x - creek.x) - creek.halfWidth) * .27;
       return mix(elevation, Math.min(elevation, channel), streamFade);
     }
     const bed = lake.level + Math.max(-5.7, bank * .59);
@@ -2769,12 +2779,11 @@ function start() {
     context.lineTo(mapX(creek.x), mapZ(creek.south));
     context.stroke();
     for (const site of trailSites) {
-      if (site.hiddenOnMap && !supplies.trailFinds.includes(`${site.id}:${mapId}`)) continue;
       if (Math.max(Math.abs(site.x), Math.abs(site.z)) > edge) continue;
       context.fillStyle = site.id === 'raffle' ? '#ffb46e' : '#efc886';
       context.fillRect(mapX(site.x) - 2.5, mapZ(site.z) - 2.5, 5, 5);
       if (site.id === 'raffle') label(site.name, site.x - edge * .13, site.z - edge * .04, 14);
-      else if (['lookout', 'fish', 'fall'].includes(site.id)) label(site.name, site.x, site.z - edge * .023, 13);
+      else if (site.id === 'fish') label(site.name, site.x, site.z - edge * .023, 13);
     }
     for (const spot of gatherSpots) {
       if (spot.kind !== 'water' || Math.max(Math.abs(spot.x), Math.abs(spot.z)) > edge) continue;
@@ -3721,6 +3730,7 @@ function start() {
     animal.buffer = upload(vertices);
     animal.vertexCount = vertices.length / 9;
     animal.mesh = new Float32Array(vertices.slice(animal.stageVertices * 9));
+    animal.legAnchors = measureLegAnchors(animal.mesh);
     animal.hitRadius = 0;
     animal.previewRadius = 0;
     const [centerX, centerY, centerZ] = animal.center;
@@ -3865,13 +3875,6 @@ function start() {
   }
   if (!trophyReserve && !survivalWorld) addShoreVisitors(lake, shoreSpecies, 1);
   if (island) addShoreVisitors(island, [moose, elk, bear], -1);
-  if (!trophyReserve && !survivalWorld) {
-    const streamAnimals = savanna ? [zebra, wildebeest, gazelle] : [deer, fox, deer];
-    for (const [index, build] of streamAnimals.entries()) {
-      const animal = savannaAnimals.find(animal => animal.build === build) ?? regularByBuild.get(build);
-      wildlife.push(makeWildlife(animal, creek.x + (index % 2 ? 9 : -10), 344 + index * 9, index));
-    }
-  }
   const drinkingSpots = [];
   let herdPresent = false;
   let meadowVisited = false;
@@ -3961,12 +3964,7 @@ function start() {
     { id: 'ranger', name: 'Ranger Station', x: camp.x + 33, z: camp.z - 4, color: [.28, .41, .36] },
     { id: 'garage', name: 'Garage', x: camp.x - 33, z: camp.z - 5, color: [.33, .37, .44] },
     { id: 'fish', name: 'Fishing Dock', x: fishingBank.x, z: fishingBank.landZ },
-    { id: 'fish', name: 'River Fishing', x: creek.x + 7, z: 388, river: true },
-    { id: 'cave', name: 'Hidden Cave', x: creek.x + 23, z: 341, hiddenOnMap: true },
-    { id: 'abandoned', name: 'Abandoned Cabin', x: camp.x - 84, z: camp.z + 17, color: [.36, .26, .22], hiddenOnMap: true },
-    { id: 'lookout', name: 'Mountain Lookout', x: originalMap ? trail(-458) + 12 : creek.x + 39, z: originalMap ? -458 : camp.z + 40 },
-    { id: 'fall', name: 'Waterfall Pool', x: creek.x, z: 326 },
-    { id: 'crossing', name: 'River Crossing', x: creek.x, z: 394 }
+    { id: 'fish', name: 'River Fishing', x: creek.x + 7, z: 388, river: true }
   ];
   const raffleSite = trailSites.find(site => site.id === 'raffle');
 
@@ -3995,7 +3993,6 @@ function start() {
 
   for (const site of trailSites) {
     site.y = ground(site.x, site.z);
-    if (site.id === 'crossing') continue;
     site.mesh = buildProp(() => {
       const { x, z, y } = site;
       if (site.color) buildTrailHut(site, y);
@@ -4024,27 +4021,6 @@ function start() {
         for (const side of [-1, 1]) {
           box(x + side * 1.78 - .12, lake.level - 2, fishingBank.waterZ, x + side * 1.78 + .12, deck + .67, fishingBank.waterZ + .22, [.39, .25, .15]);
         }
-      }
-      if (site.id === 'cave') {
-        const stone = [.32, .31, .30];
-        box(x - 4.3, y - .35, z - 4.2, x - 1.8, y + 3.0, z + 2.4, stone);
-        box(x + 1.8, y - .35, z - 4.2, x + 4.3, y + 3.3, z + 1.3, stone);
-        box(x - 3.9, y - .35, z - 4.8, x + 4, y + 3.2, z - 3.6, [.24, .23, .24]);
-        box(x - 3.5, y + 2.35, z - 4.1, x + 3.7, y + 3.45, z + 2.0, stone);
-        box(x - .14, y + .2, z - 2, x + .14, y + .8, z - 1.7, [.70, .37, .85]);
-      }
-      if (site.id === 'lookout') {
-        for (const dx of [-2.55, 2.55]) for (const dz of [-2.55, 2.55]) {
-          box(x + dx - .12, ground(x + dx, z + dz) - .15, z + dz - .12, x + dx + .12, y + 5.9, z + dz + .12, [.42, .30, .20]);
-        }
-        box(x - 2.8, y + 4.85, z - 2.8, x + 2.8, y + 5.05, z + 2.8, [.47, .36, .25]);
-        for (const dx of [-2.65, 2.65]) box(x + dx - .10, y + 5.75, z - 2.65, x + dx + .10, y + 5.90, z + 2.65, [.54, .38, .23]);
-      }
-      if (site.id === 'fall') {
-        const rock = [.33, .34, .31];
-        box(x - 8.8, creek.level - 1, creek.north - 2.4, x - 3.6, creek.level + 5, creek.north + 4, rock);
-        box(x + 3.6, creek.level - 1, creek.north - 2, x + 8.2, creek.level + 5.6, creek.north + 3, rock);
-        box(x - 4, creek.level - 1, creek.north - 2, x + 4, creek.level + 4.3, creek.north, rock);
       }
     });
   }
@@ -4129,18 +4105,9 @@ function start() {
   let nextBuildId = 1;
   const creekMesh = buildProp(() => {
     const color = [.24, .57, .68];
-    for (let z = creek.north; z < creek.south; z++) {
-      const a = creekHalfWidth(z), b = creekHalfWidth(z + 1), y = creek.level;
-      triangle([creek.x - a, y, z], [creek.x - b, y, z + 1], [creek.x + a, y, z], color);
-      triangle([creek.x + a, y, z], [creek.x - b, y, z + 1], [creek.x + b, y, z + 1], color);
-    }
-    for (let i = -7; i < 7; i++) {
-      const x = creek.x + i * .52, z = creek.north + .35, y = creek.level;
-      const shade = .65 + patchNoise(x, z) * .25;
-      const ribbon = [.48 * shade, .82 * shade, shade];
-      triangle([x, y, z + 1], [x + .52, y, z + 1], [x, y + 4.25, z], ribbon);
-      triangle([x, y + 4.25, z], [x + .52, y, z + 1], [x + .52, y + 4.25, z], ribbon);
-    }
+    const left = creek.x - creek.halfWidth, right = creek.x + creek.halfWidth, y = creek.level;
+    triangle([left, y, creek.north], [left, y, creek.south], [right, y, creek.north], color);
+    triangle([right, y, creek.north], [left, y, creek.south], [right, y, creek.south], color);
   });
   const trailTrackMesh = buildProp(() => {
     for (const side of [-1, 1]) {
@@ -4170,7 +4137,7 @@ function start() {
       endurance: strength, slot, pack,
       yaw: slot + .4, gait: 0, pace: 0, strike: 0, respawn: 0, fleeTime: 0, fleeX: x, fleeZ: z, legInjury: false,
       fleeAgility: clamp(animal.speed / (53 * Math.sqrt(animal.fieldScale)), .60, 1.65) * mix(.89, 1.11, patchNoise(x - 11, z + 31)),
-      legHeight: Math.max(.54, animalHitRegions.get(animal.build).leg * 1.45),
+      legHeight: Math.max(.54, animalHitRegions.get(animal.build).leg * 1.61),
       swervePhase: patchNoise(x + 71, z + 3) * 2 * Math.PI, drinkRest: 5 + patchNoise(z + 13, x) * 20, drinkTime: 0, drinkPose: 0,
       rustle: 1 + patchNoise(x, z) * 2, activity: patchNoise(z, -x) * 12,
       sightCheck: patchNoise(x, -z) * .12, moving: false
@@ -4374,7 +4341,6 @@ function start() {
   let thirst = 100;
   let warmth = 100;
   let exposureTime = 0;
-  let lookout = null;
   let restTime = 0;
   let sleepUntilMorning = false;
   let messageTime = 0;
@@ -4602,7 +4568,6 @@ function start() {
     player.boat = false;
     player.jeepDriver = '';
     player.protectedUntil = 0;
-    lookout = null;
     riding = savanna;
     parkedJeep = null;
     bikeSpeed = bikeLean = 0;
@@ -4951,7 +4916,6 @@ function start() {
       storedTent: saved?.storedTent === true,
       trackFinds: count(saved?.trackFinds, 0), trophyFinds: count(saved?.trophyFinds, 0),
       journal: Array.isArray(saved?.journal) ? [...new Set(saved.journal.filter(name => animalByName.has(name)))] : [],
-      trailFinds: Array.isArray(saved?.trailFinds) ? [...new Set(saved.trailFinds.filter(key => typeof key === 'string' && /^(cave|abandoned):[a-z-]+$/.test(key)))].slice(0, 20) : [],
       claimedMissions: Array.isArray(saved?.claimedMissions) ? saved.claimedMissions.filter(key => ['tracks', 'fish', 'trophies'].includes(key)) : [],
       jeepPaint: count(saved?.jeepPaint, 0) % 4,
       survivalBest: Math.min(2, count(saved?.survivalBest, 0)),
@@ -5674,7 +5638,7 @@ function start() {
   }
 
   function toggleMotorcycle() {
-    if (!inField() || lookout || player.boat || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
+    if (!inField() || player.boat || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
     if (savanna && online) {
       if (guestOnline()) online.link.send({ type: 'jeep' });
       else switchRoomJeep('host');
@@ -6681,18 +6645,18 @@ function start() {
   }
 
   function nearbyTrack() {
-    if (!inField() || riding || player.boat || lookout || player.level !== 0) return null;
+    if (!inField() || riding || player.boat || player.level !== 0) return null;
     return footprints.findLast(track => !track.inspected && Math.hypot(player.x - track.x, player.z - track.z) < 2.15);
   }
 
   function syncTrailSite() {
-    const site = lookout || nearbyTrailSite();
+    const site = nearbyTrailSite();
     const track = !site && nearbyTrack();
     const resource = nearbyGatherSpot();
-    trailSiteButton.hidden = !inField() || (!site && !track && !resource) || (!lookout && !pickupButton.hidden);
+    trailSiteButton.hidden = !inField() || (!site && !track && !resource) || !pickupButton.hidden;
     if (!trailSiteButton.hidden) {
       const gathering = resource?.kind === 'wood' ? 'Gather wood' : resource?.kind === 'food' ? 'Pick berries' : 'Drink clean water';
-      const label = lookout ? 'Climb down' : resource ? gathering : site ? site.name : 'Inspect tracks';
+      const label = resource ? gathering : site ? site.name : 'Inspect tracks';
       const boatTakesKey = !resource && safariRoom && site?.id === 'fish' && Boolean(nearbyDock(player));
       showText(trailSiteButton, touchMode.matches || boatTakesKey ? label : `${label} (E)`);
     }
@@ -6700,11 +6664,6 @@ function start() {
 
   function interactTrailSite() {
     if (!inField()) return false;
-    if (lookout) {
-      lookout = null;
-      syncTrailSite();
-      return true;
-    }
     const site = nearbyTrailSite();
     if (site) {
       if (site.id === 'raffle') {
@@ -6743,7 +6702,7 @@ function start() {
   }
 
   function nearbyGatherSpot() {
-    if (!survivalWorld || !inField() || lookout || riding || player.boat || player.level !== 0) return null;
+    if (!survivalWorld || !inField() || riding || player.boat || player.level !== 0) return null;
     let nearest = null, range = 3.8;
     for (const spot of gatherSpots) {
       if (spot.ready > survivalTime) continue;
@@ -7027,30 +6986,6 @@ function start() {
         trailSiteMenu.close();
         toggleMotorcycle();
       }, !savanna && !supplies.motorcycle);
-    } else if (id === 'cave' || id === 'abandoned') {
-      const found = supplies.trailFinds.includes(`${id}:${mapId}`);
-      const discovery = id === 'cave' ? 'Amethyst shard' : 'Old ranger compass';
-      showText(trailSiteInfo, found ? `${discovery} added to your discoveries.` : 'Something is tucked just inside.');
-      trailAction(`Collect ${discovery}`, () => {
-        supplies.trailFinds.push(`${id}:${mapId}`);
-        supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + (id === 'cave' ? 750 : 350));
-        saveSupplies();
-        renderTrailSite();
-      }, found);
-    } else if (id === 'lookout') {
-      showText(trailSiteInfo, 'Climb the lookout to see the trails below.');
-      trailAction('Climb lookout', () => {
-        trailSiteMenu.close();
-        if (riding || player.boat) {
-          tellPlayer('Hop out before climbing the lookout.');
-          return;
-        }
-        lookout = currentSite;
-        if (!guestOnline()) Object.assign(player, { x: lookout.x, z: lookout.z });
-        syncTrailSite();
-      });
-    } else {
-      showText(trailSiteInfo, id === 'fall' ? 'The waterfall spills into the creek below.' : 'Watch for wildlife along the shallow bank.');
     }
   }
 
@@ -7831,7 +7766,6 @@ function start() {
   function fieldEye() {
     let floor = ground(player.x, player.z);
     const waterLevel = waterSurface(player.x, player.z);
-    if (lookout) return [player.x, lookout.y + 6.7, player.z];
     const deck = bridgeHeight(player.x, player.z);
     if (Number.isFinite(deck)) return [player.x, Math.max(deck, floor) + eyeHeight + jumpHeight, player.z];
     if (player.boat) return [player.x, lake.level + 1.6, player.z];
@@ -8214,8 +8148,7 @@ function start() {
       if (creature.moving) {
         const actualSpeed = moved / step;
         creature.pace = clamp(actualSpeed / runSpeed, 0, 1);
-        const cadence = (3.6 + actualSpeed * .85) / Math.sqrt(creature.scale);
-        creature.gait = (creature.gait + step * cadence) % (2 * Math.PI);
+        advanceAnimalGait(creature, actualSpeed, step);
         creature.rustle -= step;
         if (creature.rustle <= 0) {
           creature.rustle = speed > 3 ? .49 : .83;
@@ -8452,14 +8385,28 @@ function start() {
     const mesh = creature.model.mesh;
     const drink = drinkDepth(creature);
     const [legHeight, swing, lift] = animalStride(creature);
+    const [frontX, rearX, frontWidth, rearWidth] = creature.animal.legAnchors;
+    const phases = [creature.gait, creature.gait + Math.PI].map(phase => {
+      const angle = Math.sin(phase) * swing;
+      return [Math.cos(angle), Math.sin(angle), Math.max(0, Math.cos(phase)) * lift];
+    });
     const localLimit = limit / scale;
     let nearest = localLimit;
     const vertex = index => {
       const vx = mesh[index], vy = mesh[index + 1], vz = mesh[index + 2];
-      const phase = creature.gait + (vx * vz > 0 ? 0 : Math.PI);
-      const leg = (1 - smoothStep(.08, legHeight, vy)) * smoothStep(.035, .15, Math.abs(vz));
-      const y = vy + Math.max(0, Math.cos(phase)) * leg * lift;
-      return [vx + Math.sin(phase) * leg * swing, y - Math.min(Math.max(0, y - .10), drinkLowering(vx, vy, drink)), vz];
+      let x = vx, y = vy;
+      if (swing && y < legHeight && Math.abs(vz) > .035) {
+        const front = vx >= 0;
+        const [c, s, raise] = phases[front === (vz >= 0) ? 0 : 1];
+        const dx = vx - (front ? frontX : rearX), dy = vy - legHeight;
+        const width = front ? frontWidth : rearWidth;
+        const leg = (1 - smoothStep(legHeight * .36, legHeight, vy)) * smoothStep(.035, .13, Math.abs(vz)) *
+          (1 - smoothStep(width + .22, width + .64, Math.abs(dx)));
+        const shin = 1 - smoothStep(legHeight * .18, legHeight * .69, vy);
+        x += (dx * c - dy * s - dx) * leg;
+        y = Math.max(0, y + (dx * s + dy * c - dy + raise * shin) * leg);
+      }
+      return [x, y - Math.min(Math.max(0, y - .10), drinkLowering(vx, vy, drink)), vz];
     };
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     for (let i = 0; i < mesh.length; i += 27) {
@@ -8490,9 +8437,25 @@ function start() {
 
   function animalStride(creature) {
     const { legHeight, pace } = creature;
-    const active = creature.moving && !reducedMotion.matches;
-    const length = Math.sqrt(legHeight);
-    return [legHeight, active ? length * mix(.17, .48, pace) : 0, active ? length * mix(.11, .34, pace) : 0];
+    const amount = creature.moving ? (reducedMotion.matches ? .58 : 1) : 0;
+    return [legHeight, mix(.22, .66, pace) * amount, legHeight * mix(.11, .33, pace) * amount];
+  }
+
+  function measureLegAnchors(mesh) {
+    const min = [Infinity, Infinity], max = [-Infinity, -Infinity];
+    for (let i = 0; i < mesh.length; i += 9) {
+      if (mesh[i + 1] > .14 || Math.abs(mesh[i + 2]) < .08) continue;
+      const leg = mesh[i] >= 0 ? 0 : 1;
+      min[leg] = Math.min(min[leg], mesh[i]);
+      max[leg] = Math.max(max[leg], mesh[i]);
+    }
+    return [0, 1].map(leg => Number.isFinite(min[leg]) ? (min[leg] + max[leg]) / 2 : leg === 0 ? .65 : -.7)
+      .concat([0, 1].map(leg => Number.isFinite(min[leg]) ? Math.max(.12, (max[leg] - min[leg]) / 2) : .19));
+  }
+
+  function advanceAnimalGait(creature, speed, step) {
+    const cadence = (3.6 + speed * .85) / Math.sqrt(creature.scale);
+    creature.gait = (creature.gait + step * cadence) % (2 * Math.PI);
   }
 
   function smoothStep(lo, hi, value) {
@@ -8634,8 +8597,13 @@ function start() {
     const postureHeight = player.stand ? .96 : riding ? (savanna ? jeepEyeHeight : 1.54) : movementModes[movingStance]?.height ?? 1.66;
     eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
+    else {
+      for (const creature of wildlife) {
+        if (creature.moving && creature.respawn === 0) advanceAnimalGait(creature, creature.pace * creature.animal.speed / 3.6, step);
+      }
+    }
     updateTracks(step);
-    if (player.jeepDriver || lookout) return;
+    if (player.jeepDriver) return;
     if (player.boat) {
       if (moveOnGround(player, forward, strafe, boatSpeed * step, canSail) > 0 && guestOnline()) online.lastMove = performance.now();
       return;
@@ -9180,6 +9148,7 @@ function start() {
         if (!visible(creature.x, floor + scale, creature.z, creature.model.hitRadius * scale, animalRange)) continue;
         gl.uniform1f(scene.uniforms.uGait, creature.gait);
         gl.uniform3fv(scene.uniforms.uStride, animalStride(creature));
+        gl.uniform4fv(scene.uniforms.uLegAnchors, creature.animal.legAnchors);
         if (thermalVitals) {
           gl.uniform4fv(scene.uniforms.uVitalsFrame, thermalVitalsFrame(creature.animal));
         }
