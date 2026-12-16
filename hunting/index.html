@@ -148,6 +148,10 @@
   .scope-ticks { position: absolute; z-index: 1; top: 50%; left: 50%; transform: translate(-50%, -50%); width: calc(var(--lens) * .49); aspect-ratio: 1; }
   .scope-ticks::before, .scope-ticks::after { content: ""; position: absolute; inset: 50% 0 auto; height: 7px; margin-top: -3px; background: repeating-linear-gradient(90deg, transparent 0 11px, #142620 11px 12px, #e4dab28c 12px 13px, transparent 13px 18px); }
   .scope-ticks::after { transform: rotate(90deg); }
+  .scope-vitals { display: none; position: absolute; z-index: 1; top: calc(50% - var(--lens) * .34); left: 50%; transform: translateX(-50%); gap: 9px; width: max-content; padding: 4px 7px; border-radius: 5px; background: #0a1119ed; font: 700 11px/1.3 ui-monospace, monospace; }
+  .scope-mask[data-vitals="true"] .scope-vitals { display: flex; }
+  .scope-vitals span:first-child { color: #69ebff; }
+  .scope-vitals span:last-child { color: #ff8cbd; }
   .hud-meter { display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: 6px; background: #172923eb; }
   .hud-meter progress { width: clamp(46px, 8vw, 105px); accent-color: #80d6a3; }
   #hunger-bar { accent-color: #f0b95b; }
@@ -476,7 +480,11 @@
   </div>
   <p class="hint">Drag to look</p>
 </div>
-<div class="scope-mask" aria-hidden="true" hidden><span class="scope-ticks"></span><span id="scope-readout"></span></div>
+<div class="scope-mask" aria-hidden="true" hidden>
+  <span class="scope-ticks"></span>
+  <span class="scope-vitals"><span>● Lungs</span><span>♥ Heart</span></span>
+  <span id="scope-readout"></span>
+</div>
 <div class="binocular-mask" aria-hidden="true" hidden></div>
 <span class="crosshair" aria-hidden="true" hidden></span>
 <div class="held-gear" aria-hidden="true" hidden>
@@ -773,6 +781,7 @@ function start() {
     varying mediump vec3 vNormal;
     varying mediump float vRadius;
     varying mediump vec3 vGrainPosition;
+    varying mediump vec2 vAnimalTorso;
     void main() {
       vec3 position = aPosition + uSceneryOffset;
       if (uSceneryYaw != 0.) {
@@ -806,6 +815,7 @@ function start() {
       }
       vRadius = length(position.xz);
       vGrainPosition = uStorm > .5 ? aPosition : position;
+      vAnimalTorso = aPosition.xy;
       vOffset = position - uEye;
       float depth = dot(vOffset, uForward);
       gl_Position = vec4(dot(vOffset, uRight) * uLens.x, dot(vOffset, uUp) * uLens.y,
@@ -822,7 +832,9 @@ function start() {
     varying vec3 vNormal;
     varying float vRadius;
     varying vec3 vGrainPosition;
-    uniform float uWildlifeShade, uHeatScope;
+    varying vec2 vAnimalTorso;
+    uniform float uWildlifeShade, uHeatScope, uThermalVitals;
+    uniform vec4 uVitalsFrame;
     ${fogShader}
     float grainHash(vec3 p) {
       p = fract(p * vec3(.1031, .1030, .0973));
@@ -892,6 +904,17 @@ function start() {
           float facing = abs(dot(normalize(vNormal), normalize(vOffset)));
           float coat = clamp(.36 + shade * .64 + facing * .30, 0., 1.);
           vec3 warm = mix(vec3(.72, .185, .035), vec3(1., .91, .55), coat);
+          if (uThermalVitals > .5) {
+            vec2 mark = (vAnimalTorso - uVitalsFrame.xy) / uVitalsFrame.zw;
+            vec2 lobes = vec2((abs(mark.x + .30) - .30) * 4.6, (mark.y - .10) * 2.1);
+            float lungs = 1. - smoothstep(.78, 1.09, length(lobes));
+            vec2 icon = clamp((mark - vec2(.40, -.31)) * vec2(2.5, 3.5), vec2(-2.), vec2(2.));
+            float ring = dot(icon, icon) - 1.;
+            float silhouette = ring * ring * ring - icon.x * icon.x * icon.y * icon.y * icon.y;
+            float heart = 1. - smoothstep(-.055, .045, silhouette);
+            warm = mix(warm, vec3(.08, .91, 1.), lungs * .96);
+            warm = mix(warm, vec3(1., .20, .51), heart);
+          }
           gl_FragColor = vec4(mix(warm, cold, smoothstep(72., 134., distanceFromEye) * .54), uOpacity);
         } else {
           gl_FragColor = vec4(mix(cold, vec3(.13, .16, .20), fog), uOpacity);
@@ -932,7 +955,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -3436,6 +3459,9 @@ function start() {
   };
   const gearZoom = item => item.zoom ?? equipment[item.kind ?? 'rifle'].zoom;
   const shotRange = item => item.kind === 'sniper' ? 108 : 65;
+  const tracerSpeed = 340;
+  const tracerSpacing = 1.35;
+  const shotDrop = .00014;
   const animalValues = regularAnimals.map(animal => animalCoins(animal, animal.antlerRange?.[1] ?? animal.antlerPoints));
   const minPrice = 2 * Math.min(...animalValues);
   const maxPrice = 2 * Math.max(...animalValues);
@@ -3453,7 +3479,7 @@ function start() {
     { key: 'lightPack', name: 'Light pack', price: 1_600, description: 'Move 15% faster on foot.' },
     { key: 'paddedJacket', name: 'Padded jacket', price: 2_000, description: 'Take about 30% less damage from animals.' },
     { key: 'trophyCompass', name: 'Trophy compass', price: 1_000, description: 'A gold diamond on the mini-map leads to the nearest trophy crate.' },
-    { key: 'opScope', name: 'OP scope', price: 50_000, description: 'Thermal rifle scope that shows range, damage, and one-shot predictions.' },
+    { key: 'opScope', name: 'OP scope', price: 50_000, description: 'Thermal rifle scope with heart and lung highlights, range, damage, and one-shot predictions.' },
     { key: 'motorcycle', name: 'Motorcycle', price: 400_000, description: 'Press B to ride around the northern maps.' }
   ];
   for (const item of trailGear) {
@@ -5006,6 +5032,7 @@ function start() {
   function syncScope() {
     const fieldVisible = !showingMap && !showingAnimals;
     scopeMask.hidden = !fieldVisible || !scoped;
+    scopeMask.dataset.vitals = String(fieldVisible && scoped && hasOPScope());
     binocularMask.hidden = !fieldVisible || !binoculars;
     crosshair.hidden = !fieldVisible || binoculars;
     heldGear.hidden = !fieldVisible || scoped || binoculars;
@@ -6838,7 +6865,7 @@ function start() {
     heldGear.dataset.fired = 'true';
     supplies[supply]--;
     noiseLevel = Math.max(noiseLevel, noise);
-    tracer = { eye: fieldEye(), aim: cameraAim(), time: 0 };
+    tracer = { eye: fieldEye(), aim: cameraAim(), time: 0, range: shotRange(weapon) };
     markOwnSound(supply === 'ammo' ? 'Your shot' : 'Your bow release', 2.4);
     playRustle(noise * .0024, 0, supply !== 'ammo');
     if (guestOnline()) {
@@ -6864,7 +6891,7 @@ function start() {
   }
 
   function shotArc(eye, aim, distance) {
-    return [eye[0] + aim[0] * distance, eye[1] + aim[1] * distance - .00048 * distance * distance, eye[2] + aim[2] * distance];
+    return [eye[0] + aim[0] * distance, eye[1] + aim[1] * distance - shotDrop * distance * distance, eye[2] + aim[2] * distance];
   }
 
   function aimedAnimal(eye, aim, range) {
@@ -7116,7 +7143,7 @@ function start() {
     }
     if (tracer) {
       tracer.time += step;
-      if (tracer.time >= .27) tracer = null;
+      if (tracer.time * tracerSpeed > tracer.range + tracerSpacing * 2) tracer = null;
     }
     const sensitivity = Math.min(1, 1.08 / zoomAmount());
     player.yaw += horizontal * sensitivity;
@@ -7306,6 +7333,7 @@ function start() {
     const flash = reducedMotion.matches ? 0 : Math.exp(-Math.pow(flashPhase * 7, 2)) * .74;
     const night = showingAnimals ? 0 : nightAmount();
     const heatScope = heatScopeActive(night);
+    const thermalVitals = heatScope && scoped && hasOPScope();
 
     function camera(shader) {
       gl.useProgram(shader);
@@ -7345,6 +7373,7 @@ function start() {
 
     gl.enable(gl.DEPTH_TEST);
     const scene = camera(world);
+    gl.uniform1f(scene.uniforms.uThermalVitals, Number(thermalVitals));
     const stride = showingAnimals ? 36 : 24;
     gl.enableVertexAttribArray(scene.position);
     gl.enableVertexAttribArray(scene.color);
@@ -7524,8 +7553,8 @@ function start() {
         gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
         gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
         for (const offset of [0, 1, 2]) {
-          const distance = tracer.time * 115 - offset * .45;
-          if (distance < .7) continue;
+          const distance = tracer.time * tracerSpeed - offset * tracerSpacing;
+          if (distance < .7 || distance > tracer.range) continue;
           gl.uniform3fv(uniforms.uSceneryOffset, shotArc(tracer.eye, tracer.aim, distance));
           gl.drawArrays(gl.TRIANGLES, 0, tracerMesh.count);
         }
@@ -7549,6 +7578,10 @@ function start() {
         gl.uniform1f(scene.uniforms.uAnimalScale, scale);
         gl.uniform1f(scene.uniforms.uGait, creature.gait);
         gl.uniform3fv(scene.uniforms.uStride, animalStride(creature));
+        if (thermalVitals) {
+          const [, chestY, width, height] = animalHitRegions.get(creature.animal.build).heart;
+          gl.uniform4f(scene.uniforms.uVitalsFrame, creature.animal.center[0] + .16, chestY, width * 1.40, height * 1.12);
+        }
         gl.uniform1f(scene.uniforms.uDrink, drinkDepth(creature));
         gl.uniform1f(scene.uniforms.uTurn, creature.yaw);
         gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
