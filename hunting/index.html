@@ -473,6 +473,9 @@
   <button id="gear-sign-in" type="button" hidden>Sign in to unlock gear</button>
   <div class="gear-upgrades">
     <button id="scope-buy" type="button"></button>
+    <button id="heat-goggles-buy" type="button" title="Use Q or tap Heat goggles to see at night."></button>
+    <button id="quiet-boots-buy" type="button" title="Footsteps and landings make 45% less noise."></button>
+    <button id="camo-buy" type="button" title="Animals need to be 30% closer to spot you on foot."></button>
     <button id="motorcycle-buy" type="button"></button>
   </div>
   <ul id="gun-list" aria-label="Gear prices" tabindex="0"></ul>
@@ -3285,6 +3288,11 @@ function start() {
   const motorcyclePrice = 400_000;
   const scopeBuy = document.querySelector('#scope-buy');
   const scopePrice = 50_000;
+  const trailGear = [
+    { key: 'heatGoggles', name: 'Heat goggles', price: 1_500, button: document.querySelector('#heat-goggles-buy') },
+    { key: 'quietBoots', name: 'Quiet boots', price: 900, button: document.querySelector('#quiet-boots-buy') },
+    { key: 'camo', name: 'Camo', price: 1_200, button: document.querySelector('#camo-buy') }
+  ];
   for (const [index, itemGear] of gear.entries()) {
     const { name, variant, damage, focus, bonus, noise, perk, thermal } = itemGear;
     const price = index === 0 ? 0 : Math.round(mix(minPrice, maxPrice, Math.min(1, index / (classicGearCount - 1))) / 5) * 5;
@@ -3971,6 +3979,10 @@ function start() {
       ? `OP scope: ${supplies.opScopeEnabled ? 'On' : 'Off'}`
       : `Buy OP scope · ${scopePrice.toLocaleString()} coins`;
     scopeBuy.title = 'Rifle upgrade with thermal vision, distance, damage, and one-shot prediction.';
+    for (const { key, name, price, button } of trailGear) {
+      button.disabled = !signedIn || supplies[key] || !canAfford(price);
+      button.textContent = supplies[key] ? `${name} equipped` : `Buy ${name.toLowerCase()} · ${price.toLocaleString()} coins`;
+    }
   }
 
   function openGear() {
@@ -4016,6 +4028,15 @@ function start() {
     syncGear();
     syncScope();
   });
+  for (const { key, price, button } of trailGear) {
+    button.addEventListener('click', () => {
+      if (!gunsMenu.open || !supplies.nickname || supplies[key] || !spendCoins(price)) return;
+      supplies[key] = true;
+      saveSupplies();
+      syncGear();
+      syncScope();
+    });
+  }
 
   function nearCabin() {
     return Math.hypot(player.x - camp.cabinX, player.z - camp.cabinZ) < 20;
@@ -4099,7 +4120,8 @@ function start() {
       camp: mapCamps[mapId] ? restoreCamp(mapCamps[mapId]) : null, mapCamps,
       equipped: ownedGear.includes(saved?.equipped) ? saved.equipped : starterGear,
       ownedGear: [...new Set(ownedGear)], motorcycle: saved?.motorcycle === true,
-      opScope: saved?.opScope === true, opScopeEnabled: saved?.opScope === true && saved.opScopeEnabled !== false
+      opScope: saved?.opScope === true, opScopeEnabled: saved?.opScope === true && saved.opScopeEnabled !== false,
+      heatGoggles: saved?.heatGoggles === true, quietBoots: saved?.quietBoots === true, camo: saved?.camo === true
     };
   }
 
@@ -4348,6 +4370,8 @@ function start() {
         friend.yaw = message.yaw % (2 * Math.PI);
         friend.pitch = clamp(message.pitch, -1.25, 1.25);
         friend.riding = savanna && message.atv === true;
+        friend.quietBoots = message.quietBoots === true;
+        friend.camo = message.camo === true;
         friend.stance = Object.hasOwn(movementModes, message.stance) ? message.stance : '';
         friend.lastInput = session.clock;
         setFriendName(friend, message.name);
@@ -4746,7 +4770,7 @@ function start() {
   }
 
   function heatGogglesAvailable(night = nightAmount()) {
-    return night > .25;
+    return supplies.heatGoggles && night > .25;
   }
 
   function heatScopeActive(night) {
@@ -4788,7 +4812,14 @@ function start() {
     const wasNight = nightAmount() > .5;
     daylight = wasNight ? .20 : .72;
     syncDaylight();
-    tellPlayer(wasNight ? 'Daybreak.' : touchMode.matches ? 'Night fell. Tap Heat goggles to see.' : 'Night fell. Press Q for heat goggles.');
+    let message = 'Daybreak.';
+    if (!wasNight) {
+      message = 'Night fell. Use a heat scope or buy heat goggles in Guns.';
+      if (supplies.heatGoggles) {
+        message = touchMode.matches ? 'Night fell. Tap Heat goggles to see.' : 'Night fell. Press Q for heat goggles.';
+      }
+    }
+    tellPlayer(message);
   }
 
   function syncDaylight() {
@@ -5620,6 +5651,19 @@ function start() {
     return noise > 5 ? noise * (.14 + .28 * noise / 100) : 0;
   }
 
+  function footstepNoise(value, quietBoots) {
+    return value * (quietBoots ? .55 : 1);
+  }
+
+  function movementNoise(mode, quietBoots) {
+    const volume = mode === 'sprint' ? 90 : mode === 'crawl' ? 15 : 53;
+    return footstepNoise(volume, quietBoots);
+  }
+
+  function camoVisibility(hasCamo, mounted) {
+    return hasCamo && !mounted ? .70 : 1;
+  }
+
   function addDrinkingSpots(shape, side) {
     for (let index = 0; index < 72; index++) {
       const angle = index * Math.PI / 36;
@@ -5702,9 +5746,11 @@ function start() {
     const playerEye = fieldEye();
     const stealth = movingStance === 'crawl' ? .55 : movingStance === 'crouch' ? .76 : movingStance === 'sprint' ? 1.20 : 1;
     const grassCover = (movingStance === 'crawl' || movingStance === 'crouch') && !player.stand && inMeadow(player.x, player.z) ? .57 : 1;
+    const playerVisibility = stealth * grassCover * camoVisibility(supplies.camo, riding);
     const night = nightAmount();
     const wolfNotice = 9 + night * 6;
     const friend = online?.link.isHost && online.friend.name ? online.friend : null;
+    const friendVisibility = camoVisibility(friend?.camo, friend?.riding);
     const playerSoundRange = soundReach(noiseLevel);
     const friendSoundRange = friend ? soundReach(friend.noise) : 0;
     const callSound = activeCall && ownSoundTime > 0 && ownSound === `Your ${activeCall.call.name.toLowerCase()} call`;
@@ -5747,13 +5793,13 @@ function start() {
       const charge = creature.animal.charge;
       const defensive = charge || pack || creature.animal.build === bear;
       const called = heardCall && inHabitat(creature, activeCall.x, activeCall.z);
-      const notice = (charge ? 13 + night * 3 : pack ? wolfNotice : 8) * stealth * grassCover;
+      const notice = (charge ? 13 + night * 3 : pack ? wolfNotice : 8) * playerVisibility;
       const holdsGround = charge && distance < notice && !riding;
       const heardPlayer = !holdsGround && !(called && callSound) && distance < playerSoundRange;
       const heardFriend = friendDistance < friendSoundRange;
       const fleeRadius = creature.animal.fleeRadius ?? 0;
-      const avoidPlayer = heardPlayer || (fleeRadius > 0 && distance <= fleeRadius * stealth * grassCover);
-      const avoidFriend = heardFriend || (fleeRadius > 0 && friendDistance <= fleeRadius);
+      const avoidPlayer = heardPlayer || (fleeRadius > 0 && distance <= fleeRadius * playerVisibility);
+      const avoidFriend = heardFriend || (fleeRadius > 0 && friendDistance <= fleeRadius * friendVisibility);
       if (avoidFriend && (!avoidPlayer || friendDistance < distance)) startFleeing(creature, 6, friend.x, friend.z);
       else if (avoidPlayer) startFleeing(creature, 6);
       const alerted = distance < notice || (pack && wildlife.some(other =>
@@ -5790,7 +5836,7 @@ function start() {
         let sawPlayer = false;
         creature.sightCheck = Math.max(0, creature.sightCheck - step);
         const sightRange = mix(8, 16, creature.animal.alertness / 100);
-        if (creature.sightCheck === 0 && distance < sightRange * stealth * grassCover) {
+        if (creature.sightCheck === 0 && distance < sightRange * playerVisibility) {
           creature.sightCheck = .12;
           const from = [creature.x, ground(creature.x, creature.z) + creature.animal.center[1] * 1.32 * creature.scale, creature.z];
           const delta = playerEye.map((value, axis) => value - from[axis]);
@@ -5800,7 +5846,7 @@ function start() {
             clearView(from, delta.map(value => value / length), length));
         }
         if (sawPlayer) startFleeing(creature, 5);
-        else if (friendDistance < 8) {
+        else if (friendDistance < 8 * friendVisibility) {
           startFleeing(creature, 5, friend.x, friend.z);
         }
       }
@@ -6128,9 +6174,10 @@ function start() {
       if (jumpHeight <= 0) {
         jumpHeight = 0;
         jumpVelocity = 0;
-        noiseLevel = Math.max(noiseLevel, 62);
+        const landingNoise = footstepNoise(62, supplies.quietBoots);
+        noiseLevel = Math.max(noiseLevel, landingNoise);
         markOwnSound('Your landing', 1.15);
-        playRustle(.10, 0, false);
+        playRustle(landingNoise / 620, 0, false);
       }
     }
     if (shotFlash > 0) {
@@ -6164,7 +6211,7 @@ function start() {
     if (guestOnline()) online.lastMove = performance.now();
     if (savanna && riding && moved > 0) noiseLevel = Math.max(noiseLevel, 37);
     if (moved > 0 && !riding && jumpHeight === 0) {
-      const movingNoise = movingStance === 'crawl' ? 15 : movingStance === 'sprint' ? 90 : 53;
+      const movingNoise = movementNoise(movingStance, supplies.quietBoots);
       noiseLevel = Math.max(noiseLevel, movingNoise);
       footDistance += moved;
       if (footDistance > (movingStance === 'crawl' ? .67 : 1.6)) {
@@ -6233,7 +6280,7 @@ function start() {
         const speed = friend.riding ? jeepSpeed : swimming(friend) ? 2.9 : movementModes[mode]?.speed ?? 5;
         const canMove = friend.riding ? canMoveVehicle : canWalkOutside;
         const moved = moveOnGround(friend, friend.forward, friend.strafe, step * speed, canMove);
-        if (moved > 0) friend.noise = Math.max(friend.noise, friend.riding ? 37 : mode === 'sprint' ? 90 : mode === 'crawl' ? 15 : 53);
+        if (moved > 0) friend.noise = Math.max(friend.noise, friend.riding ? 37 : movementNoise(mode, friend.quietBoots));
       }
       if (covered || showingAnimals || restTime > 0) {
         wildlifeTime = (wildlifeTime + step) % 10000;
@@ -6257,7 +6304,11 @@ function start() {
       });
     } else {
       const [forward, strafe] = inField() ? movementInput() : [0, 0];
-      link.send({ type: 'input', name: online.name, map: mapId, forward, strafe, stance, yaw: player.yaw, pitch: player.pitch, atv: savanna && riding });
+      link.send({
+        type: 'input', name: online.name, map: mapId, forward, strafe, stance,
+        yaw: player.yaw, pitch: player.pitch, atv: savanna && riding,
+        quietBoots: supplies.quietBoots, camo: supplies.camo
+      });
     }
   }
 
