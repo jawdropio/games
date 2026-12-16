@@ -111,7 +111,10 @@
   .hint { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%; margin: 0; padding: 8px 12px; border-radius: 10px; background: #192e27db; text-align: center; pointer-events: none; }
   .touch { display: none; }
   #pause { position: absolute; right: 14px; bottom: 14px; font-size: 12px; }
-  #online-play, #accounts { padding: 5px 8px; font-size: 12px; }
+  #accounts { padding: 5px 8px; font-size: 12px; }
+  #online-play { min-width: 38px; min-height: 36px; padding: 3px 5px; font-size: 20px; line-height: 1; vertical-align: middle; }
+  #online-play[data-connected="true"] { border-color: #a5e0b6; background: #335745; }
+  body[data-touch="true"] #online-play { min-width: 44px; min-height: 44px; }
   #online-status { max-width: 43vw; margin: 4px 0 0; padding: 4px 7px; border-radius: 6px; background: #192e27ed; font-size: 12px; }
   #nickname-menu input { width: 100%; padding: 8px; margin: 8px 0 12px; border-radius: 6px; font: inherit; }
   #nickname-menu .remember-account { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 14px; font-size: 13px; }
@@ -184,9 +187,16 @@
   .wall-plaques strong { display: block; line-height: 1.2; }
   .wall-points { margin-top: 5px; color: #ffe09f; font-weight: 700; font-variant-numeric: tabular-nums; }
   #chat-menu { width: min(390px, 92vw); }
-  .online-choices { display: grid; gap: 8px; }
-  .online-choices button { min-height: 44px; }
-  #online-safari { background: #f1ca87; color: #192436; }
+  #play-map-menu { width: min(540px, 94vw); max-height: 91dvh; padding: clamp(14px, 3vw, 24px); overflow: auto; }
+  #play-map-menu h2 { margin-bottom: 8px; }
+  #play-map-help, #play-map-status { margin: 8px 0; color: #f4d6a3; font-size: 13px; }
+  #play-map-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 178px), 1fr)); gap: 7px; border: 0; margin: 10px 0; padding: 0; text-align: left; }
+  #play-map-options label { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 7px; border: 1px solid #fff6df55; border-radius: 9px; background: #11231c; font-size: 14px; }
+  #play-map-options label:has(input:checked) { border-color: #f1ca87; background: #3f4934; }
+  #play-map-options label:has(input:disabled) { opacity: .5; }
+  #play-map-options input { accent-color: #f1ca87; }
+  #play-map-form button { min-height: 44px; }
+  #play-map-go { background: #f1ca87; color: #192436; }
   #chat-log { max-height: 30dvh; overflow: auto; padding-left: 20px; text-align: left; }
   #chat-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 7px 0; }
   #chat-choices button { padding: 6px; font-size: 13px; }
@@ -401,7 +411,7 @@
   <a href="../">← Arcade</a>
   <nav class="header-actions" aria-label="Game menu">
     <button id="guns-toggle" type="button" aria-haspopup="dialog" aria-controls="guns-menu">Shop</button>
-    <button id="play" type="button">Play</button>
+    <button id="play" type="button" aria-haspopup="dialog" aria-controls="play-map-menu">Play</button>
     <button id="map-toggle" type="button" aria-controls="map-view" aria-pressed="false">Map</button>
   </nav>
   <div class="header-end">
@@ -413,7 +423,7 @@
 <div class="trail-hud">
   <canvas id="mini-map" width="160" height="160" role="img" aria-label="Mini-map of nearby terrain with an arrow showing your direction" hidden></canvas>
   <div class="online-controls">
-    <button id="online-play" type="button" aria-haspopup="dialog">🔗 Play online</button>
+    <button id="online-play" type="button" aria-label="Play online" title="Play online" aria-haspopup="dialog" aria-controls="play-map-menu">🌐</button>
     <button id="accounts" type="button">Accounts</button>
     <button id="room-chat" type="button" hidden>Chat</button>
     <button id="wall-toggle" type="button">Trophy wall</button>
@@ -588,14 +598,15 @@
   <div id="chat-choices"></div>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
-<dialog id="online-menu" aria-labelledby="online-title">
-  <h2 id="online-title">Play online</h2>
-  <p>Host a room or join with a four-letter code. Up to four players.</p>
-  <div class="online-choices">
-    <button id="online-safari" type="button" autofocus>Safari Lake</button>
-    <button id="online-current" type="button">Play this map</button>
+<dialog id="play-map-menu" aria-labelledby="play-map-title">
+  <h2 id="play-map-title">Choose a map</h2>
+  <p id="play-map-help" hidden></p>
+  <form id="play-map-form">
+    <fieldset id="play-map-options" aria-label="Maps"></fieldset>
+    <p id="play-map-status" role="status" hidden></p>
+    <button id="play-map-go" type="submit">Play</button>
     <button class="dialog-close" type="button">Back</button>
-  </div>
+  </form>
 </dialog>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -3795,8 +3806,15 @@ function start() {
   const tagsMenu = document.querySelector('#tags-menu');
   const wallMenu = document.querySelector('#wall-menu');
   const chatMenu = document.querySelector('#chat-menu');
-  const onlineMenu = document.querySelector('#online-menu');
-  const extraDialogs = [tagsMenu, wallMenu, chatMenu, onlineMenu];
+  const playMapMenu = document.querySelector('#play-map-menu');
+  const playMapForm = document.querySelector('#play-map-form');
+  const playMapTitle = document.querySelector('#play-map-title');
+  const playMapHelp = document.querySelector('#play-map-help');
+  const playMapOptions = document.querySelector('#play-map-options');
+  const playMapStatus = document.querySelector('#play-map-status');
+  const playMapGo = document.querySelector('#play-map-go');
+  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu];
+  let pickingOnlineMap = false;
   const boatButton = document.querySelector('#boat-toggle');
   const hungerBar = document.querySelector('#hunger-bar');
   const healthBar = document.querySelector('#health-bar');
@@ -4132,16 +4150,70 @@ function start() {
     syncStance();
   }
 
-  playButton.addEventListener('click', () => {
+  const playMapChoices = Object.entries(mapNames).map(([id, name]) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'play-map';
+    input.value = id;
+    input.addEventListener('change', syncPlayMapChoice);
+    label.append(input, document.createTextNode(name));
+    playMapOptions.append(label);
+    return input;
+  });
+
+  function showPlayMapStatus(message = '') {
+    showText(playMapStatus, message);
+    playMapStatus.hidden = !message;
+  }
+
+  function syncPlayMapChoice() {
+    const destination = playMapChoices.find(input => input.checked)?.value;
+    const needsPass = destination === 'trophy-reserve' && !supplies.reservePass;
+    playMapGo.textContent = needsPass && destination !== mapId ? 'Buy pass & play' : pickingOnlineMap ? 'Open online room' : 'Play';
+    showPlayMapStatus(needsPass ? `One-time Trophy Reserve pass · ${reservePrice.toLocaleString()} coins` : '');
+  }
+
+  function openPlayMapPicker(onlineMode) {
+    pickingOnlineMap = onlineMode;
+    playMapTitle.textContent = onlineMode ? 'Choose an online map' : 'Choose a map';
+    playMapHelp.hidden = !onlineMode && !online;
+    playMapHelp.textContent = onlineMode ? 'Up to four players. Host a room or join with a four-letter code.'
+      : online ? 'Leave your online room to switch maps.' : '';
+    const destination = onlineMode && !savanna ? 'safari-room' : mapId;
+    for (const input of playMapChoices) {
+      input.checked = input.value === destination;
+      input.disabled = Boolean(online && input.value !== mapId);
+    }
+    syncPlayMapChoice();
+    openExtra(playMapMenu);
+    playMapChoices.find(input => input.checked)?.focus();
+  }
+
+  playButton.addEventListener('click', () => openPlayMapPicker(false));
+  playMapForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const destination = playMapChoices.find(input => input.checked && !input.disabled)?.value;
+    if (!destination) return;
+    if (destination !== mapId) {
+      travelToMap(destination, { openRoom: pickingOnlineMap, report: showPlayMapStatus });
+      return;
+    }
+    playMapMenu.close();
+    if (pickingOnlineMap) openOnlineLobby();
+    else playCurrentMap();
+  });
+
+  function playCurrentMap() {
     if (!canEnterReserve()) return;
-    if (!guestOnline()) resetPlayerAtCamp();
+    if (!online) resetPlayerAtCamp();
     showingAnimals = false;
     showingMap = false;
     syncView();
     if (guestOnline()) return;
     captureMouse();
     startFieldAudio();
-  });
+  }
 
   viewButton.addEventListener('click', () => {
     if (showingAnimals && !canEnterReserve()) return;
@@ -4168,17 +4240,21 @@ function start() {
     travelToMap(mapDestination.value);
   });
 
-  function travelToMap(destination, openRoom = false) {
+  function showTravelStatus(message) {
+    travelStatus.textContent = message;
+    travelStatus.hidden = false;
+  }
+
+  function travelToMap(destination, { openRoom = false, report = showTravelStatus } = {}) {
     if (!Object.hasOwn(mapNames, destination) || destination === mapId) return;
     if (online || onlineButton.disabled) {
-      travelStatus.textContent = 'Leave online play before traveling.';
-      travelStatus.hidden = false;
+      report('Leave online play before traveling.');
       return;
     }
     const buyingPass = destination === 'trophy-reserve' && !supplies.reservePass;
     if (buyingPass && (!supplies.nickname || !canAfford(reservePrice))) {
-      travelStatus.textContent = `The Trophy Reserve pass costs ${reservePrice.toLocaleString()} coins. Sign in to buy it.`;
-      travelStatus.hidden = false;
+      const price = reservePrice.toLocaleString();
+      report(supplies.nickname ? `The Trophy Reserve pass costs ${price} coins.` : `Sign in to buy the ${price}-coin Trophy Reserve pass.`);
       return;
     }
     const previousCoins = supplies.coins;
@@ -4191,9 +4267,7 @@ function start() {
     } catch {
       supplies.coins = previousCoins;
       if (buyingPass) supplies.reservePass = false;
-      travelStatus.textContent = 'This browser blocked the travel save. Try Full screen to switch maps.';
-      travelStatus.hidden = false;
-      if (openRoom) showOnlineStatus(travelStatus.textContent);
+      report('This browser blocked the travel save. Try Full screen to switch maps.');
       return;
     }
     saveSupplies();
@@ -4387,7 +4461,7 @@ function start() {
     if (!session) return;
     online = null;
     session.link.close();
-    onlineButton.textContent = safariRoom ? '🔗 Join Safari online' : '🔗 Play online';
+    syncOnlineIcon();
     roomChatButton.hidden = otherWallsButton.hidden = true;
     if (chatMenu.open) chatMenu.close();
     if (wallMenu.open) refreshWallSources();
@@ -4574,7 +4648,7 @@ function start() {
     const nickname = cleanNickname(travel.supplies.nickname);
     activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
     showingAnimals = trophyReserve && !supplies.reservePass;
-    openRoomAfterTravel = safariRoom && travel.openRoom === true;
+    openRoomAfterTravel = travel.openRoom === true && (!trophyReserve || supplies.reservePass);
     return true;
   }
 
@@ -4584,17 +4658,15 @@ function start() {
       return;
     }
     if (onlineButton.disabled) return;
-    if (safariRoom) openOnlineLobby();
-    else openExtra(onlineMenu);
+    openPlayMapPicker(true);
   });
-  document.querySelector('#online-safari').addEventListener('click', () => {
-    onlineMenu.close();
-    travelToMap('safari-room', true);
-  });
-  document.querySelector('#online-current').addEventListener('click', () => {
-    onlineMenu.close();
-    openOnlineLobby();
-  });
+
+  function syncOnlineIcon() {
+    const label = online ? 'Leave online room' : 'Play online';
+    onlineButton.dataset.connected = String(Boolean(online));
+    onlineButton.setAttribute('aria-label', label);
+    onlineButton.title = label;
+  }
 
   async function openOnlineLobby() {
     if (onlineButton.disabled || !canEnterReserve()) return;
@@ -4630,7 +4702,7 @@ function start() {
       if (!link.isHost) player.x += 4;
       showingAnimals = showingMap = false;
       syncView();
-      onlineButton.textContent = 'Leave online';
+      syncOnlineIcon();
       showOnlineStatus('Connected to the hunting room.');
     } catch {
       showOnlineStatus('Couldn’t connect. Try again together.');
@@ -7516,7 +7588,7 @@ function start() {
     creature.drinkPose = 1;
   }
   if (!resumeMapTravel() && !resumeRememberedAccount()) startGuest();
-  if (safariRoom) onlineButton.textContent = '🔗 Join Safari online';
+  syncOnlineIcon();
   syncView();
   draw();
   if (openRoomAfterTravel) requestAnimationFrame(openOnlineLobby);
