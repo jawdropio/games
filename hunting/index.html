@@ -580,7 +580,7 @@
 </dialog>
 <dialog id="backpack" aria-labelledby="backpack-title">
   <h2 id="backpack-title">🎒 Backpack</h2>
-  <p id="backpack-empty">Your backpack is empty. Walk up to a gold crate to collect it.</p>
+  <p id="backpack-empty">Your backpack is empty. Walk up to a fallen animal to collect a trophy.</p>
   <ul id="backpack-items" aria-label="Collected trophies" hidden></ul>
   <button id="backpack-close" type="button" autofocus>Close</button>
 </dialog>
@@ -774,6 +774,7 @@ function start() {
     uniform mediump float uStorm, uTime;
     uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale, uDrink;
     uniform vec3 uStride;
+    uniform mediump float uFallRoll;
     uniform vec3 uAnimalPosition, uSceneryOffset;
     uniform float uPropScaleY, uPropBaseY, uSceneryYaw;
     varying mediump vec3 vColor;
@@ -807,6 +808,12 @@ function start() {
         float drinkWeight = smoothstep(.18, 1.02, aPosition.x) * smoothstep(.48, 1.10, aPosition.y);
         if (uDrink < 0.) drinkWeight = smoothstep(1.74, 2.20, aPosition.x) * (1. - smoothstep(1., 1.9, aPosition.y));
         position.y -= min(max(0., position.y - .10), abs(uDrink) * drinkWeight);
+        if (abs(uFallRoll) > .0001) {
+          float rollSin = sin(uFallRoll), rollCos = cos(uFallRoll);
+          mat2 roll = mat2(rollCos, rollSin, -rollSin, rollCos);
+          position.yz = roll * position.yz;
+          vNormal.yz = roll * vNormal.yz;
+        }
         float s = sin(uTurn), c = cos(uTurn);
         mat2 rotation = mat2(c, s, -s, c);
         position.xz = rotation * position.xz;
@@ -834,6 +841,7 @@ function start() {
     varying vec3 vGrainPosition;
     varying vec2 vAnimalTorso;
     uniform float uWildlifeShade, uHeatScope, uThermalVitals;
+    uniform mediump float uFallRoll;
     uniform vec4 uVitalsFrame;
     ${fogShader}
     float grainHash(vec3 p) {
@@ -915,7 +923,8 @@ function start() {
             warm = mix(warm, vec3(.08, .91, 1.), lungs * .96);
             warm = mix(warm, vec3(1., .20, .51), heart);
           }
-          gl_FragColor = vec4(mix(warm, cold, smoothstep(72., 134., distanceFromEye) * .54), uOpacity);
+          float cool = max(smoothstep(72., 134., distanceFromEye) * .54, smoothstep(.1, 1.5, abs(uFallRoll)) * .82);
+          gl_FragColor = vec4(mix(warm, cold, cool), uOpacity);
         } else {
           gl_FragColor = vec4(mix(cold, vec3(.13, .16, .20), fog), uOpacity);
         }
@@ -955,7 +964,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -3408,7 +3417,9 @@ function start() {
   }
   const hitEffects = {
     head: { label: 'Head hit', multiplier: 1.65 },
-    heart: { label: 'Heart hit', multiplier: 1.7 },
+    brain: { label: 'Brain hit', instant: true },
+    heart: { label: 'Heart hit', instant: true },
+    lungs: { label: 'Lung hit', instant: true },
     leg: { label: 'Leg hit', multiplier: .60 },
     body: { label: 'Body hit', multiplier: 1 },
     rear: { label: 'Rear hit', multiplier: .25 }
@@ -3478,7 +3489,7 @@ function start() {
     { key: 'camo', name: 'Camo', price: 1_200, description: 'Animals have to get 30% closer to spot you on foot.' },
     { key: 'lightPack', name: 'Light pack', price: 1_600, description: 'Move 15% faster on foot.' },
     { key: 'paddedJacket', name: 'Padded jacket', price: 2_000, description: 'Take about 30% less damage from animals.' },
-    { key: 'trophyCompass', name: 'Trophy compass', price: 1_000, description: 'A gold diamond on the mini-map leads to the nearest trophy crate.' },
+    { key: 'trophyCompass', name: 'Trophy compass', price: 1_000, description: 'A gold diamond on the mini-map leads to the nearest fallen animal.' },
     { key: 'opScope', name: 'OP scope', price: 50_000, description: 'Thermal rifle scope with heart and lung highlights, range, damage, and one-shot predictions.' },
     { key: 'motorcycle', name: 'Motorcycle', price: 400_000, description: 'Press B to ride around the northern maps.' }
   ];
@@ -3756,17 +3767,14 @@ function start() {
   const tracerMesh = buildProp(() => {
     box(-.05, -.05, -.05, .05, .05, .05, [1, .87, .42]);
   });
-  const dropMesh = buildProp(() => {
-    box(-.43, .04, -.33, .43, .54, .33, [.65, .37, .13]);
-    box(-.46, .46, -.36, .46, .61, .36, [.96, .70, .25]);
-    for (const x of [-.30, .22]) {
-      box(x, .04, -.37, x + .08, .63, .37, [.26, .23, .16]);
-    }
+  const trophyMarker = buildProp(() => {
     const marker = [[.23, 1.25, 0], [0, 1.25, .23], [-.23, 1.25, 0], [0, 1.25, -.23]];
     cap(marker, [0, 1.53, 0], [1, .94, .51]);
     cap(marker, [0, .97, 0], [1, .79, .29], true);
   });
   const drops = new Map();
+  const fallDuration = .55;
+  const fallFloorCache = new WeakMap();
   const pickupRange = 3;
   let nextDropId = 1;
 
@@ -4808,7 +4816,10 @@ function start() {
       }
       if (message.type === 'pickup' && friend.name && session.clock - friend.lastInput < .6) {
         const drop = takeDrop(message.id, friend);
-        if (drop) link.send({ type: 'collected', ...drop }, from);
+        if (drop) {
+          const { id, name, coins, points, rating } = drop;
+          link.send({ type: 'collected', id, name, coins, points, rating }, from);
+        }
       }
       return;
     }
@@ -4868,12 +4879,7 @@ function start() {
     }
     daylight = message.light;
     herdPresent = message.herd === true;
-    drops.clear();
-    for (const row of Array.isArray(message.drops) ? message.drops : []) {
-      if (!Array.isArray(row) || row.length !== 3) continue;
-      const [id, x, z] = row;
-      if (Number.isSafeInteger(id) && Number.isFinite(x) && Number.isFinite(z)) drops.set(id, { id, x, z });
-    }
+    syncOnlineDrops(message.drops);
     for (const [index, creature] of wildlife.entries()) {
       const row = message.animals[index];
       if (!Array.isArray(row) || row.length < 5 || row.length > 8 || !row.every(Number.isFinite)) continue;
@@ -5258,7 +5264,7 @@ function start() {
     }
     const { creature, distance, region } = target;
     const outOfRange = distance >= shotRange(weapon);
-    const damage = outOfRange ? 0 : shotDamage(weapon.damage, region);
+    const damage = outOfRange ? 0 : shotDamage(weapon.damage, region, creature.endurance);
     const outcome = outOfRange ? 'Out of range' : damage >= creature.endurance ? 'One-shot knockout' : 'Will survive';
     showText(scopeReadout, `${heading}\n${creature.animal.name} · ${distance.toFixed(1)} m\n${damage} damage · ${outcome}`);
   }
@@ -5611,7 +5617,9 @@ function start() {
 
   function pickupDistance(drop, collector) {
     if (collector.level || collector.stairs || collector.stand) return Infinity;
-    return Math.hypot(collector.x - drop.x, collector.z - drop.z);
+    if (drop.fall && drop.fall.time < fallDuration) return Infinity;
+    const extraReach = Math.max(0, (drop.fall?.scale ?? .9) - .9) * 1.8;
+    return Math.max(0, Math.hypot(collector.x - drop.x, collector.z - drop.z) - extraReach);
   }
 
   function nearbyDrop() {
@@ -5662,6 +5670,65 @@ function start() {
     }
     saveSupplies();
     if (inField()) tellPlayer(`${name} packed! +${coins} coins · +${points} pts`);
+  }
+
+  function syncOnlineDrops(rows) {
+    const seen = new Set();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (!Array.isArray(row) || (row.length !== 3 && row.length !== 8) || !row.every(Number.isFinite)) continue;
+      const [id, x, z, index, yaw, time, points, drink] = row;
+      if (!Number.isSafeInteger(id)) continue;
+      seen.add(id);
+      const existing = drops.get(id);
+      if (existing) {
+        if (existing.fall && Number.isFinite(time)) existing.fall.time = Math.max(existing.fall.time, clamp(time, 0, fallDuration));
+        continue;
+      }
+      const creature = wildlife[index];
+      let fall = null;
+      if (creature) {
+        const range = creature.animal.antlerRange;
+        const antlers = range ? clamp(Math.round(points), ...range) : creature.animal.antlerPoints;
+        const appearance = { animal: creature.animal };
+        rollAntlers(appearance, antlers);
+        fall = { model: appearance.model, yaw, time: clamp(time, 0, fallDuration), scale: creature.scale, drink };
+      }
+      drops.set(id, { id, x, z, fall });
+    }
+    for (const id of drops.keys()) if (!seen.has(id)) drops.delete(id);
+  }
+
+  function fallGroundOffset(model, side, progress) {
+    let sides = fallFloorCache.get(model);
+    if (!sides) {
+      sides = new Map();
+      fallFloorCache.set(model, sides);
+    }
+    let heights = sides.get(side);
+    if (!heights) {
+      heights = new Float32Array(13).fill(Infinity);
+      for (let sample = 0; sample < heights.length; sample++) {
+        const roll = side * Math.PI / 2 * sample / (heights.length - 1);
+        const c = Math.cos(roll), s = Math.sin(roll);
+        for (let i = 0; i < model.mesh.length; i += 9) {
+          heights[sample] = Math.min(heights[sample], model.mesh[i + 1] * c - model.mesh[i + 2] * s);
+        }
+      }
+      sides.set(side, heights);
+    }
+    const angle = progress * (heights.length - 1);
+    const sample = Math.floor(angle);
+    return -mix(heights[sample], heights[Math.min(sample + 1, heights.length - 1)], angle - sample);
+  }
+
+  function fallPose(drop) {
+    const side = drop.id % 2 ? -1 : 1;
+    const progress = reducedMotion.matches ? 1 : smoothStep(0, fallDuration, drop.fall.time);
+    return {
+      roll: side * Math.PI / 2 * progress,
+      lift: fallGroundOffset(drop.fall.model, side, progress) * drop.fall.scale,
+      drink: drop.fall.drink * (1 - progress)
+    };
   }
 
   function pickUpTrophy() {
@@ -5854,7 +5921,7 @@ function start() {
     const specimen = supplies.specimens[wallChoices.value];
     wallMount.disabled = !specimen;
     if (!specimen) {
-      wallCompare.textContent = 'Collect a trophy crate to get a mount.';
+      wallCompare.textContent = 'Collect a trophy from a fallen animal to get a mount.';
       wallMount.textContent = 'Mount trophy';
       return;
     }
@@ -6818,7 +6885,7 @@ function start() {
       const dx = goalX - creature.x, dz = goalZ - creature.z;
       if (!panicked && Math.hypot(dx, dz) < (chasing ? 1.5 : .35)) continue;
       const runSpeed = creature.animal.speed / 3.6;
-      const speed = runSpeed * (panicked ? 1 : chasing ? .76 : .13) * (creature.legInjury ? .55 : 1);
+      const speed = runSpeed * (panicked ? 1 : chasing ? .76 : .13) * woundedSpeedFactor(creature);
       const yaw = panicked ? escapeHeading(creature, step, speed, mountainPatrol) : Math.atan2(dz, dx);
       const x = creature.x + Math.cos(yaw) * speed * step;
       const z = creature.z + Math.sin(yaw) * speed * step;
@@ -6908,8 +6975,14 @@ function start() {
     return null;
   }
 
-  function shotDamage(baseDamage, region) {
-    return Math.round(baseDamage * hitEffects[region].multiplier);
+  function woundedSpeedFactor(creature) {
+    const injury = creature.endurance < creature.strength ? mix(.59, .82, creature.endurance / creature.strength) : 1;
+    return injury * (creature.legInjury ? .72 : 1);
+  }
+
+  function shotDamage(baseDamage, region, endurance) {
+    const effect = hitEffects[region];
+    return effect.instant ? endurance : Math.round(baseDamage * effect.multiplier);
   }
 
   function resolveShot(eye, aim, weapon) {
@@ -6919,18 +6992,22 @@ function start() {
     if (hit) {
       const { creature: target, region } = hit;
       const { label } = hitEffects[region];
-      const damage = shotDamage(baseDamage, region);
+      const damage = shotDamage(baseDamage, region, target.endurance);
       target.endurance -= damage;
       if (target.endurance > 0) {
         if (region === 'leg') target.legInjury = true;
         startFleeing(target, 8, eye[0], eye[2]);
-        return { hit: true, text: `${target.animal.name} · ${label} · −${damage} HP · ${region === 'leg' ? 'Runs slower' : 'Bolted!'}` };
+        return { hit: true, text: `${target.animal.name} · ${label} · −${damage} HP · Wounded and slower` };
       }
       const id = nextDropId++;
       drops.set(id, {
         id, x: target.x, z: target.z, name: target.animal.name,
         coins: animalCoins(target.animal, target.antlerPoints), points: target.animal.points,
-        rating: target.animal.points + Math.round(target.scale * 100) + (target.antlerPoints ?? 0) * 12
+        rating: target.animal.points + Math.round(target.scale * 100) + (target.antlerPoints ?? 0) * 12,
+        fall: {
+          index: wildlife.indexOf(target), model: target.model, scale: target.scale, yaw: target.yaw,
+          drink: drinkDepth(target), antlers: target.antlerPoints ?? 0, time: 0
+        }
       });
       target.respawn = target.animal.species ? 105 : 35;
       target.x = target.homeX;
@@ -6941,7 +7018,7 @@ function start() {
       target.drinkTime = target.drinkPose = 0;
       target.legInjury = false;
       target.endurance = target.strength;
-      return { hit: true, text: `${target.animal.name} dropped a trophy! Look for the gold crate.` };
+      return { hit: true, text: `${target.animal.name} · ${label} · Down! Walk up to collect.` };
     }
     const startled = startleOnMiss(eye, aim, range, equipment[kind].supply === 'ammo');
     return { hit: false, text: startled ? 'Missed · Nearby animals bolted!' : 'Missed' };
@@ -7052,12 +7129,25 @@ function start() {
     return drink * smoothStep(.18, 1.02, x) * smoothStep(.48, 1.10, y);
   }
 
+  function thermalVitalsFrame(animal) {
+    const [, chestY, width, height] = animalHitRegions.get(animal.build).heart;
+    return [animal.center[0] + .16, chestY, width * 1.40, height * 1.12];
+  }
+
   function animalHitRegion(animal, x, y, drink = 0) {
-    const { head, leg, rear, heart } = animalHitRegions.get(animal.build);
-    if (x >= head[0] && y >= Math.max(.10, head[1] - drinkLowering(x, head[1], drink))) return 'head';
+    const { head, leg, rear } = animalHitRegions.get(animal.build);
+    const headY = Math.max(.10, head[1] - drinkLowering(x, head[1], drink));
+    if (x >= head[0] && y >= headY) {
+      return x <= head[0] + .55 && y >= headY + .13 && y <= headY + .78 ? 'brain' : 'head';
+    }
     if (y < leg) return 'leg';
-    const dx = (x - heart[0]) / heart[2], dy = (y - heart[1]) / heart[3];
-    if (dx * dx + dy * dy <= 1) return 'heart';
+    const [cx, cy, width, height] = thermalVitalsFrame(animal);
+    const dx = (x - cx) / width, dy = (y - cy) / height;
+    const heartX = (dx - .40) * 2.5, heartY = (dy + .31) * 3.5;
+    const heartEdge = heartX ** 2 + heartY ** 2 - 1;
+    if (heartEdge ** 3 <= heartX ** 2 * heartY ** 3) return 'heart';
+    const lungX = (Math.abs(dx + .30) - .30) * 4.6, lungY = (dy - .10) * 2.1;
+    if (lungX ** 2 + lungY ** 2 <= 1) return 'lungs';
     if (x < rear) return 'rear';
     return 'body';
   }
@@ -7272,7 +7362,8 @@ function start() {
       }
       link.send({
         type: 'world', map: mapId, peers, light: daylight, herd: herdPresent,
-        drops: Array.from(drops.values(), ({ id, x, z }) => [id, x, z]),
+        drops: Array.from(drops.values(), ({ id, x, z, fall }) => fall
+          ? [id, x, z, fall.index, fall.yaw, fall.time, fall.antlers, fall.drink] : [id, x, z]),
         animals: wildlife.map(animal => [animal.x, animal.z, animal.yaw, animal.moving ? animal.gait : -1,
           animal.respawn > 0 ? -1 : animal.antlerPoints ?? 0, Math.round(animal.drinkPose * 12),
           Math.round(animal.pace * 20) / 20, animal.endurance])
@@ -7292,6 +7383,18 @@ function start() {
     const progress = clamp((time - delay) / duration, 0, 1);
     if (site.packing) return progress * progress * (3 - 2 * progress);
     return 1 + 2.3 * (progress - 1) ** 3 + 1.3 * (progress - 1) ** 2;
+  }
+
+  function drawAnimalModel(scene, model, x, floor, z, scale, yaw) {
+    const { buffer, stageVertices, vertexCount } = model;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 36, 0);
+    gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 36, 12);
+    gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, 36, 24);
+    gl.uniform3f(scene.uniforms.uAnimalPosition, x, floor, z);
+    gl.uniform1f(scene.uniforms.uAnimalScale, scale);
+    gl.uniform1f(scene.uniforms.uTurn, yaw);
+    gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
   }
 
   function draw() {
@@ -7514,14 +7617,15 @@ function start() {
         }
       }
       if (drops.size) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, dropMesh.buffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, trophyMarker.buffer);
         gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
         gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
-        for (const { x, z } of drops.values()) {
-          const y = Math.max(ground(x, z), waterSurface(x, z));
+        for (const { x, z, fall } of drops.values()) {
+          if (fall && fall.time < fallDuration) continue;
+          const y = Math.max(ground(x, z), waterSurface(x, z)) + Math.max(0, (fall?.scale ?? 1) - 1);
           if (!visible(x, y + .8, z, 1.3, 110)) continue;
           gl.uniform3f(uniforms.uSceneryOffset, x, y, z);
-          gl.drawArrays(gl.TRIANGLES, 0, dropMesh.count);
+          gl.drawArrays(gl.TRIANGLES, 0, trophyMarker.count);
         }
         gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
       }
@@ -7562,6 +7666,7 @@ function start() {
       }
       gl.uniform1f(scene.uniforms.uWildlife, 1);
       gl.uniform1f(scene.uniforms.uWildlifeShade, 1);
+      gl.uniform1f(scene.uniforms.uFallRoll, 0);
       gl.enableVertexAttribArray(scene.normal);
       const animalRange = zoomAmount() >= 4 ? 122 : 78;
       for (const creature of wildlife) {
@@ -7569,22 +7674,29 @@ function start() {
         const scale = creature.scale;
         const floor = ground(creature.x, creature.z);
         if (!visible(creature.x, floor + scale, creature.z, creature.model.hitRadius * scale, animalRange)) continue;
-        const { buffer, stageVertices, vertexCount } = creature.model;
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 36, 0);
-        gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 36, 12);
-        gl.vertexAttribPointer(scene.normal, 3, gl.FLOAT, false, 36, 24);
-        gl.uniform3f(scene.uniforms.uAnimalPosition, creature.x, floor, creature.z);
-        gl.uniform1f(scene.uniforms.uAnimalScale, scale);
         gl.uniform1f(scene.uniforms.uGait, creature.gait);
         gl.uniform3fv(scene.uniforms.uStride, animalStride(creature));
         if (thermalVitals) {
-          const [, chestY, width, height] = animalHitRegions.get(creature.animal.build).heart;
-          gl.uniform4f(scene.uniforms.uVitalsFrame, creature.animal.center[0] + .16, chestY, width * 1.40, height * 1.12);
+          gl.uniform4fv(scene.uniforms.uVitalsFrame, thermalVitalsFrame(creature.animal));
         }
         gl.uniform1f(scene.uniforms.uDrink, drinkDepth(creature));
-        gl.uniform1f(scene.uniforms.uTurn, creature.yaw);
-        gl.drawArrays(gl.TRIANGLES, stageVertices, vertexCount - stageVertices);
+        drawAnimalModel(scene, creature.model, creature.x, floor, creature.z, scale, creature.yaw);
+      }
+      if (drops.size) {
+        gl.uniform1f(scene.uniforms.uThermalVitals, 0);
+        gl.uniform1f(scene.uniforms.uGait, 0);
+        gl.uniform3f(scene.uniforms.uStride, 1, 0, 0);
+        for (const drop of drops.values()) {
+          const { x, z, fall } = drop;
+          if (!fall) continue;
+          const floor = Math.max(ground(x, z), waterSurface(x, z));
+          if (!visible(x, floor + fall.scale, z, fall.model.hitRadius * fall.scale, animalRange)) continue;
+          const { roll, lift, drink } = fallPose(drop);
+          gl.uniform1f(scene.uniforms.uFallRoll, roll);
+          gl.uniform1f(scene.uniforms.uDrink, drink);
+          drawAnimalModel(scene, fall.model, x, floor + lift, z, fall.scale, fall.yaw);
+        }
+        gl.uniform1f(scene.uniforms.uFallRoll, 0);
       }
       gl.disableVertexAttribArray(scene.normal);
       if (nearLodge) {
@@ -7663,6 +7775,9 @@ function start() {
     const advanced = accumulated >= step;
     while (accumulated >= step) {
       if (!covered) update(step);
+      for (const { fall } of drops.values()) {
+        if (fall && fall.time < fallDuration) fall.time = Math.min(fallDuration, fall.time + step);
+      }
       if (online) updateOnline(step, covered);
       accumulated -= step;
     }
