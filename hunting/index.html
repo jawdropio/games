@@ -116,6 +116,7 @@
   #online-play[data-connected="true"] { border-color: #a5e0b6; background: #335745; }
   body[data-touch="true"] #online-play { min-width: 44px; min-height: 44px; }
   #online-status { max-width: 43vw; margin: 4px 0 0; padding: 4px 7px; border-radius: 6px; background: #192e27ed; font-size: 12px; }
+  #room-players { max-width: min(44vw, 240px); margin: 4px 0 0; padding: 5px 8px; border: 1px solid #83dae377; border-radius: 7px; background: #162b26ed; color: #baf5ff; font-size: 12px; line-height: 1.4; white-space: pre-line; }
   #nickname-menu input { width: 100%; padding: 8px; margin: 8px 0 12px; border-radius: 6px; font: inherit; }
   #nickname-menu .remember-account { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 14px; font-size: 13px; }
   #nickname-menu #remember-account { width: 18px; height: 18px; margin: 0; accent-color: #f1ca87; }
@@ -440,6 +441,7 @@
     <button id="wall-toggle" type="button">Trophy wall</button>
     <button id="other-walls" type="button" hidden>View other trophy walls</button>
     <p id="online-status" role="status" hidden></p>
+    <p id="room-players" aria-label="Other players and directions" hidden></p>
   </div>
   <aside class="sound-tracker" aria-label="Sound tracker" hidden>
     <div class="sound-heading"><strong>Your noise</strong><span id="noise-value">0 / 100</span></div>
@@ -2433,8 +2435,8 @@ function start() {
   const campReach = 7;
   const campSetupTime = 1.05;
   const campPackTime = .65;
-  const dayDuration = 520;
-  const nightDuration = 220;
+  const dayDuration = 800;
+  const nightDuration = 440;
 
   function buildCampTent(x, z, { cloth, shade }) {
     const y = ground(x, z) + .06;
@@ -3868,6 +3870,7 @@ function start() {
   const foodButton = document.querySelector('#trail-food');
   const accountsButton = document.querySelector('#accounts');
   const onlineStatus = document.querySelector('#online-status');
+  const roomPlayers = document.querySelector('#room-players');
   const nicknameMenu = document.querySelector('#nickname-menu');
   const nicknameInput = document.querySelector('#nickname');
   const coinCodeInput = document.querySelector('#coin-code');
@@ -4178,6 +4181,8 @@ function start() {
     removeStand();
     Object.assign(player, campStart);
     player.boat = false;
+    player.jeepDriver = '';
+    player.protectedUntil = 0;
     riding = savanna;
     parkedJeep = null;
     bikeSpeed = bikeLean = 0;
@@ -4510,6 +4515,12 @@ function start() {
     session.link.close();
     syncOnlineIcon();
     roomChatButton.hidden = otherWallsButton.hidden = true;
+    roomPlayers.hidden = true;
+    if (player.jeepDriver) {
+      player.jeepDriver = '';
+      riding = false;
+      syncScope();
+    }
     if (chatMenu.open) chatMenu.close();
     if (wallMenu.open) refreshWallSources();
     accountsButton.hidden = false;
@@ -4530,6 +4541,7 @@ function start() {
       else Object.assign(player, campStart);
       syncView();
     }
+    syncScope();
     showOnlineStatus(message);
   }
 
@@ -4741,6 +4753,7 @@ function start() {
       link.on('leave', id => {
         if (online !== session) return;
         const name = session.friends.get(id)?.name || 'A player';
+        unloadJeep(id);
         session.friends.delete(id);
         session.walls.delete(id);
         link.send({ type: 'wall-left', id });
@@ -4749,7 +4762,10 @@ function start() {
       });
       link.on('close', () => { if (online === session) endOnline('The host left the hunt.'); });
       resetPlayerAtCamp();
-      if (!link.isHost) player.x += 4;
+      if (!link.isHost) {
+        player.x += 4;
+        riding = false;
+      }
       showingAnimals = showingMap = false;
       syncView();
       syncOnlineIcon();
@@ -4772,8 +4788,9 @@ function start() {
       let friend = session.friends.get(from);
       if (message.type === 'input' && [message.forward, message.strafe, message.yaw, message.pitch].every(Number.isFinite)) {
         if (!friend) {
-          friend = { ...campStart, name: '', x: campStart.x + 4 + (session.friends.size * 3), noise: 0, cooldown: 0,
-            eyeHeight: savanna ? jeepEyeHeight : 1.66, boat: false };
+          const spawnX = campStart.x + 4 + session.friends.size * 3;
+          friend = { ...campStart, name: '', x: spawnX, spawnX, noise: 0, cooldown: 0,
+            eyeHeight: 1.66, boat: false, riding: false, jeepDriver: '', hp: 100 };
           session.friends.set(from, friend);
           publishWall(from);
         }
@@ -4781,7 +4798,6 @@ function start() {
         friend.strafe = clamp(message.strafe, -1, 1);
         friend.yaw = message.yaw % (2 * Math.PI);
         friend.pitch = clamp(message.pitch, -1.25, 1.25);
-        friend.riding = !friend.boat && savanna && message.atv === true;
         friend.quietBoots = message.quietBoots === true;
         friend.camo = message.camo === true;
         friend.lightPack = message.lightPack === true;
@@ -4790,6 +4806,10 @@ function start() {
         setFriendName(friend, message.name);
       }
       if (!friend) return;
+      if (message.type === 'jeep' && session.clock - (friend.lastJeep ?? -2) >= .4) {
+        friend.lastJeep = session.clock;
+        switchRoomJeep(from);
+      }
       if (message.type === 'chat' && session.clock - (friend.lastChat ?? -2) >= .7) {
         if (postChat(friend.name, message)) friend.lastChat = session.clock;
       }
@@ -4801,6 +4821,8 @@ function start() {
       }
       if (message.type === 'boat' && safariRoom && session.clock - (friend.lastBoat ?? -2) > .5 && switchBoat(friend)) {
         friend.lastBoat = session.clock;
+        friend.jeepDriver = '';
+        unloadJeep(from);
       }
       const shotGear = message.type === 'shot' && (message.gear === undefined
         ? gear.find(item => (item.kind ?? 'rifle') === message.kind)
@@ -4812,7 +4834,7 @@ function start() {
         friend.noise = Math.max(friend.noise, shotGear.noise);
         const eye = [friend.x, friend.boat ? lake.level + 1.6 : ground(friend.x, friend.z) + friend.eyeHeight, friend.z];
         const aim = cameraAim({ yaw: message.yaw % (2 * Math.PI), pitch: clamp(message.pitch, -1.25, 1.25) });
-        link.send({ type: 'result', ...resolveShot(eye, aim, shotGear) }, from);
+        link.send({ type: 'result', ...resolveShot(eye, aim, shotGear, from) }, from);
       }
       if (message.type === 'pickup' && friend.name && session.clock - friend.lastInput < .6) {
         const drop = takeDrop(message.id, friend);
@@ -4841,6 +4863,23 @@ function start() {
       applyShotResult(message);
       return;
     }
+    if (message.type === 'ride-message' && message.text === 'park') {
+      tellPlayer('Park beside clear ground to hop out.');
+      return;
+    }
+    if (message.type === 'player-hit') {
+      if (!Number.isFinite(message.hp)) return;
+      if (message.reset === true) {
+        health = hunger = 100;
+        snacks = 3;
+        tellPlayer(`${cleanNickname(message.name) || 'A player'} tagged you out. Back at camp!`);
+      } else {
+        health = Math.min(health, clamp(message.hp, 1, 100));
+        tellPlayer(`${cleanNickname(message.name) || 'A player'} hit you!`);
+      }
+      showSupplies();
+      return;
+    }
     if (message.type === 'collected') {
       if (drops.delete(message.id)) addTrophy(message);
       return;
@@ -4848,31 +4887,36 @@ function start() {
     if (message.type !== 'world' || !Array.isArray(message.animals) || !Array.isArray(message.peers) ||
         !Number.isFinite(message.light)) return;
     const peers = new Map();
-    for (const [id, name, x, z, y, yaw, mode, tag] of message.peers.filter(row => Array.isArray(row) && row.length === 8).slice(0, 4)) {
+    for (const [id, name, x, z, y, yaw, mode, tag, driverId] of message.peers.filter(row => Array.isArray(row) && row.length >= 8).slice(0, 4)) {
       if (typeof id !== 'string' || ![x, z, y, yaw].every(Number.isFinite)) continue;
       const boat = safariRoom && mode === 2;
+      const jeepDriver = savanna && mode === 3 && typeof driverId === 'string' ? driverId : '';
+      const inJeep = savanna && (mode === 1 || Boolean(jeepDriver));
       if (id === link.id) {
         const changedBoat = player.boat !== boat;
+        const changedJeep = player.jeepDriver !== jeepDriver || (savanna && riding !== inJeep);
         const gap = Math.hypot(x - player.x, z - player.z);
-        if (gap > 1.5 || changedBoat) Object.assign(player, { x, z });
+        if (gap > 1.5 || changedBoat || changedJeep || jeepDriver) Object.assign(player, { x, z });
         else if (gap > .06 && performance.now() - (session.lastMove ?? 0) > 150) {
           player.x = mix(player.x, x, .45);
           player.z = mix(player.z, z, .45);
         }
-        if (changedBoat) {
-          player.boat = boat;
-          player.yaw = yaw;
-          riding = false;
+        if (changedBoat || changedJeep) {
+          Object.assign(player, { boat, jeepDriver });
+          if (changedBoat) player.yaw = yaw;
+          riding = inJeep;
           syncScope();
-          if (inField()) tellPlayer(boat ? 'Boat boarded. Sail to the island dock.' : 'Back on shore.');
+          if (changedBoat && inField()) tellPlayer(boat ? 'Boat boarded. Sail to the island dock.' : 'Back on shore.');
+          else if (jeepDriver && inField()) tellPlayer('You’re riding in a friend’s jeep.');
         }
       } else {
         const friend = session.friends.get(id) ?? {};
-        Object.assign(friend, { name: cleanNickname(name), x, z, y, yaw, boat, riding: savanna && mode === 1, tag: validTag(tag) });
+        Object.assign(friend, { name: cleanNickname(name), x, z, y, yaw, boat, jeepDriver, riding: inJeep, tag: validTag(tag) });
         peers.set(id, friend);
       }
     }
     session.friends = peers;
+    syncRoomPlayers();
     if (!session.wallPublished && message.peers.some(row => row?.[0] === link.id)) {
       session.wallPublished = true;
       publishWall();
@@ -4908,6 +4952,21 @@ function start() {
       friend.name = name;
       showOnlineStatus(`Hunting with ${name}`);
     }
+  }
+
+  function syncRoomPlayers() {
+    const arrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    const lines = [];
+    for (const friend of online?.friends.values() ?? []) {
+      if (!friend.name) continue;
+      const dx = friend.x - player.x, dz = friend.z - player.z;
+      const distance = Math.hypot(dx, dz);
+      const direction = Math.atan2(dx, -dz) - player.yaw;
+      const arrow = arrows[(Math.round(direction / (Math.PI / 4)) % 8 + 8) % 8];
+      lines.push(distance < 3 ? `● ${friend.name} · Nearby` : `${arrow} ${friend.name} · ${Math.round(distance)} m`);
+    }
+    roomPlayers.hidden = lines.length === 0;
+    showText(roomPlayers, lines.join('\n'));
   }
 
   function refreshOnlineMap(session) {
@@ -5048,10 +5107,11 @@ function start() {
     motorcycleView.dataset.mode = savanna ? 'jeep' : 'bike';
     motorcycleButton.hidden = !savanna && (!supplies.motorcycle || !!guestOnline());
     standButton.hidden = pitchButton.hidden = riding || !!guestOnline();
-    nightButton.hidden = callButton.hidden = !!guestOnline();
+    nightButton.hidden = Boolean(online);
+    callButton.hidden = !!guestOnline();
     document.querySelector('#jump').hidden = riding || !!guestOnline();
     for (const { button } of Object.values(movementModes)) button.hidden = riding;
-    const rideAction = savanna ? (riding ? 'Hop out' : 'Call Jeep') : (riding ? 'Dismount' : 'Ride');
+    const rideAction = savanna ? (riding ? 'Hop out' : online ? 'Get in Jeep' : 'Call Jeep') : (riding ? 'Dismount' : 'Ride');
     motorcycleButton.textContent = touchMode.matches ? rideAction : `${rideAction} (B)`;
     motorcycleButton.setAttribute('aria-pressed', riding);
     const power = scopeZoom();
@@ -5080,6 +5140,11 @@ function start() {
 
   function toggleMotorcycle() {
     if (!inField() || player.boat || (!savanna && (!supplies.motorcycle || guestOnline()))) return;
+    if (savanna && online) {
+      if (guestOnline()) online.link.send({ type: 'jeep' });
+      else switchRoomJeep('host');
+      return;
+    }
     if (savanna) {
       if (riding) {
         const dx = 2.1 * Math.cos(player.yaw), dz = 2.1 * Math.sin(player.yaw);
@@ -5121,6 +5186,103 @@ function start() {
     showSupplies();
   }
   motorcycleButton.addEventListener('click', toggleMotorcycle);
+
+  function roomMembers() {
+    return [['host', player], ...online.friends];
+  }
+
+  function drivingJeep(id, walker) {
+    return savanna && !walker.jeepDriver && (id === 'host' ? riding : walker.riding);
+  }
+
+  function jeepExit(walker, yaw = walker.yaw, side = 1) {
+    const dx = 2.35 * Math.cos(yaw), dz = 2.35 * Math.sin(yaw);
+    return [side, -side].map(sign => ({ x: walker.x + dx * sign, z: walker.z + dz * sign }))
+      .find(point => canWalkOutside(point.x, point.z) && !Number.isFinite(waterSurface(point.x, point.z)));
+  }
+
+  function setRoomRide(id, walker, inJeep, driverId = '') {
+    walker.jeepDriver = driverId;
+    if (id !== 'host') {
+      walker.riding = inJeep;
+      return;
+    }
+    riding = inJeep;
+    stance = '';
+    scoped = binoculars = false;
+    syncStance();
+    syncScope();
+    showSupplies();
+  }
+
+  function unloadJeep(driverId) {
+    if (!online) return;
+    const driver = driverId === 'host' ? player : online.friends.get(driverId);
+    let side = 1;
+    for (const [id, walker] of roomMembers()) {
+      if (walker.jeepDriver !== driverId) continue;
+      const exit = jeepExit(walker, driver?.yaw ?? walker.yaw, side);
+      if (exit) Object.assign(walker, exit);
+      setRoomRide(id, walker, false);
+      side *= -1;
+    }
+  }
+
+  function switchRoomJeep(id) {
+    const walker = id === 'host' ? player : online.friends.get(id);
+    if (!savanna || !walker || walker.boat || walker.stand || walker.stairs || walker.level !== 0) return;
+    if (walker.jeepDriver || drivingJeep(id, walker)) {
+      const driver = walker.jeepDriver === 'host' ? player : online.friends.get(walker.jeepDriver);
+      const exit = jeepExit(walker, driver?.yaw ?? walker.yaw);
+      if (!exit) {
+        if (id === 'host') tellPlayer('Park beside clear ground to hop out.');
+        else online.link.send({ type: 'ride-message', text: 'park' }, id);
+        return;
+      }
+      if (drivingJeep(id, walker)) {
+        unloadJeep(id);
+        if (id === 'host') parkedJeep = { x: walker.x, z: walker.z, yaw: walker.yaw };
+      }
+      Object.assign(walker, exit);
+      setRoomRide(id, walker, false);
+      return;
+    }
+    const members = roomMembers();
+    let nearest = null, range = 6.5;
+    for (const [candidateId, candidate] of members) {
+      if (candidateId === id || !drivingJeep(candidateId, candidate)) continue;
+      if (members.filter(([, member]) => member.jeepDriver === candidateId).length >= 3) continue;
+      const distance = Math.hypot(walker.x - candidate.x, walker.z - candidate.z);
+      if (distance > range) continue;
+      nearest = candidateId;
+      range = distance;
+    }
+    if (nearest) {
+      setRoomRide(id, walker, true, nearest);
+      syncJeepPassengers();
+      if (id === 'host') tellPlayer('You’re riding in a friend’s jeep.');
+    } else if (canMoveVehicle(walker.x, walker.z)) {
+      if (id === 'host') parkedJeep = null;
+      setRoomRide(id, walker, true);
+    }
+  }
+
+  function syncJeepPassengers() {
+    const members = roomMembers();
+    for (const [driverId, driver] of members) {
+      if (!drivingJeep(driverId, driver)) continue;
+      let seat = 0;
+      const c = Math.cos(driver.yaw), s = Math.sin(driver.yaw);
+      for (const [, passenger] of members) {
+        if (passenger.jeepDriver !== driverId) continue;
+        const side = seat === 1 ? -.65 : .65;
+        const back = seat === 0 ? 0 : .80;
+        passenger.x = driver.x + c * side - s * back;
+        passenger.z = driver.z + s * side + c * back;
+        seat++;
+      }
+    }
+  }
 
   function syncStance() {
     for (const [name, mode] of Object.entries(movementModes)) mode.button.setAttribute('aria-pressed', stance === name);
@@ -5270,7 +5432,7 @@ function start() {
   }
 
   function toggleDaylight() {
-    if (!inField() || guestOnline()) return;
+    if (!inField() || online) return;
     const wasNight = nightAmount() > .5;
     daylight = wasNight ? .20 : .72;
     syncDaylight();
@@ -5288,6 +5450,11 @@ function start() {
     const label = nightAmount() > .5 ? 'Wait for day' : 'Wait for night';
     if (nightButton.textContent !== label) nightButton.textContent = label;
     syncBinocularLabel();
+  }
+
+  function advanceDaylight(step) {
+    daylight = (daylight + step / (daylight < .5 ? dayDuration : nightDuration)) % 1;
+    syncDaylight();
   }
 
   function playCall(call, strength, pan, reply = false) {
@@ -5575,7 +5742,7 @@ function start() {
     freeMouse();
     clearInput();
     restTime = 1.1;
-    sleepUntilMorning = atCamp || nightAmount() > .5;
+    sleepUntilMorning = !online && (atCamp || nightAmount() > .5);
     sleepShade.hidden = false;
     health = 100;
     hunger = 100;
@@ -6435,6 +6602,9 @@ function start() {
       if (player.level === 3 && !climbing && !lane
           && (Math.abs(x-tower.x) > 1.97 || z < tower.north-4.02 || z > tower.north-.13)) return false;
       const onBalcony = dx < balcony.half - .17 && z > doorZ-.38 && z < balcony.front-.17;
+      const leavingBalcony = player.level === 1 && player.z > doorZ && player.z <= balcony.front &&
+        Math.abs(player.x - doorX) <= balcony.half && z > doorZ && !onBalcony;
+      if (leavingBalcony) return false;
       if (player.level === 1 && !climbing && !lane && !inside && !onBalcony) return false;
       if ((player.level === 0 || player.level === 1) && inside) {
         if (dx > camp.halfWidth-.35 || dz < -camp.halfDepth+.35) return false;
@@ -6511,6 +6681,8 @@ function start() {
     if (guestOnline()) online.link.send({ type: 'boat' });
     else if (switchBoat(player)) {
       riding = false;
+      player.jeepDriver = '';
+      if (online) unloadJeep('host');
       scoped = binoculars = false;
       syncScope();
       tellPlayer(player.boat ? 'Boat boarded. Sail to the island dock.' : 'Back on shore.');
@@ -6828,6 +7000,7 @@ function start() {
         health = Math.max(0, health - animalStrikeDamage(charge ?? (pack ? 14 : 30)));
         creature.strike = 1.25;
         if (health === 0) {
+          if (online) unloadJeep('host');
           if (savanna) resetPlayerAtCamp();
           else {
             Object.assign(player, campStart);
@@ -6943,7 +7116,7 @@ function start() {
     }
   }
 
-  function aimSegment(eye, aim, range) {
+  function aimSegment(eye, aim, range, players) {
     let nearest = range;
     let target = null;
     for (const creature of wildlife) {
@@ -6954,6 +7127,17 @@ function start() {
         target = { creature, ...hit };
       }
     }
+    for (const playerTarget of players) {
+      const offset = playerTarget.center.map((value, index) => value - eye[index]);
+      const along = offset.reduce((sum, value, index) => sum + value * aim[index], 0);
+      const squared = offset.reduce((sum, value) => sum + value * value, 0) - along * along;
+      const reach = playerTarget.radius ** 2 - squared;
+      if (reach < 0) continue;
+      const distance = along - Math.sqrt(reach);
+      if (distance <= .05 || distance >= nearest) continue;
+      nearest = distance;
+      target = { playerTarget, distance };
+    }
     return { target, blocked: !clearView(eye, aim, nearest) };
   }
 
@@ -6961,18 +7145,22 @@ function start() {
     return [eye[0] + aim[0] * distance, eye[1] + aim[1] * distance - shotDrop * distance * distance, eye[2] + aim[2] * distance];
   }
 
-  function aimedAnimal(eye, aim, range) {
+  function traceShot(eye, aim, range, players = []) {
     let start = eye;
     for (let distance = 0; distance < range; distance += 8) {
       const end = shotArc(eye, aim, Math.min(distance + 8, range));
       const delta = end.map((value, index) => value - start[index]);
       const length = Math.hypot(...delta);
-      const { target, blocked } = aimSegment(start, delta.map(value => value / length), length);
+      const { target, blocked } = aimSegment(start, delta.map(value => value / length), length, players);
       if (blocked) return null;
       if (target) return { ...target, distance: target.distance + distance };
       start = end;
     }
     return null;
+  }
+
+  function aimedAnimal(eye, aim, range) {
+    return traceShot(eye, aim, range);
   }
 
   function woundedSpeedFactor(creature) {
@@ -6985,11 +7173,57 @@ function start() {
     return effect.instant ? endurance : Math.round(baseDamage * effect.multiplier);
   }
 
-  function resolveShot(eye, aim, weapon) {
+  function roomShotTargets(shooterId) {
+    if (!online?.link.isHost) return [];
+    const targets = [];
+    for (const [id, walker] of roomMembers()) {
+      if (id === shooterId || (walker.protectedUntil ?? 0) > online.clock) continue;
+      const ridingJeep = id === 'host' ? riding : walker.riding;
+      const floor = id === 'host' ? fieldEye()[1] - eyeHeight : walker.boat ? lake.level : ground(walker.x, walker.z);
+      const posture = id === 'host' ? eyeHeight : walker.eyeHeight;
+      const center = [walker.x, floor + (ridingJeep || walker.boat ? 1.35 : posture * .64), walker.z];
+      targets.push({ id, walker, center, radius: ridingJeep ? .56 : .60 });
+    }
+    return targets;
+  }
+
+  function hitOnlinePlayer(target, shooterId) {
+    const { id, walker } = target;
+    const sender = shooterId === 'host' ? online.name : online.friends.get(shooterId)?.name || 'Guest';
+    const name = id === 'host' ? online.name : walker.name;
+    const remaining = (id === 'host' ? health : walker.hp) - 34;
+    const reset = remaining <= 0;
+    const hp = reset ? 100 : remaining;
+    if (reset) {
+      unloadJeep(id);
+      if (id === 'host') {
+        resetPlayerAtCamp();
+        hunger = 100;
+        snacks = 3;
+        hungerDamageTime = 0;
+        syncScope();
+      } else {
+        Object.assign(walker, campStart, { x: walker.spawnX, boat: false, riding: false, jeepDriver: '', forward: 0, strafe: 0 });
+      }
+      walker.protectedUntil = online.clock + 2;
+    }
+    if (id === 'host') {
+      health = hp;
+      if (inField()) tellPlayer(reset ? `${sender} tagged you out. Back at camp!` : `${sender} hit you!`);
+      showSupplies();
+    } else {
+      walker.hp = hp;
+      online.link.send({ type: 'player-hit', name: sender, hp, reset }, id);
+    }
+    return { hit: true, text: reset ? `You tagged out ${name}!` : `You hit ${name}! · ${hp} HP left` };
+  }
+
+  function resolveShot(eye, aim, weapon, shooterId = 'host') {
     const { kind = 'rifle', damage: baseDamage } = weapon;
     const range = shotRange(weapon);
-    const hit = aimedAnimal(eye, aim, range);
+    const hit = traceShot(eye, aim, range, roomShotTargets(shooterId));
     if (hit) {
+      if (hit.playerTarget) return hitOnlinePlayer(hit.playerTarget, shooterId);
       const { creature: target, region } = hit;
       const { label } = hitEffects[region];
       const damage = shotDamage(baseDamage, region, target.endurance);
@@ -7163,7 +7397,7 @@ function start() {
       restTime = Math.max(0, restTime - step);
       if (restTime === 0) {
         sleepShade.hidden = true;
-        if (sleepUntilMorning) {
+        if (sleepUntilMorning && !online) {
           daylight = .20;
           syncDaylight();
           tellPlayer('You slept until morning. Health restored.');
@@ -7200,8 +7434,8 @@ function start() {
     }
     lakeTime = (lakeTime + step) % 120;
     wildlifeTime = (wildlifeTime + step) % 10000;
-    daylight = (daylight + step / (daylight < .5 ? dayDuration : nightDuration)) % 1;
-    syncDaylight();
+    if (!online) advanceDaylight(step);
+    else if (guestOnline()) syncDaylight();
     shotCooldown = shotCooldown > step + 1e-9 ? shotCooldown - step : 0;
     heardTime = Math.max(0, heardTime - step);
     ownSoundTime = Math.max(0, ownSoundTime - step);
@@ -7256,6 +7490,7 @@ function start() {
     const postureHeight = player.stand ? .96 : riding ? (savanna ? jeepEyeHeight : 1.54) : movementModes[movingStance]?.height ?? 1.66;
     eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
     if (!guestOnline()) updateWildlife(step, movingStance);
+    if (player.jeepDriver) return;
     if (player.boat) {
       if (moveOnGround(player, forward, strafe, boatSpeed * step, canSail) > 0 && guestOnline()) online.lastMove = performance.now();
       return;
@@ -7331,6 +7566,7 @@ function start() {
     const { link, friends } = online;
     online.clock += step;
     if (link.isHost) {
+      advanceDaylight(step);
       for (const friend of friends.values()) {
         friend.cooldown = Math.max(0, friend.cooldown - step);
         friend.noise = Math.max(0, friend.noise - step * 42);
@@ -7338,11 +7574,13 @@ function start() {
         const mode = friend.stance === 'crouch' && (friend.forward || friend.strafe) ? 'crawl' : friend.stance;
         const postureHeight = friend.riding ? jeepEyeHeight : movementModes[mode]?.height ?? 1.66;
         friend.eyeHeight = mix(friend.eyeHeight, postureHeight, Math.min(1, step * 10));
+        if (friend.jeepDriver) continue;
         const speed = friend.boat ? boatSpeed : friend.riding ? jeepSpeed : swimming(friend) ? 2.9 : footTravelSpeed(mode, friend.lightPack);
         const canMove = friend.boat ? canSail : friend.riding ? canMoveVehicle : canWalkOutside;
         const moved = moveOnGround(friend, friend.forward, friend.strafe, step * speed, canMove);
         if (moved > 0) friend.noise = Math.max(friend.noise, friend.riding ? 37 : movementNoise(mode, friend.quietBoots));
       }
+      syncJeepPassengers();
       if (covered || showingAnimals || restTime > 0) {
         wildlifeTime = (wildlifeTime + step) % 10000;
         updateWildlife(step);
@@ -7353,12 +7591,13 @@ function start() {
     if (online.time < .05 - 1e-9) return;
     online.time = 0;
     if (link.isHost) {
+      syncRoomPlayers();
       const eye = fieldEye();
       const peers = [['host', online.name, player.x, player.z, player.boat ? lake.level : eye[1] - eyeHeight,
-        player.yaw, player.boat ? 2 : savanna && riding ? 1 : 0, supplies.equippedTag]];
+        player.yaw, player.boat ? 2 : player.jeepDriver ? 3 : savanna && riding ? 1 : 0, supplies.equippedTag, player.jeepDriver]];
       for (const [id, friend] of friends) {
         peers.push([id, friend.name, friend.x, friend.z, friend.boat ? lake.level : ground(friend.x, friend.z),
-          friend.yaw, friend.boat ? 2 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '']);
+          friend.yaw, friend.boat ? 2 : friend.jeepDriver ? 3 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '', friend.jeepDriver]);
       }
       link.send({
         type: 'world', map: mapId, peers, light: daylight, herd: herdPresent,
@@ -7372,7 +7611,7 @@ function start() {
       const [forward, strafe] = inField() ? movementInput() : [0, 0];
       link.send({
         type: 'input', name: online.name, map: mapId, forward, strafe, stance,
-        yaw: player.yaw, pitch: player.pitch, atv: savanna && riding,
+        yaw: player.yaw, pitch: player.pitch,
         quietBoots: supplies.quietBoots, camo: supplies.camo, lightPack: supplies.lightPack
       });
     }
@@ -7634,14 +7873,19 @@ function start() {
         const x = friend.drawX = mix(friend.drawX ?? friend.x, friend.x, .34);
         const z = friend.drawZ = mix(friend.drawZ ?? friend.z, friend.z, .34);
         const y = friend.boat ? lake.level : online.link.isHost ? ground(x, z) : friend.y ?? ground(x, z);
-        const mesh = friend.boat ? boatMesh : friend.riding ? jeepMesh : friendMesh;
+        const vehicle = friend.boat ? boatMesh : friend.riding && !friend.jeepDriver ? jeepMesh : null;
         if (visible(x, y + 1, z, friend.riding ? 2.4 : 1.2, 160)) {
-          gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
-          gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
-          gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
-          gl.uniform3f(uniforms.uSceneryOffset, x, y, z);
-          gl.uniform1f(uniforms.uSceneryYaw, friend.riding || friend.boat ? friend.yaw : 0);
-          gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+          for (const mesh of vehicle ? [vehicle, friendMesh] : [friendMesh]) {
+            const seated = mesh === friendMesh && (friend.riding || friend.boat);
+            gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+            gl.vertexAttribPointer(position, 3, gl.FLOAT, false, stride, 0);
+            gl.vertexAttribPointer(color, 3, gl.FLOAT, false, stride, 12);
+            gl.uniform3f(uniforms.uSceneryOffset, x, y + (seated ? .68 : 0), z);
+            gl.uniform1f(uniforms.uSceneryYaw, friend.yaw);
+            gl.uniform1f(uniforms.uPropScaleY, seated ? .61 : 1);
+            gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+          }
+          gl.uniform1f(uniforms.uPropScaleY, 1);
           gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
           gl.uniform1f(uniforms.uSceneryYaw, 0);
         }
