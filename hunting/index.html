@@ -198,6 +198,12 @@
   #play-map-form button { min-height: 44px; }
   #play-map-go { background: #f1ca87; color: #192436; }
   #chat-log { max-height: 30dvh; overflow: auto; padding-left: 20px; text-align: left; }
+  #chat-log li { margin: 4px 0; overflow-wrap: anywhere; }
+  #chat-help, #chat-status { margin: 8px 0; font-size: 13px; color: #efd0a0; }
+  #chat-compose { display: flex; gap: 5px; }
+  #chat-input { min-width: 0; flex: 1; border: 1px solid #fff6df55; border-radius: 8px; padding: 8px; background: #10221d; color: inherit; font: inherit; font-size: 16px; }
+  #chat-compose button { min-height: 44px; }
+  #room-chat[data-unread="true"] { background: #f1ca87; color: #192436; }
   #chat-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; margin: 7px 0; }
   #chat-choices button { padding: 6px; font-size: 13px; }
   .scope-mask[data-heat="true"]::before { border-color: #a68b60; }
@@ -425,7 +431,7 @@
   <div class="online-controls">
     <button id="online-play" type="button" aria-label="Play online" title="Play online" aria-haspopup="dialog" aria-controls="play-map-menu">🌐</button>
     <button id="accounts" type="button">Accounts</button>
-    <button id="room-chat" type="button" hidden>Chat</button>
+    <button id="room-chat" type="button" aria-haspopup="dialog" aria-controls="chat-menu" hidden>Chat</button>
     <button id="wall-toggle" type="button">Trophy wall</button>
     <button id="other-walls" type="button" hidden>View other trophy walls</button>
     <p id="online-status" role="status" hidden></p>
@@ -594,7 +600,13 @@
 </dialog>
 <dialog id="chat-menu" aria-labelledby="chat-title">
   <h2 id="chat-title">Trail chat</h2>
+  <p id="chat-help">Type a game message or tap a quick reply.</p>
   <ol id="chat-log" aria-live="polite"></ol>
+  <form id="chat-compose">
+    <input id="chat-input" aria-label="Room message" aria-describedby="chat-help" maxlength="100" autocomplete="off" placeholder="Meet me at the dock!" autofocus>
+    <button type="submit">Send</button>
+  </form>
+  <p id="chat-status" role="status" hidden></p>
   <div id="chat-choices"></div>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
@@ -4680,6 +4692,9 @@ function start() {
       const session = { link, name, time: 0, clock: 0, friends: new Map(), walls: new Map() };
       online = session;
       chatLog.replaceChildren();
+      chatInput.value = '';
+      showChatStatus();
+      syncChatBadge();
       roomChatButton.hidden = otherWallsButton.hidden = false;
       if (!link.isHost) drops.clear();
       accountsButton.hidden = true;
@@ -4740,9 +4755,8 @@ function start() {
         setFriendName(friend, message.name);
       }
       if (!friend) return;
-      if (message.type === 'chat' && session.clock - (friend.lastChat ?? -2) > .7) {
-        friend.lastChat = session.clock;
-        postChat(friend.name, message.index);
+      if (message.type === 'chat' && session.clock - (friend.lastChat ?? -2) >= .7) {
+        if (postChat(friend.name, message)) friend.lastChat = session.clock;
       }
       if (message.type === 'wall') {
         const entry = { name: friend.name, wall: loadPlaques(message.wall), tag: validTag(message.tag) };
@@ -4776,7 +4790,7 @@ function start() {
       return;
     }
     if (message.type === 'chat') {
-      postChat(cleanNickname(message.name), message.index);
+      postChat(message.name, message);
       return;
     }
     if ((message.type === 'wall' || message.type === 'wall-left') && typeof message.id === 'string' && message.id !== link.id) {
@@ -5896,31 +5910,111 @@ function start() {
   });
 
   const chatLines = ['Hello!', 'Meet at the dock!', 'I found a trophy!', 'Nice trophy!', 'Follow me!', 'Thanks!', 'Good hunt!'];
+  const chatWords = new Set((
+    'a about across after again all along already am an and another any are around as at back be because been before behind ' +
+    'both but by can cant come could day did do does dont down each easy else every far fast feel find first for found from ' +
+    'get give go going gone good great had has have he help hello her here hey hi him his hope how i if im in into is it its ' +
+    'join just keep know last later left let lets little look looking lot made make maybe me meet more most move much my near ' +
+    'need next nice night no north not now of off ok okay on one only open or other our out over please ready rest right run ' +
+    'saw say see seen she side slow small so some soon sorry south start stay stop still sure take tell than thank thanks ' +
+    'that the their them then there these they this those time to together too try turn two under up use very wait walk want ' +
+    'was watch water way we welcome well went west were what when where which who why will with wont would yeah yes yet you ' +
+    'your east yes awesome bye careful cool fun glad nice wow ahead alone away better big bring close cross done enough even ' +
+    'everything follow following front full guess happy hurry inside jump leave mine nothing outside past pick put quick really ' +
+    'return safe show since swim through toward took trail trails trophy trophies wall walls tag tags rare legendary common epic ' +
+    'map maps camp camping tent dock docks boat boats jeep bike island islands plains safari savanna lake waterhole reserve ' +
+    'wood woods mountain hill ridge river grass tree trees bridge shore shoreline animal animals birds pack herd paws hooves ' +
+    'tracks track hunt hunting boots camo crate crates coins points compass goggles scope snack snacks shop room rooms ' +
+    'guest host friends friend game games team turns running playing play online walk sprint crouch crawl ride sail sailing ' +
+    'spotted moved ammo rifle gear preview grassland shoot shot missed picked boarded ive youre were weve well theyre thats '
+      + 'theres wheres didnt isnt wasnt havent couldnt'
+  ).split(' '));
+  for (const name of [...trophyNames, ...Object.values(mapNames)]) {
+    for (const word of name.toLowerCase().split(' ')) chatWords.add(word);
+  }
   const chatLog = document.querySelector('#chat-log');
   const chatChoices = document.querySelector('#chat-choices');
+  const chatInput = document.querySelector('#chat-input');
+  const chatStatus = document.querySelector('#chat-status');
+
+  function chatMessage(payload) {
+    if (Number.isInteger(payload.index) && payload.index >= 0 && payload.index < chatLines.length) {
+      return { line: chatLines[payload.index], packet: { index: payload.index } };
+    }
+    if (typeof payload.text !== 'string' || payload.text.length > 100) return null;
+    const line = payload.text.trim().replaceAll('’', "'").replace(/ +/g, ' ');
+    if (!/^[A-Za-z !?,'.-]+$/.test(line) || /[A-Za-z]\.[A-Za-z]/.test(line)) return null;
+    const words = line.toLowerCase().match(/[a-z]+(?:'[a-z]+)*/g);
+    if (!words?.every(word => chatWords.has(word.replace(/'/g, '')))) return null;
+    return { line, packet: { text: line } };
+  }
+
+  function showChatStatus(message = '') {
+    showText(chatStatus, message);
+    chatStatus.hidden = !message;
+  }
+
+  function syncChatBadge() {
+    const unread = online?.unreadChat ?? 0;
+    showText(roomChatButton, unread ? `Chat (${unread})` : 'Chat');
+    roomChatButton.dataset.unread = String(unread > 0);
+  }
+
+  function sendChat(payload) {
+    if (!online || !chatMenu.open) return false;
+    const message = chatMessage(payload);
+    if (!message) {
+      showChatStatus('Try game words like “Meet me at the island dock.”');
+      return false;
+    }
+    if (online.clock - (online.lastChat ?? -2) < 1) {
+      showChatStatus('Wait a second between messages.');
+      return false;
+    }
+    online.lastChat = online.clock;
+    if (online.link.isHost) postChat(online.name, message.packet);
+    else online.link.send({ type: 'chat', ...message.packet });
+    showChatStatus();
+    return true;
+  }
+
   for (const [index, line] of chatLines.entries()) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = line;
-    button.addEventListener('click', () => {
-      if (!online || !chatMenu.open || online.clock - (online.lastChat ?? -2) < .8) return;
-      online.lastChat = online.clock;
-      if (online.link.isHost) postChat(online.name, index);
-      else online.link.send({ type: 'chat', index });
-    });
+    button.addEventListener('click', () => sendChat({ index }));
     chatChoices.append(button);
   }
-  roomChatButton.addEventListener('click', () => { if (online) openExtra(chatMenu); });
+  document.querySelector('#chat-compose').addEventListener('submit', event => {
+    event.preventDefault();
+    if (sendChat({ text: chatInput.value })) chatInput.value = '';
+  });
+  chatInput.addEventListener('input', () => showChatStatus());
+  roomChatButton.addEventListener('click', () => {
+    if (!online) return;
+    online.unreadChat = 0;
+    syncChatBadge();
+    showChatStatus();
+    openExtra(chatMenu);
+    chatLog.scrollTop = chatLog.scrollHeight;
+  });
   for (const dialog of extraDialogs) dialog.querySelector('.dialog-close').addEventListener('click', () => dialog.close());
 
-  function postChat(name, index) {
-    if (!Number.isInteger(index) || index < 0 || index >= chatLines.length) return;
+  function postChat(name, payload) {
+    const message = chatMessage(payload);
+    if (!message) return false;
+    const sender = cleanNickname(name) || 'Guest';
     const entry = document.createElement('li');
-    entry.textContent = `${name || 'Guest'} · ${chatLines[index]}`;
+    entry.textContent = `${sender} · ${message.line}`;
     chatLog.append(entry);
     if (chatLog.childElementCount > 24) chatLog.firstElementChild.remove();
     chatLog.scrollTop = chatLog.scrollHeight;
-    if (online?.link.isHost) online.link.send({ type: 'chat', name, index });
+    if (online && !chatMenu.open) {
+      online.unreadChat = Math.min(99, (online.unreadChat ?? 0) + 1);
+      syncChatBadge();
+    }
+    if (online?.link.isHost) online.link.send({ type: 'chat', name: sender, ...message.packet });
+    return true;
   }
 
   function publishWall(to) {
