@@ -887,6 +887,7 @@ function start() {
     uniform float uTurn, uLift, uBreath, uWildlife, uGait, uAnimalScale, uDrink;
     uniform vec3 uStride;
     uniform mediump float uFallRoll;
+    uniform vec2 uFallBend;
     uniform vec3 uAnimalPosition, uSceneryOffset;
     uniform float uPropScaleY, uPropBaseY, uSceneryYaw;
     varying mediump vec3 vColor;
@@ -920,6 +921,18 @@ function start() {
         float drinkWeight = smoothstep(.18, 1.02, aPosition.x) * smoothstep(.48, 1.10, aPosition.y);
         if (uDrink < 0.) drinkWeight = smoothstep(1.74, 2.20, aPosition.x) * (1. - smoothstep(1., 1.9, aPosition.y));
         position.y -= min(max(0., position.y - .10), abs(uDrink) * drinkWeight);
+        if (uFallBend.y > 0.) {
+          float foot = (1. - smoothstep(.08, .95, aPosition.y)) * smoothstep(.035, .15, abs(aPosition.z));
+          float front = smoothstep(-.15, .25, aPosition.x);
+          position.x += (.45 - front) * foot * uFallBend.y;
+          position.y += mix(.56, 1., front) * foot * uFallBend.y;
+        }
+        if (uFallBend.x != 0.) {
+          float s = sin(uFallBend.x), c = cos(uFallBend.x);
+          mat2 pitch = mat2(c, s, -s, c);
+          position.xy = pitch * position.xy;
+          vNormal.xy = pitch * vNormal.xy;
+        }
         if (abs(uFallRoll) > .0001) {
           float rollSin = sin(uFallRoll), rollCos = cos(uFallRoll);
           mat2 roll = mat2(rollCos, rollSin, -rollSin, rollCos);
@@ -1081,7 +1094,7 @@ function start() {
   const locations = new Map();
   for (const shader of [sky, world]) {
     const uniforms = {};
-    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uRoomPlayer', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
+    for (const name of ['uEye', 'uRight', 'uUp', 'uForward', 'uLens', 'uStorm', 'uTime', 'uFlash', 'uFogSteps', 'uTurn', 'uLift', 'uBreath', 'uPulse', 'uStageRadius', 'uCoat', 'uWater', 'uLakeTime', 'uWildlife', 'uWildlifeShade', 'uGait', 'uStride', 'uDrink', 'uAnimalScale', 'uAnimalPosition', 'uFallRoll', 'uFallBend', 'uSceneryOffset', 'uSceneryYaw', 'uPropScaleY', 'uPropBaseY', 'uNight', 'uHeatScope', 'uThermalVitals', 'uVitalsFrame', 'uRoomPlayer', 'uOpacity', 'uCabinLight', 'uBedroomLight', 'uCampLight']) {
       uniforms[name] = gl.getUniformLocation(shader, name);
     }
     locations.set(shader, {
@@ -3901,7 +3914,7 @@ function start() {
     cap(marker, [0, .97, 0], [1, .79, .29], true);
   });
   const drops = new Map();
-  const fallDuration = .55;
+  const fallDuration = .9;
   const fallFloorCache = new WeakMap();
   const pickupRange = 3;
   let nextDropId = 1;
@@ -6028,6 +6041,17 @@ function start() {
     for (const id of drops.keys()) if (!seen.has(id)) drops.delete(id);
   }
 
+  function fallAngles(progress, side) {
+    const buckle = smoothStep(0, .31, progress);
+    const tip = smoothStep(.14, .74, progress);
+    const settle = smoothStep(.70, 1, progress);
+    return {
+      roll: side * (1.68 * tip - .15 * settle),
+      pitch: -.30 * buckle * (1 - tip) - .07 * tip,
+      tuck: .34 * buckle - .12 * settle
+    };
+  }
+
   function fallGroundOffset(model, side, progress) {
     let sides = fallFloorCache.get(model);
     if (!sides) {
@@ -6036,12 +6060,19 @@ function start() {
     }
     let heights = sides.get(side);
     if (!heights) {
-      heights = new Float32Array(13).fill(Infinity);
+      heights = new Float32Array(19).fill(Infinity);
       for (let sample = 0; sample < heights.length; sample++) {
-        const roll = side * Math.PI / 2 * sample / (heights.length - 1);
-        const c = Math.cos(roll), s = Math.sin(roll);
+        const { roll, pitch, tuck } = fallAngles(sample / (heights.length - 1), side);
+        const rollCos = Math.cos(roll), rollSin = Math.sin(roll);
+        const pitchCos = Math.cos(pitch), pitchSin = Math.sin(pitch);
         for (let i = 0; i < model.mesh.length; i += 9) {
-          heights[sample] = Math.min(heights[sample], model.mesh[i + 1] * c - model.mesh[i + 2] * s);
+          const x = model.mesh[i], y = model.mesh[i + 1], z = model.mesh[i + 2];
+          const foot = (1 - smoothStep(.08, .95, y)) * smoothStep(.035, .15, Math.abs(z));
+          const front = smoothStep(-.15, .25, x);
+          const bentX = x + (.45 - front) * foot * tuck;
+          const bentY = y + mix(.56, 1, front) * foot * tuck;
+          const height = (bentX * pitchSin + bentY * pitchCos) * rollCos - z * rollSin;
+          heights[sample] = Math.min(heights[sample], height);
         }
       }
       sides.set(side, heights);
@@ -6053,11 +6084,11 @@ function start() {
 
   function fallPose(drop) {
     const side = drop.id % 2 ? -1 : 1;
-    const progress = reducedMotion.matches ? 1 : smoothStep(0, fallDuration, drop.fall.time);
+    const progress = reducedMotion.matches ? 1 : clamp(drop.fall.time / fallDuration, 0, 1);
     return {
-      roll: side * Math.PI / 2 * progress,
+      ...fallAngles(progress, side),
       lift: fallGroundOffset(drop.fall.model, side, progress) * drop.fall.scale,
-      drink: drop.fall.drink * (1 - progress)
+      drink: drop.fall.drink * (1 - smoothStep(0, .56, progress))
     };
   }
 
@@ -8130,6 +8161,7 @@ function start() {
       gl.uniform1f(scene.uniforms.uWildlife, 1);
       gl.uniform1f(scene.uniforms.uWildlifeShade, 1);
       gl.uniform1f(scene.uniforms.uFallRoll, 0);
+      gl.uniform2f(scene.uniforms.uFallBend, 0, 0);
       gl.enableVertexAttribArray(scene.normal);
       const animalRange = zoomAmount() >= 4 ? 122 : 78;
       for (const creature of wildlife) {
@@ -8154,12 +8186,14 @@ function start() {
           if (!fall) continue;
           const floor = Math.max(ground(x, z), waterSurface(x, z));
           if (!visible(x, floor + fall.scale, z, fall.model.hitRadius * fall.scale, animalRange)) continue;
-          const { roll, lift, drink } = fallPose(drop);
+          const { roll, pitch, tuck, lift, drink } = fallPose(drop);
           gl.uniform1f(scene.uniforms.uFallRoll, roll);
+          gl.uniform2f(scene.uniforms.uFallBend, pitch, tuck);
           gl.uniform1f(scene.uniforms.uDrink, drink);
           drawAnimalModel(scene, fall.model, x, floor + lift, z, fall.scale, fall.yaw);
         }
         gl.uniform1f(scene.uniforms.uFallRoll, 0);
+        gl.uniform2f(scene.uniforms.uFallBend, 0, 0);
       }
       gl.disableVertexAttribArray(scene.normal);
       if (nearLodge) {

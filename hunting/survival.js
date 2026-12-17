@@ -36,6 +36,8 @@
   };
   const campX = 420, campY = 285, worldWidth = 840, worldHeight = 570;
   const step = 1 / 60;
+  const buffaloFallTime = .9;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const colors = ['#ffda81', '#74d9ec', '#ff99ba', '#a7ec91'];
   const movement = {
     KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
@@ -57,6 +59,7 @@
   const keys = new Set();
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const fallSettled = animal => round.time >= animal.downAt + buffaloFallTime;
   let round = null;
   let link = null;
   let destination = null;
@@ -110,7 +113,7 @@
       buffalo: buffaloSpawns.slice(0, difficulty.buffalo).map(([x, y], id) => {
         const spread = 1 + (difficulty.spread - 1) * .48;
         const homeX = campX + x * spread, homeY = campY + y * spread;
-        return { id, x: homeX, y: homeY, homeX, homeY, health: 2, carrier: null, returns: 0 };
+        return { id, x: homeX, y: homeY, homeX, homeY, health: 2, carrier: null, returns: 0, downAt: 0 };
       }),
       chests: chestSpots.slice(0, difficulty.chests).map(([x, y], id) => ({
         id, x: campX + x, y: campY + y, found: false, open: false
@@ -147,7 +150,7 @@
     const node = closest(player, round.nodes, 37, item => item.ready <= round.time);
     const chest = closest(player, round.chests, 37, item => item.found && !item.open);
     const buffalo = player.carry === null && closest(player, round.buffalo, 37,
-      animal => animal.health === 0 && animal.carrier === null && animal.returns === 0);
+      animal => animal.health === 0 && animal.carrier === null && animal.returns === 0 && fallSettled(animal));
     const targets = [
       node && { type: 'supply', item: node, label: `Gather ${supplies[node.kind].name.toLowerCase()}` },
       chest && { type: 'chest', item: chest, label: 'Open chest' },
@@ -206,6 +209,7 @@
       if (!animal) return notice(player, 'Move closer to a buffalo.');
       player.huntAt = round.time + .5;
       animal.health--;
+      if (!animal.health) animal.downAt = round.time;
       return notice(player, animal.health ? 'One hit! Hunt again.' : 'Buffalo down. Move closer and press E to carry it.');
     }
     if (action === 'eat') {
@@ -339,6 +343,27 @@
     ctx.fillText(text, x, y);
   }
 
+  function drawBuffalo(animal, highlighted) {
+    const { x, y, health } = animal;
+    circle(x, y, 19, highlighted ? '#ffe095' : '#23372be8');
+    if (health) {
+      icon('🦬', x, y, 28);
+      return;
+    }
+    const progress = reducedMotion.matches ? 1 : clamp((round.time - animal.downAt) / buffaloFallTime, 0, 1);
+    const lean = clamp((progress - .12) / .58, 0, 1);
+    const settle = clamp((progress - .70) / .30, 0, 1);
+    const turn = lean * lean * (3 - 2 * lean) * 1.46 - .14 * settle;
+    const stumble = progress < .42 ? Math.sin(progress / .42 * Math.PI) : 0;
+    ctx.save();
+    ctx.translate(x + stumble * 3, y + stumble * 4 + lean * 3);
+    ctx.rotate((animal.id % 2 ? -1 : 1) * turn);
+    ctx.scale(1, 1 - stumble * .20 - lean * .13);
+    icon('🦬', 0, 0, 28);
+    ctx.restore();
+    if (fallSettled(animal)) icon('Carry', x, y + 22, 13);
+  }
+
   function draw() {
     if (!round || !ctx) return;
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -397,11 +422,7 @@
     }
     for (const animal of round.buffalo) {
       if (animal.carrier !== null || animal.returns) continue;
-      circle(animal.x, animal.y, 19, animal === nearest ? '#ffe095' : '#23372be8');
-      ctx.globalAlpha = animal.health ? 1 : .55;
-      icon('🦬', animal.x, animal.y, 28);
-      ctx.globalAlpha = 1;
-      if (!animal.health) icon('Carry', animal.x, animal.y + 22, 13);
+      drawBuffalo(animal, animal === nearest);
     }
     if (round.rain) {
       ctx.strokeStyle = '#b6e2f377';
