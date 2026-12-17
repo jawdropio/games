@@ -169,11 +169,8 @@
     body[data-touch="true"] .field-stock button { min-height: 31px; padding: 4px 7px; }
     #player-condition { display: none; }
   }
-  #tags-menu { width: min(375px, 92vw); max-height: 88dvh; overflow: auto; }
-  .raffle-ticket { display: grid; place-items: center; width: 105px; height: 58px; margin: 12px auto; border: 2px dashed #d7a75b; border-radius: 12px; background: #101e19; font-size: 29px; }
-  #tag-collection { list-style: none; margin: 8px 0 12px; padding: 0; max-height: 27dvh; overflow: auto; text-align: left; }
-  #tag-collection li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #fff6df33; font-size: 13px; }
-  #tag-collection li[data-rarity="legendary"] { color: #ffda81; }
+  .slot-reels { display: flex; justify-content: center; gap: 8px; margin: 14px 0; }
+  .slot-reels span { display: grid; place-items: center; width: 50px; height: 52px; border: 1px solid #d7a75b; border-radius: 8px; background: #101e19; font-size: 24px; }
   #tags-menu select, #wall-source, #wall-trophy { max-width: 100%; margin: 5px; background: #192e27; color: inherit; padding: 6px; border: 1px solid #fff6df55; border-radius: 7px; }
   #wall-menu { width: min(1340px, calc(100vw - 18px)); max-height: calc(100dvh - 18px); min-height: min(76dvh, 680px); padding: clamp(12px, 2vw, 24px); overflow: auto; text-align: left; background: #211913; }
   .wall-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
@@ -463,7 +460,7 @@
     <button id="fullscreen" type="button" aria-label="Full screen" title="Full screen" hidden>⛶</button>
   </div>
 </header>
-<button id="tags-toggle" type="button">🎟 Tag Raffle</button>
+<button id="tags-toggle" type="button" aria-haspopup="dialog" aria-controls="tags-menu">🎰 Tag slots</button>
 <div id="player-nameplates" aria-hidden="true" hidden></div>
 <p id="expedition-status" hidden></p>
 <div class="trail-hud">
@@ -623,12 +620,10 @@
   <button id="backpack-close" type="button" autofocus>Close</button>
 </dialog>
 <dialog id="tags-menu" aria-labelledby="tags-title">
-  <h2 id="tags-title">🎟 Tag Raffle</h2>
-  <div id="raffle-ticket" class="raffle-ticket" aria-hidden="true">🎟</div>
-  <p id="tag-result" role="status">Ask the booth for a free raffle ticket.</p>
-  <button id="tag-spin" type="button">Ask for a tag</button>
-  <p id="tag-count"></p>
-  <ul id="tag-collection" aria-label="Collected tags"></ul>
+  <h2 id="tags-title">🎰 Tag slots</h2>
+  <div class="slot-reels" aria-hidden="true"><span>🌿</span><span>⭐</span><span>💎</span></div>
+  <p id="tag-result" role="status">Spin to collect a tag.</p>
+  <button id="tag-spin" type="button">Free spin</button>
   <p><label>Equipped tag <select id="tag-select"></select></label></p>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
@@ -2731,10 +2726,9 @@ function start() {
     for (const site of trailSites) {
       if (site.hiddenOnMap && !supplies.trailFinds.includes(`${site.id}:${mapId}`)) continue;
       if (Math.max(Math.abs(site.x), Math.abs(site.z)) > edge) continue;
-      context.fillStyle = site.id === 'raffle' ? '#ffb46e' : '#efc886';
+      context.fillStyle = '#efc886';
       context.fillRect(mapX(site.x) - 2.5, mapZ(site.z) - 2.5, 5, 5);
-      if (site.id === 'raffle') label(site.name, site.x - edge * .13, site.z - edge * .04, 14);
-      else if (['lookout', 'fish', 'fall'].includes(site.id)) label(site.name, site.x, site.z - edge * .023, 13);
+      if (['lookout', 'fish', 'fall'].includes(site.id)) label(site.name, site.x, site.z - edge * .035, 13);
     }
     for (const [index, dock] of docks.entries()) {
       context.fillStyle = '#e5a576';
@@ -2848,7 +2842,6 @@ function start() {
     const markers = [
       [{ x: camp.cabinX, z: camp.cabinZ }, '#ffe6a0'],
       [supplies.camp, '#ffc976'],
-      [raffleSite, '#ffb46e'],
       [parkedJeep, '#d8eb9e'],
       ...docks.map(dock => [dock, '#e5a576'])
     ];
@@ -3895,7 +3888,6 @@ function start() {
   })();
   const trailSites = [
     { id: 'lodge', name: 'Animal Lodge', x: camp.x - 26, z: camp.z + 15, color: [.44, .25, .17] },
-    { id: 'raffle', name: 'Tag Raffle', x: camp.x - 10, z: camp.z + 13 },
     { id: 'storage', name: 'Storage Shed', x: camp.x + 17, z: camp.z + 18, color: [.32, .37, .25] },
     { id: 'ranger', name: 'Ranger Station', x: camp.x + 33, z: camp.z - 4, color: [.28, .41, .36] },
     { id: 'garage', name: 'Garage', x: camp.x - 33, z: camp.z - 5, color: [.33, .37, .44] },
@@ -3907,7 +3899,6 @@ function start() {
     { id: 'fall', name: 'Waterfall Pool', x: creek.x, z: 326 },
     { id: 'crossing', name: 'River Crossing', x: creek.x, z: 394 }
   ];
-  const raffleSite = trailSites.find(site => site.id === 'raffle');
 
   function buildTrailHut(site, y) {
     const { x, z, color } = site;
@@ -3938,22 +3929,6 @@ function start() {
     site.mesh = buildProp(() => {
       const { x, z, y } = site;
       if (site.color) buildTrailHut(site, y);
-      if (site.id === 'raffle') {
-        const wood = [.54, .35, .20], gold = [.97, .70, .26];
-        box(x - 2.1, y - .35, z - 1.3, x + 2.1, y + .15, z + 1.3, wood);
-        box(x - 1.9, y + .15, z + .63, x + 1.9, y + 1.12, z + 1.22, [.40, .24, .20]);
-        for (const side of [-1, 1]) {
-          const pole = x + side * 1.84;
-          box(pole - .10, y, z - 1.16, pole + .10, y + 2.8, z - .96, wood);
-          box(pole - .10, y, z + .91, pole + .10, y + 2.8, z + 1.11, wood);
-        }
-        for (let stripe = 0; stripe < 8; stripe++) {
-          const left = x - 2.2 + stripe * .55;
-          box(left, y + 2.64, z - 1.32, left + .55, y + 2.82, z + 1.35, stripe % 2 ? [.83, .30, .17] : gold);
-        }
-        part(x, y + 1.55, z + .38, .59, .46, .42, 0xf7b446);
-        box(x - .82, y + 2.15, z + 1.15, x + .82, y + 2.56, z + 1.28, gold);
-      }
       if (site.river) {
         box(x - 3, y - .12, z - 1.25, x + 1.6, y + .09, z + 1.25, [.50, .34, .20]);
         box(x - 3, y - .8, z - 1.27, x - 2.82, y + .5, z - 1.05, [.36, .23, .14]);
@@ -4201,24 +4176,14 @@ function start() {
   const mapTravelKey = 'hunting-map-travel';
   let openRoomAfterTravel = false;
   const sessionSaves = new Map();
-  const raffleTags = [
-    { name: 'Deer Tag', rarity: 'Common', weight: 35, icon: '🦌' },
-    { name: 'Elk Tag', rarity: 'Common', weight: 28, icon: '🌲' },
-    { name: 'Zebra Tag', rarity: 'Uncommon', weight: 16, icon: '🦓' },
-    { name: 'Moose Tag', rarity: 'Uncommon', weight: 10, icon: '🫎' },
-    { name: 'Cheetah Tag', rarity: 'Rare', weight: 7, icon: '🐆' },
-    { name: 'Elephant Tag', rarity: 'Epic', weight: 3, icon: '🐘' },
-    { name: 'Grand Moose Tag', rarity: 'Legendary', weight: 1, icon: '💎' }
-  ];
   const tagPool = [
-    ...raffleTags,
-    { name: 'Trail Scout', rarity: 'Common', icon: '🌿' },
-    { name: 'Mud Runner', rarity: 'Common', icon: '🥾' },
-    { name: 'Lake Skipper', rarity: 'Uncommon', icon: '🌊' },
-    { name: 'Savanna Sprinter', rarity: 'Uncommon', icon: '☀️' },
-    { name: 'Moon Tracker', rarity: 'Rare', icon: '🌙' },
-    { name: 'Golden Tusker', rarity: 'Epic', icon: '⭐' },
-    { name: 'Diamond Ranger', rarity: 'Legendary', icon: '💎' }
+    { name: 'Trail Scout', rarity: 'Common', weight: 32, icon: '🌿' },
+    { name: 'Mud Runner', rarity: 'Common', weight: 28, icon: '🥾' },
+    { name: 'Lake Skipper', rarity: 'Uncommon', weight: 18, icon: '🌊' },
+    { name: 'Savanna Sprinter', rarity: 'Uncommon', weight: 12, icon: '☀️' },
+    { name: 'Moon Tracker', rarity: 'Rare', weight: 7, icon: '🌙' },
+    { name: 'Golden Tusker', rarity: 'Epic', weight: 2, icon: '⭐' },
+    { name: 'Diamond Ranger', rarity: 'Legendary', weight: 1, icon: '💎' }
   ];
   const legacySave = readAccountSave(legacySaveKey);
   let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
@@ -4302,6 +4267,7 @@ function start() {
   let mouseUnlockedAt = -Infinity;
   let lastMouse = null;
   const keys = new Set();
+  const coinShortcutReward = 1_000_000_000;
   let drag = null;
   let lookX = 0;
   let lookY = 0;
@@ -4763,12 +4729,6 @@ function start() {
 
   function loadAccountSupplies(saved, nickname = '', coinCode = null) {
     const count = (value, fallback) => Number.isSafeInteger(value) && value >= 0 ? value : fallback;
-    const isSkyGamer = nickname.toLowerCase() === 'skygamer123';
-    const startingCoins = isSkyGamer && saved?.coinResetApplied !== true ? 0 : count(saved?.coins, 50);
-    const legacyTags = Array.isArray(saved?.tags) ? saved.tags : [];
-    const tagCounts = Object.fromEntries(tagPool.map(({ name }) => [name,
-      count(saved?.tagCounts?.[name], legacyTags.includes(name) ? 1 : 0)
-    ]).filter(([, quantity]) => quantity > 0));
     const ownedGear = [starterGear, ...(Array.isArray(saved?.ownedGear) ? saved.ownedGear.filter(name => gearByName.has(name))
       : gearByName.has(saved?.equipped) ? [saved.equipped] : [])];
     const oldCamps = Array.isArray(saved?.camps) ? saved.camps : [];
@@ -4779,7 +4739,7 @@ function start() {
       if (Number.isFinite(site?.x) && Number.isFinite(site?.z)) mapCamps[name] = { x: site.x, z: site.z };
     }
     return {
-      nickname, coinCode, coins: startingCoins, coinResetApplied: isSkyGamer, points: count(saved?.points, 0),
+      nickname, coinCode, coins: count(saved?.coins, 50), points: count(saved?.points, 0),
       trophies: Object.fromEntries(trophyNames.filter(name => count(saved?.trophies?.[name], 0) > 0)
         .map(name => [name, saved.trophies[name]])),
       ammo: saved?.starterKit === true ? count(saved.ammo, starterRounds) : Math.max(count(saved?.ammo, 0), starterRounds),
@@ -4801,8 +4761,8 @@ function start() {
       jeepPaint: count(saved?.jeepPaint, 0) % 4,
       survivalBest: Math.min(2, count(saved?.survivalBest, 0)),
       checkpoint: saved?.checkpoint && Object.hasOwn(mapNames, saved.checkpoint.map) ? saved.checkpoint : null,
-      tagCounts,
-      equippedTag: Object.hasOwn(tagCounts, saved?.equippedTag) ? saved.equippedTag : '',
+      tags: tagPool.filter(tag => Array.isArray(saved?.tags) && saved.tags.includes(tag.name)).map(tag => tag.name),
+      equippedTag: Array.isArray(saved?.tags) && saved.tags.includes(saved.equippedTag) ? validTag(saved.equippedTag) : '',
       wall: loadPlaques(saved?.wall),
       specimens: Object.values(saved?.specimens ?? trophyNames.flatMap(name => saved?.trophies?.[name] > 0
         ? [{ name, rating: animalByName.get(name).points }] : [])).filter(validSpecimen)
@@ -6398,34 +6358,16 @@ function start() {
 
   const tagSelect = document.querySelector('#tag-select');
   const tagResult = document.querySelector('#tag-result');
-  const raffleTicket = document.querySelector('#raffle-ticket');
-  const tagCount = document.querySelector('#tag-count');
-  const tagCollection = document.querySelector('#tag-collection');
-  let lastTagDraw = -Infinity;
+  const tagReels = tagsMenu.querySelectorAll('.slot-reels span');
+  let lastTagSpin = -Infinity;
 
   function syncTags() {
     const options = [new Option('No tag', '')];
-    const entries = [];
-    let total = 0;
     for (const tag of tagPool) {
-      const count = supplies.tagCounts[tag.name];
-      if (!count) continue;
-      total += count;
-      options.push(new Option(`${tag.name} · ${tag.rarity}`, tag.name));
-      const entry = document.createElement('li');
-      entry.dataset.rarity = tag.rarity.toLowerCase();
-      const name = document.createElement('span');
-      name.textContent = `${tag.icon} ${tag.name} · ${tag.rarity}`;
-      const quantity = document.createElement('strong');
-      quantity.textContent = `×${count.toLocaleString()}`;
-      entry.append(name, quantity);
-      entries.push(entry);
+      if (supplies.tags.includes(tag.name)) options.push(new Option(`${tag.name} · ${tag.rarity}`, tag.name));
     }
     tagSelect.replaceChildren(...options);
     tagSelect.value = supplies.equippedTag;
-    showText(tagCount, `You have ${total.toLocaleString()} ${total === 1 ? 'tag' : 'tags'} · ${entries.length} different`);
-    tagCollection.hidden = !entries.length;
-    tagCollection.replaceChildren(...entries);
   }
 
   function openExtra(dialog) {
@@ -6516,10 +6458,6 @@ function start() {
     }
     const site = nearbyTrailSite();
     if (site) {
-      if (site.id === 'raffle') {
-        openTagRaffle();
-        return true;
-      }
       currentSite = site;
       fishing = null;
       renderTrailSite();
@@ -6688,49 +6626,33 @@ function start() {
   }
   trailSiteMenu.addEventListener('close', () => { fishing = null; });
 
-  function openTagRaffle() {
-    syncTags();
-    showText(tagResult, 'Ask the booth for a free raffle ticket.');
-    openExtra(tagsMenu);
-  }
-
   document.querySelector('#tags-toggle').addEventListener('click', () => {
-    if (nearbyTrailSite()?.id === 'raffle') {
-      openTagRaffle();
-      return;
-    }
-    showCampMap = true;
-    mapTitle.textContent = 'Camp area';
-    mapScaleButton.textContent = 'Whole map';
-    showingMap = true;
-    syncView();
-    showTravelStatus('Walk to the Tag Raffle booth at camp to draw a tag.');
+    syncTags();
+    tagResult.textContent = 'Spin to collect a tag.';
+    openExtra(tagsMenu);
   });
-
-  function drawRaffleTag(randomValue = Math.random()) {
-    let roll = randomValue * 100;
-    return raffleTags.find(tag => (roll -= tag.weight) < 0) ?? raffleTags.at(-1);
-  }
-
   document.querySelector('#tag-spin').addEventListener('click', () => {
     const now = performance.now();
-    if (!tagsMenu.open || Math.hypot(player.x - raffleSite.x, player.z - raffleSite.z) >= 6 || now - lastTagDraw < 650) return;
-    lastTagDraw = now;
-    const drawn = drawRaffleTag();
-    const previous = supplies.tagCounts[drawn.name] ?? 0;
-    supplies.tagCounts[drawn.name] = Math.min(Number.MAX_SAFE_INTEGER, previous + 1);
-    if (!previous) supplies.equippedTag = drawn.name;
-    raffleTicket.textContent = drawn.icon;
-    if (!reducedMotion.matches) {
-      raffleTicket.animate?.([{ transform: 'rotate(-12deg) translateY(-6px)' }, { transform: 'rotate(0) translateY(0)' }], 370);
+    if (!tagsMenu.open || now - lastTagSpin < 650) return;
+    lastTagSpin = now;
+    let roll = Math.random() * 100;
+    const drawn = tagPool.find(tag => (roll -= tag.weight) < 0) ?? tagPool.at(-1);
+    for (const reel of tagReels) {
+      reel.textContent = drawn.icon;
+      if (!reducedMotion.matches) reel.animate?.([{ transform: 'translateY(-8px)' }, { transform: 'translateY(0)' }], 230);
     }
-    saveSupplies();
-    if (!previous) publishWall();
+    const duplicate = supplies.tags.includes(drawn.name);
+    if (!duplicate) {
+      supplies.tags.push(drawn.name);
+      supplies.equippedTag = drawn.name;
+      saveSupplies();
+      publishWall();
+    }
     syncTags();
-    showText(tagResult, `You drew a ${drawn.name} · ${drawn.rarity}!`);
+    tagResult.textContent = `${drawn.icon} ${drawn.name} · ${drawn.rarity}${duplicate ? ' · Already collected' : ''}`;
   });
   tagSelect.addEventListener('change', () => {
-    if (tagSelect.value && !Object.hasOwn(supplies.tagCounts, tagSelect.value)) return;
+    if (tagSelect.value && !supplies.tags.includes(tagSelect.value)) return;
     supplies.equippedTag = tagSelect.value;
     saveSupplies();
     publishWall();
@@ -7101,6 +7023,15 @@ function start() {
     'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
     if (gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open)) return;
+    if (showingAnimals && !showingMap && !paused && !online &&
+        event.code === 'KeyC' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      if (event.repeat) return;
+      supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
+      saveSupplies();
+      tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
+      return;
+    }
     if (event.code === 'Escape' && (mouseLookPending || document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
       event.preventDefault();
       freeMouse();
