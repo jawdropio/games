@@ -210,11 +210,6 @@
   #play-map-form button { min-height: 44px; }
   #play-map-go { background: #f1ca87; color: #192436; }
   #play-mode, .trail-site-actions select { padding: 6px 8px; border: 1px solid #fff6df55; border-radius: 8px; background: #14261e; color: inherit; font: inherit; }
-  #survival-difficulty { margin: 7px 0; }
-  #survival-difficulty select { padding: 6px 8px; border: 1px solid #fff6df55; border-radius: 8px; background: #14261e; color: inherit; font: inherit; }
-  #survival-kit { margin: 0; font-size: 12px; color: #e5f5d8; white-space: pre-line; }
-  #survival-build-menu { width: min(420px, 93vw); }
-  #survival-build-menu .trail-site-actions button { min-height: 44px; }
   #expedition-status { position: absolute; z-index: 2; left: 50%; top: 76px; transform: translateX(-50%); margin: 0; padding: 4px 8px; border-radius: 7px; background: #162b26ed; color: #ffdc9d; font-size: 12px; white-space: nowrap; pointer-events: none; }
   body[data-touch="true"] #expedition-status { top: calc(max(10px, env(safe-area-inset-top)) + 103px); }
   #trail-site-button { position: absolute; z-index: 2; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #f1ca87; color: #192436; min-height: 42px; }
@@ -449,7 +444,6 @@
       <option value="acacia-savanna">Acacia Savanna</option>
       <option value="waterhole-savanna">Waterhole Savanna</option>
       <option value="safari-room">Online World</option>
-      <option value="survival-world">Survival World</option>
       <option value="trophy-reserve">Trophy Reserve</option>
     </select>
     <button id="map-travel-button" type="submit">Travel</button>
@@ -548,7 +542,6 @@
   <p id="player-condition"></p>
   <label class="hud-meter">Health <progress id="health-bar" max="100" value="100"></progress></label>
   <label class="hud-meter">Hunger <progress id="hunger-bar" max="100" value="100"></progress></label>
-  <p id="survival-kit" hidden></p>
   <button id="trail-food" type="button">Eat trail snack</button>
   <button id="trail-save" type="button" hidden>Save at cabin</button>
   <button id="boat-toggle" type="button" hidden></button>
@@ -561,7 +554,6 @@
   <button id="sleep" type="button">Sleep (R)</button>
 </aside>
 <div class="trail-actions" aria-label="Trail actions" hidden>
-  <button id="survival-build" type="button" aria-haspopup="dialog" aria-controls="survival-build-menu" hidden>Build &amp; gear</button>
   <button id="animal-call" type="button" aria-haspopup="dialog" aria-controls="call-menu">Call (H)</button>
   <button id="pitch-tent" type="button">Pitch tent (Y)</button>
   <button id="tree-stand" type="button" aria-pressed="false">Tree seat (T)</button>
@@ -672,11 +664,6 @@
   <p id="play-map-help" hidden></p>
   <form id="play-map-form">
     <label>Mode <select id="play-mode"><option value="explore">Explore</option><option value="survival">Survival</option></select></label>
-    <div id="survival-difficulty" hidden>
-      <label>Survival World difficulty
-        <select id="difficulty-select"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
-      </label>
-    </div>
     <fieldset id="play-map-options" aria-label="Maps"></fieldset>
     <p id="play-map-status" role="status" hidden></p>
     <button id="play-map-go" type="submit">Play</button>
@@ -696,17 +683,6 @@
   <button id="survival-retry" type="button">Try again</button>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
-<dialog id="survival-build-menu" aria-labelledby="survival-build-title">
-  <h2 id="survival-build-title">Build &amp; gear</h2>
-  <p id="survival-materials"></p>
-  <div class="trail-site-actions">
-    <button id="build-fire" type="button">Campfire · 3 wood</button>
-    <button id="build-shelter" type="button">Shelter · 6 wood</button>
-    <button id="craft-coat" type="button">Winter gear · 3 leather</button>
-  </div>
-  <p id="build-status" role="status" hidden></p>
-  <button class="dialog-close" type="button">Close</button>
-</dialog>
 <script src="../lib/jaw.js"></script>
 <script>
 const canvas = document.querySelector('#world');
@@ -724,21 +700,12 @@ const ammoMenu = document.querySelector('#ammo-menu');
 const mapNames = {
   island: 'Island Plains', forest: 'Pinewood Plains', lake: 'Big Lake Plains',
   'golden-savanna': 'Golden Savanna', 'acacia-savanna': 'Acacia Savanna', 'waterhole-savanna': 'Waterhole Savanna',
-  'safari-room': 'Online World', 'survival-world': 'Survival World', 'trophy-reserve': 'Trophy Reserve'
+  'safari-room': 'Online World', 'trophy-reserve': 'Trophy Reserve'
 };
 const gameParams = new URLSearchParams(window.location.search);
 const requestedMap = gameParams.get('map');
 const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
-const survivalWorld = mapId === 'survival-world';
-const survivalMode = survivalWorld || gameParams.get('mode') === 'survival';
-const difficulties = {
-  easy: { name: 'Easy', wood: 18, food: 11, water: 4, animals: 20, distance: [11, 83], yield: 3, cold: false, thirst: .29, pond: [-58, 290, 62, 46], description: 'Plenty of wood, berries, wildlife, and clean water near camp.' },
-  medium: { name: 'Medium', wood: 10, food: 7, water: 2, animals: 12, distance: [32, 170], yield: 2, cold: false, thirst: .39, pond: [-139, 245, 51, 39], description: 'Wood and food take longer to find, and fewer animals roam the forest.' },
-  hard: { name: 'Hard', wood: 7, food: 5, water: 1, animals: 7, distance: [47, 225], yield: 2, cold: true, thirst: .37, pond: [-212, 217, 47, 33], description: 'Freezing weather, sparse wildlife, and one clean spring. Make winter gear and shelter.' }
-};
-const requestedDifficulty = gameParams.get('difficulty');
-const difficultyId = Object.hasOwn(difficulties, requestedDifficulty) ? requestedDifficulty : 'easy';
-const difficulty = difficulties[difficultyId];
+const survivalMode = gameParams.get('mode') === 'survival';
 
 function start() {
   const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
@@ -1078,7 +1045,7 @@ function start() {
   const mapEdge = campAreaEdge * 3;
   const mapSpan = mapEdge * 2;
   const originalMap = mapId === 'island';
-  const forestMap = mapId === 'forest' || survivalWorld;
+  const forestMap = mapId === 'forest';
   const safariRoom = mapId === 'safari-room';
   const trophyReserve = mapId === 'trophy-reserve';
   const reservePrice = 10_000_000_000;
@@ -1091,9 +1058,7 @@ function start() {
   const savanna = Boolean(savannaSettings);
   const mountainEdge = originalMap ? -campAreaEdge / 7 : -mapEdge;
   const lionTrailSites = [-78, -153, -219, -273];
-  const [pondX, pondZ, pondWidth, pondDepth] = difficulty.pond;
-  const lake = survivalWorld ? { x: pondX, z: pondZ, radiusX: pondWidth, radiusZ: pondDepth, level: .65 }
-    : savanna ? { x: savannaSettings.lakeX, z: savannaSettings.lakeZ, radiusX: savannaSettings.lakeWidth, radiusZ: savannaSettings.lakeDepth, level: .65 }
+  const lake = savanna ? { x: savannaSettings.lakeX, z: savannaSettings.lakeZ, radiusX: savannaSettings.lakeWidth, radiusZ: savannaSettings.lakeDepth, level: .65 }
     : originalMap ? { x: 0, z: 0, radiusX: 258, radiusZ: 218, level: .65 }
     : forestMap ? { x: -128, z: -37, radiusX: 92, radiusZ: 70, level: .65 }
       : { x: 27, z: -45, radiusX: 374, radiusZ: 254, level: .65 };
@@ -1133,7 +1098,7 @@ function start() {
   ];
   const plainsColor = savanna ? [.57, .49, .24] : [.39, .49, .26];
   const foothillsColor = [.32, .36, .33];
-  const plainsMapColor = survivalWorld && difficulty.cold ? [153, 171, 169] : savanna ? [159, 138, 67] : [124, 147, 83];
+  const plainsMapColor = savanna ? [159, 138, 67] : [124, 147, 83];
   const foothillsMapColor = [105, 113, 108];
   const northFoothills = z => originalMap ? clamp((-z - campAreaEdge) / 285, 0, 1) : 0;
 
@@ -1389,9 +1354,7 @@ function start() {
     const foothills = northFoothills(z);
     const openColor = outside ? plainsColor.map((value, i) => mix(baseColor[i], mix(value, foothillsColor[i], foothills) + noise, outside)) : baseColor;
     const cover = field ? 0 : forestCover(x, z);
-    const turf = cover ? openColor.map((value, i) => mix(value, [.19, .32, .19][i] + noise, cover * .85)) : openColor;
-    const frost = survivalWorld && difficulty.cold ? .31 + patchNoise(Math.floor(x / 5), Math.floor(z / 5)) * .43 : 0;
-    const color = frost ? turf.map((value, i) => mix(value, [.78, .85, .86][i] + noise, frost)) : turf;
+    const color = cover ? openColor.map((value, i) => mix(value, [.19, .32, .19][i] + noise, cover * .85)) : openColor;
     let shade = 0;
     if (wooded) {
       const shadows = shadeCells.get(`${Math.floor(x / shadeCellSize)},${Math.floor(z / shadeCellSize)}`);
@@ -2158,10 +2121,7 @@ function start() {
   }
 
   placeScenery(camp.cabinX, camp.cabinZ, buildCabin);
-  const placeTree = (x, z, height, kind) => {
-    if (survivalWorld && difficultyId !== 'easy' && patchNoise(x + 23, z - 25) < (difficulty.cold ? .50 : .29)) return;
-    placeScenery(x, z, () => growTree(x, z, height, kind));
-  };
+  const placeTree = (x, z, height, kind) => placeScenery(x, z, () => growTree(x, z, height, kind));
   const placeRock = (x, z, size) => placeScenery(x, z, () => rock(x, z, size));
   placeTree(camp.x - 12, camp.cabinZ + 4, 7.3, 'oak');
   placeTree(camp.cabinX + 25, camp.cabinZ - 5, 6.4, 'birch');
@@ -2775,12 +2735,6 @@ function start() {
       context.fillRect(mapX(site.x) - 2.5, mapZ(site.z) - 2.5, 5, 5);
       if (site.id === 'raffle') label(site.name, site.x - edge * .13, site.z - edge * .04, 14);
       else if (['lookout', 'fish', 'fall'].includes(site.id)) label(site.name, site.x, site.z - edge * .023, 13);
-    }
-    for (const spot of gatherSpots) {
-      if (spot.kind !== 'water' || Math.max(Math.abs(spot.x), Math.abs(spot.z)) > edge) continue;
-      if (difficultyId !== 'easy' && Math.hypot(spot.x - player.x, spot.z - player.z) > 32) continue;
-      context.fillStyle = '#80e5ff';
-      context.fillRect(mapX(spot.x) - 3, mapZ(spot.z) - 3, 6, 6);
     }
     for (const [index, dock] of docks.entries()) {
       context.fillStyle = '#e5a576';
@@ -3819,21 +3773,6 @@ function start() {
   }
 
   if (savanna) populateSavanna();
-  else if (survivalWorld) {
-    const species = [deer, elk, raccoon, deer, fox, moose, wolf, bear];
-    for (let index = 0; index < difficulty.animals; index++) {
-      const angle = index * 2.39996 + .35;
-      const radius = (difficultyId === 'easy' ? 37 : difficulty.cold ? 100 : 68) + index * 9;
-      const x = camp.x + Math.cos(angle) * radius;
-      const z = camp.z + Math.sin(angle) * radius;
-      const sample = [0, -.35, .40, -.72, .74].map(offset => ({
-        x: camp.x + Math.cos(angle + offset) * radius, z: camp.z + Math.sin(angle + offset) * radius
-      })).find(point => canWalkOutside(point.x, point.z) && !Number.isFinite(waterSurface(point.x, point.z))
-        && Math.hypot(point.x - camp.cabinX, point.z - camp.cabinZ) > 23);
-      const animal = regularByBuild.get(species[index % species.length]);
-      wildlife.push(makeWildlife(animal, sample?.x ?? x, sample?.z ?? z, index));
-    }
-  }
   else if (trophyReserve) {
     for (const [index, animal] of reserveAnimals.entries()) {
       for (const [group, z] of [283, 455, 625].entries()) {
@@ -3863,9 +3802,9 @@ function start() {
       wildlife.push(creature);
     }
   }
-  if (!trophyReserve && !survivalWorld) addShoreVisitors(lake, shoreSpecies, 1);
+  if (!trophyReserve) addShoreVisitors(lake, shoreSpecies, 1);
   if (island) addShoreVisitors(island, [moose, elk, bear], -1);
-  if (!trophyReserve && !survivalWorld) {
+  if (!trophyReserve) {
     const streamAnimals = savanna ? [zebra, wildebeest, gazelle] : [deer, fox, deer];
     for (const [index, build] of streamAnimals.entries()) {
       const animal = savannaAnimals.find(animal => animal.build === build) ?? regularByBuild.get(build);
@@ -4063,70 +4002,6 @@ function start() {
       for (const dx of [-6, -2, 2, 6]) box(bridge.x + dx - .09, bridge.y - .3, z - .1, bridge.x + dx + .09, bridge.y + .92, z + .1, [.37, .26, .18]);
     }
   });
-
-  const gatherSpots = [];
-  if (survivalWorld) {
-    for (const [kind, count, phase] of [['wood', difficulty.wood, .2], ['food', difficulty.food, 1.3], ['water', difficulty.water, 2.3]]) {
-      for (let index = 0; index < count; index++) {
-        const fraction = index / Math.max(1, count - 1);
-        const distance = mix(...difficulty.distance, fraction);
-        for (let attempt = 0; attempt < 34; attempt++) {
-          const angle = phase + index * 2.39996 + attempt * .38;
-          const radius = distance + Math.floor(attempt / 9) * 6;
-          const x = camp.x + Math.cos(angle) * radius, z = camp.z + Math.sin(angle) * radius;
-          if (!canWalkOutside(x, z) || Number.isFinite(waterSurface(x, z)) ||
-              trailSites.some(site => Math.hypot(x - site.x, z - site.z) < 9) ||
-              gatherSpots.some(spot => Math.hypot(x - spot.x, z - spot.z) < 6)) continue;
-          gatherSpots.push({ id: gatherSpots.length, kind, x, z, yaw: angle, ready: 0 });
-          break;
-        }
-      }
-    }
-  }
-
-  const survivalProps = !survivalWorld ? {} : {
-    wood: buildProp(() => {
-      for (const z of [-.47, 0, .47]) {
-        branch([-.60, .24, z], [.62, .24, z + .07], .20, .18, 0x745134);
-        part(.62, .24, z + .07, .035, .16, .16, 0xba946a);
-      }
-    }),
-    food: buildProp(() => {
-      part(0, .30, 0, .58, .34, .47, 0x425c2a);
-      for (const [x, y, z] of [[-.31, .41, .25], [.15, .49, .34], [.35, .49, -.15], [-.19, .55, -.21], [.08, .58, -.03]]) {
-        part(x, y, z, .075, .072, .075, 0xd93f52);
-      }
-    }),
-    water: buildProp(() => {
-      box(-.69, 0, -.69, .69, .10, .69, [.23, .64, .78]);
-      for (let i = 0; i < 7; i++) {
-        const angle = i * Math.PI * 2 / 7;
-        part(Math.cos(angle) * .64, .13, Math.sin(angle) * .64, .25, .17, .24, 0x828d90);
-      }
-    }),
-    fire: buildProp(() => {
-      for (let i = 0; i < 7; i++) {
-        const angle = i * Math.PI * 2 / 7;
-        part(Math.cos(angle) * .58, .14, Math.sin(angle) * .58, .24, .18, .24, 0x6d655c);
-      }
-      box(-.39, .10, -.12, .39, .20, .12, [.33, .22, .13]);
-      flames(0, .12, 0, .65);
-    }),
-    shelter: buildProp(() => {
-      const wood = [.52, .38, .22], canvas = [.48, .54, .34];
-      box(-1.9, -.19, -1.7, 1.9, .09, 1.7, wood);
-      for (const side of [-1, 1]) {
-        const x = side * 1.85;
-        box(x - .09, 0, -1.57, x + .09, 1.56, -1.39, wood);
-        box(x - .09, 0, 1.39, x + .09, 1.56, 1.57, wood);
-        triangle([x, 1.50, -1.85], [x, 1.50, 1.85], [0, 2.65, -1.85], canvas);
-        triangle([0, 2.65, -1.85], [x, 1.50, 1.85], [0, 2.65, 1.85], canvas);
-      }
-      box(-1.81, .08, -1.65, 1.81, 1.49, -1.43, [.38, .34, .22]);
-    })
-  };
-  const survivalBuilds = new Map();
-  let nextBuildId = 1;
   const creekMesh = buildProp(() => {
     const color = [.24, .57, .68];
     for (let z = creek.north; z < creek.south; z++) {
@@ -4245,16 +4120,11 @@ function start() {
   const playMapStatus = document.querySelector('#play-map-status');
   const playMapGo = document.querySelector('#play-map-go');
   const playMode = document.querySelector('#play-mode');
-  const difficultySelect = document.querySelector('#difficulty-select');
-  const difficultyOptions = document.querySelector('#survival-difficulty');
   const trailSiteMenu = document.querySelector('#trail-site-menu');
   const survivalEnd = document.querySelector('#survival-end');
-  const survivalBuildMenu = document.querySelector('#survival-build-menu');
-  const survivalBuildButton = document.querySelector('#survival-build');
-  const survivalKit = document.querySelector('#survival-kit');
   const expeditionStatus = document.querySelector('#expedition-status');
   const worldWeather = document.querySelector('#world-weather');
-  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu, trailSiteMenu, survivalEnd, survivalBuildMenu];
+  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu, trailSiteMenu, survivalEnd];
   let pickingOnlineMap = false;
   const boatButton = document.querySelector('#boat-toggle');
   const hungerBar = document.querySelector('#hunger-bar');
@@ -4368,12 +4238,6 @@ function start() {
   let survivalOut = false;
   let survivalStarted = false;
   let survivalTime = 0;
-  let wood = 0;
-  let leather = 0;
-  let winterGear = false;
-  let thirst = 100;
-  let warmth = 100;
-  let exposureTime = 0;
   let lookout = null;
   let restTime = 0;
   let sleepUntilMorning = false;
@@ -4586,7 +4450,6 @@ function start() {
     syncPickup();
     syncTrailSite();
     syncExpeditionStatus();
-    syncSurvivalKit();
     syncBoatButton();
     syncStandButton();
     viewButton.textContent = showingAnimals ? 'Explore' : 'Animals';
@@ -4622,7 +4485,7 @@ function start() {
     syncStance();
   }
 
-  const playMapChoices = Object.entries(mapNames).filter(([id]) => id !== 'survival-world').map(([id, name]) => {
+  const playMapChoices = Object.entries(mapNames).map(([id, name]) => {
     const label = document.createElement('label');
     const input = document.createElement('input');
     input.type = 'radio';
@@ -4640,15 +4503,10 @@ function start() {
   }
 
   function syncPlayMapChoice() {
-    const survival = playMode.value === 'survival';
-    difficultyOptions.hidden = !survival;
-    playMapOptions.hidden = survival;
     const destination = playMapChoices.find(input => input.checked)?.value;
-    const needsPass = !survival && destination === 'trophy-reserve' && !supplies.reservePass;
+    const needsPass = destination === 'trophy-reserve' && !supplies.reservePass;
     playMapGo.textContent = needsPass && destination !== mapId ? 'Buy pass & play' : pickingOnlineMap ? 'Open online room' : 'Play';
-    const selectedDifficulty = difficulties[difficultySelect.value] ?? difficulty;
-    showPlayMapStatus(survival ? selectedDifficulty.description
-      : needsPass ? `One-time Trophy Reserve pass · ${reservePrice.toLocaleString()} coins` : '');
+    showPlayMapStatus(needsPass ? `One-time Trophy Reserve pass · ${reservePrice.toLocaleString()} coins` : '');
   }
 
   function openPlayMapPicker(onlineMode) {
@@ -4659,31 +4517,24 @@ function start() {
       : online ? 'Leave your online room to switch maps.' : '';
     playMode.value = survivalMode ? 'survival' : 'explore';
     playMode.disabled = Boolean(online);
-    difficultySelect.value = difficultyId;
-    difficultySelect.disabled = Boolean(online);
-    const destination = onlineMode && !savanna ? 'safari-room' : survivalWorld ? 'island' : mapId;
+    const destination = onlineMode && !savanna ? 'safari-room' : mapId;
     for (const input of playMapChoices) {
       input.checked = input.value === destination;
       input.disabled = Boolean(online && input.value !== mapId);
     }
     syncPlayMapChoice();
     openExtra(playMapMenu);
-    if (survivalMode) difficultySelect.focus();
-    else playMapChoices.find(input => input.checked)?.focus();
+    playMapChoices.find(input => input.checked)?.focus();
   }
 
   playButton.addEventListener('click', () => openPlayMapPicker(false));
-  playMode.addEventListener('change', syncPlayMapChoice);
-  difficultySelect.addEventListener('change', syncPlayMapChoice);
   playMapForm.addEventListener('submit', event => {
     event.preventDefault();
-    const survival = playMode.value === 'survival';
-    const level = survival && Object.hasOwn(difficulties, difficultySelect.value) ? difficultySelect.value : 'easy';
-    const destination = survival ? online ? mapId : 'survival-world'
-      : playMapChoices.find(input => input.checked && !input.disabled)?.value;
+    const destination = playMapChoices.find(input => input.checked && !input.disabled)?.value;
     if (!destination) return;
-    if (destination !== mapId || survival !== survivalMode || level !== difficultyId) {
-      travelToMap(destination, { openRoom: pickingOnlineMap, survival, level, report: showPlayMapStatus });
+    const survival = playMode.value === 'survival';
+    if (destination !== mapId || survival !== survivalMode) {
+      travelToMap(destination, { openRoom: pickingOnlineMap, survival, report: showPlayMapStatus });
       return;
     }
     playMapMenu.close();
@@ -4726,8 +4577,7 @@ function start() {
   });
   document.querySelector('#map-travel').addEventListener('submit', event => {
     event.preventDefault();
-    const destination = mapDestination.value;
-    travelToMap(destination, { survival: destination === 'survival-world' || (survivalMode && !survivalWorld) });
+    travelToMap(mapDestination.value);
   });
 
   function showTravelStatus(message) {
@@ -4735,8 +4585,8 @@ function start() {
     travelStatus.hidden = false;
   }
 
-  function travelToMap(destination, { openRoom = false, survival = survivalMode, level = difficultyId, report = showTravelStatus } = {}) {
-    if (!Object.hasOwn(mapNames, destination) || (destination === mapId && survival === survivalMode && level === difficultyId)) return;
+  function travelToMap(destination, { openRoom = false, survival = survivalMode, report = showTravelStatus } = {}) {
+    if (!Object.hasOwn(mapNames, destination) || (destination === mapId && survival === survivalMode)) return;
     if (online || onlineButton.disabled) {
       report('Leave online play before traveling.');
       return;
@@ -4753,7 +4603,7 @@ function start() {
       supplies.reservePass = true;
     }
     try {
-      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies, openRoom, survival, level }));
+      sessionStorage.setItem(mapTravelKey, JSON.stringify({ to: destination, time: Date.now(), supplies, openRoom, survival }));
     } catch {
       supplies.coins = previousCoins;
       if (buyingPass) supplies.reservePass = false;
@@ -4764,13 +4614,8 @@ function start() {
     const url = new URL(window.location.href);
     if (destination === 'island') url.searchParams.delete('map');
     else url.searchParams.set('map', destination);
-    if (survival) {
-      url.searchParams.set('mode', 'survival');
-      url.searchParams.set('difficulty', level);
-    } else {
-      url.searchParams.delete('mode');
-      url.searchParams.delete('difficulty');
-    }
+    if (survival) url.searchParams.set('mode', 'survival');
+    else url.searchParams.delete('mode');
     window.location.replace(url);
   }
 
@@ -5168,13 +5013,13 @@ function start() {
       travel = JSON.parse(sessionStorage.getItem(mapTravelKey));
       sessionStorage.removeItem(mapTravelKey);
     } catch { return false; }
-    if (travel?.to !== mapId || Boolean(travel.survival) !== survivalMode || (survivalMode && (travel.level ?? 'easy') !== difficultyId) ||
+    if (travel?.to !== mapId || Boolean(travel.survival) !== survivalMode ||
         !Number.isFinite(travel.time) || Date.now() - travel.time > 60000 || !travel.supplies) return false;
     const nickname = cleanNickname(travel.supplies.nickname);
     activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
     showingAnimals = trophyReserve && !supplies.reservePass;
     openRoomAfterTravel = travel.openRoom === true && (!trophyReserve || supplies.reservePass);
-    if (survivalMode && !showingAnimals) beginSurvival(true);
+    if (survivalMode && !showingAnimals && !openRoomAfterTravel) beginSurvival(true);
     return true;
   }
 
@@ -5250,10 +5095,9 @@ function start() {
   function receiveOnline(session, message, from) {
     const { link } = session;
     if ((message.type === 'world' || message.type === 'players' || message.type === 'input') &&
-        ((message.map ?? 'island') !== mapId || (message.survival === true) !== survivalMode ||
-          (survivalMode && (message.difficulty ?? 'easy') !== difficultyId))) {
+        ((message.map ?? 'island') !== mapId || (message.survival === true) !== survivalMode)) {
       if (link.isHost) link.send({ type: 'wrong-map' }, from);
-      else endOnline('Choose the same map, mode, and difficulty before playing together.');
+      else endOnline('Choose the same map and mode before playing online together.');
       return;
     }
     if (link.isHost) {
@@ -5283,10 +5127,6 @@ function start() {
         setFriendName(friend, message.name);
       }
       if (!friend) return;
-      if (survivalWorld && !friend.out && session.clock - friend.lastInput < .65) {
-        if (message.type === 'survival-gather') takeSurvivalSupply(message.id, friend, from);
-        if (message.type === 'survival-build') placeSurvivalBuild(message.kind, friend, from);
-      }
       if (message.type === 'jeep' && session.clock - (friend.lastJeep ?? -2) >= .4) {
         friend.lastJeep = session.clock;
         switchRoomJeep(from);
@@ -5327,7 +5167,7 @@ function start() {
       return;
     }
     if (message.type === 'wrong-map') {
-      endOnline('Choose the same map, mode, and difficulty before playing together.');
+      endOnline('Choose the same map and mode before playing online together.');
       return;
     }
     if (message.type === 'chat') {
@@ -5371,10 +5211,6 @@ function start() {
       }
       return;
     }
-    if (message.type === 'survival-supply' && survivalWorld) {
-      applySurvivalSupply(message);
-      return;
-    }
     if (message.type === 'collected') {
       if (drops.delete(message.id)) addTrophy(message);
       return;
@@ -5391,15 +5227,6 @@ function start() {
     if (survivalMode && Number.isFinite(message.nights) && Number.isFinite(message.survivalTime)) {
       survivalNights = clamp(message.nights, 0, 2);
       survivalTime = Math.max(0, message.survivalTime);
-      if (survivalWorld) {
-        loadSurvivalBuilds(message.builds);
-        for (const spot of gatherSpots) spot.ready = 0;
-        for (const row of Array.isArray(message.gathered) ? message.gathered : []) {
-          if (!Array.isArray(row) || row.length !== 2 || !row.every(Number.isFinite)) continue;
-          const [id, ready] = row;
-          if (gatherSpots[id]) gatherSpots[id].ready = ready;
-        }
-      }
     }
     herdPresent = message.herd === true;
     syncOnlineDrops(message.drops);
@@ -6000,9 +5827,7 @@ function start() {
   }
 
   function weatherNow() {
-    const cycle = survivalWorld && difficulty.cold ? ['fog', 'snow', 'snow', 'fog', 'snow', 'snow', 'snow', 'fog']
-      : ['fog', 'clear', 'rain', 'clear', 'thunderstorm', 'clear', savanna ? 'rain' : 'snow', 'fog'];
-    return cycle[Math.floor(daylight * 8) % 8];
+    return ['fog', 'clear', 'rain', 'clear', 'thunderstorm', 'clear', savanna ? 'rain' : 'snow', 'fog'][Math.floor(daylight * 8) % 8];
   }
 
   function syncExpeditionStatus() {
@@ -6012,13 +5837,12 @@ function start() {
     worldWeather.hidden = !visible || weather === 'clear';
     expeditionStatus.hidden = !visible || (!survivalMode && weather === 'clear');
     showText(expeditionStatus, survivalMode
-      ? `${survivalWorld ? difficulty.name : 'Survival'} · ${survivalNights}/2 nights · ${weather}`
+      ? `Survival · ${survivalNights}/2 nights · ${weather}`
       : weather[0].toUpperCase() + weather.slice(1));
   }
 
   function beginSurvival(resume) {
-    const saved = resume && supplies.checkpoint?.map === mapId && (supplies.checkpoint.difficulty ?? 'easy') === difficultyId
-      ? supplies.checkpoint : {};
+    const saved = resume && supplies.checkpoint?.map === mapId ? supplies.checkpoint : {};
     survivalStarted = true;
     survivalOut = false;
     survivalTime = Number.isFinite(saved.time) ? Math.max(0, saved.time) : 0;
@@ -6027,14 +5851,6 @@ function start() {
     health = Number.isFinite(saved.health) ? clamp(saved.health, 1, 100) : 100;
     hunger = Number.isFinite(saved.hunger) ? clamp(saved.hunger, 1, 100) : 85;
     snacks = Number.isInteger(saved.snacks) ? clamp(saved.snacks, 0, 6) : 2;
-    wood = Number.isSafeInteger(saved.wood) ? clamp(saved.wood, 0, Number.MAX_SAFE_INTEGER) : 0;
-    leather = Number.isSafeInteger(saved.leather) ? clamp(saved.leather, 0, Number.MAX_SAFE_INTEGER) : 0;
-    winterGear = saved.winterGear === true;
-    thirst = Number.isFinite(saved.thirst) ? clamp(saved.thirst, 1, 100) : 100;
-    warmth = Number.isFinite(saved.warmth) ? clamp(saved.warmth, 1, 100) : 100;
-    exposureTime = 0;
-    loadSurvivalBuilds(saved.builds);
-    for (const spot of gatherSpots) spot.ready = 0;
     hungerDamageTime = 0;
     syncDaylight();
     showSupplies();
@@ -6446,13 +6262,12 @@ function start() {
     supplies.trophyFinds = Math.min(Number.MAX_SAFE_INTEGER, supplies.trophyFinds + 1);
     rememberAnimal(name);
     if (survivalMode) snacks = Math.min(6, snacks + 1);
-    if (survivalWorld) leather = Math.min(Number.MAX_SAFE_INTEGER, leather + (animalByName.get(name).fieldScale >= .75 ? 2 : 1));
     const specimenRating = Number.isFinite(rating) ? clamp(Math.round(rating), points, points + 2_000) : points;
     if (!supplies.specimens.some(specimen => specimen.name === name && specimen.rating === specimenRating)) {
       supplies.specimens.push({ name, rating: specimenRating });
     }
     saveSupplies();
-    if (inField()) tellPlayer(survivalWorld ? `${name} packed · Food and leather collected` : `${name} packed! +${coins} coins · +${points} pts`);
+    if (inField()) tellPlayer(`${name} packed! +${coins} coins · +${points} pts`);
   }
 
   function syncOnlineDrops(rows) {
@@ -6526,8 +6341,6 @@ function start() {
 
   function interact() {
     if (pickUpTrophy()) return;
-    const gather = nearbyGatherSpot();
-    if (gather) { requestGather(gather); return; }
     if (safariRoom && (player.boat || nearbyDock(player))) { useBoat(); return; }
     if (interactTrailSite()) return;
     if (!riding && (campInReach() || beds.some(near))) sleep();
@@ -6556,8 +6369,7 @@ function start() {
       tellPlayer('Sign in to keep a cabin checkpoint.');
       return;
     }
-    supplies.checkpoint = { map: mapId, difficulty: difficultyId, time: survivalTime, nights: survivalNights,
-      daylight, health, hunger, snacks, wood, leather, thirst, warmth, winterGear, builds: survivalBuildRows() };
+    supplies.checkpoint = { map: mapId, time: survivalTime, nights: survivalNights, daylight, health, hunger, snacks };
     tellPlayer(saveSupplies() ? 'Survival checkpoint saved at the cabin.' : 'This browser blocked the checkpoint save.');
   });
   shopButton.addEventListener('click', openAmmoShop);
@@ -6582,7 +6394,6 @@ function start() {
     if (hungerBar.value !== Math.ceil(hunger)) hungerBar.value = Math.ceil(hunger);
     foodButton.disabled = hunger >= 99.99 || snacks === 0;
     showText(foodButton, snacks ? `Eat snack (${snacks})` : 'Rest for more snacks');
-    syncSurvivalKit();
   }
 
   const tagSelect = document.querySelector('#tag-select');
@@ -6688,12 +6499,10 @@ function start() {
   function syncTrailSite() {
     const site = lookout || nearbyTrailSite();
     const track = !site && nearbyTrack();
-    const resource = nearbyGatherSpot();
-    trailSiteButton.hidden = !inField() || (!site && !track && !resource) || (!lookout && !pickupButton.hidden);
+    trailSiteButton.hidden = !inField() || (!site && !track) || (!lookout && !pickupButton.hidden);
     if (!trailSiteButton.hidden) {
-      const gathering = resource?.kind === 'wood' ? 'Gather wood' : resource?.kind === 'food' ? 'Pick berries' : 'Drink clean water';
-      const label = lookout ? 'Climb down' : resource ? gathering : site ? site.name : 'Inspect tracks';
-      const boatTakesKey = !resource && safariRoom && site?.id === 'fish' && Boolean(nearbyDock(player));
+      const label = lookout ? 'Climb down' : site ? site.name : 'Inspect tracks';
+      const boatTakesKey = safariRoom && site?.id === 'fish' && Boolean(nearbyDock(player));
       showText(trailSiteButton, touchMode.matches || boatTakesKey ? label : `${label} (E)`);
     }
   }
@@ -6727,221 +6536,7 @@ function start() {
     syncTrailSite();
     return true;
   }
-  trailSiteButton.addEventListener('click', () => {
-    const resource = nearbyGatherSpot();
-    if (resource) requestGather(resource);
-    else interactTrailSite();
-  });
-
-  function syncSurvivalKit() {
-    survivalBuildButton.hidden = !survivalWorld;
-    survivalKit.hidden = !survivalWorld;
-    if (!survivalWorld) return;
-    const heat = difficulty.cold ? ` · Warmth ${Math.ceil(warmth)}%` : '';
-    showText(survivalKit, `Water ${Math.ceil(thirst)}%${heat}\nWood ${wood} · Leather ${leather}${winterGear ? '\nWinter gear on' : ''}`);
-    if (survivalBuildMenu.open) syncBuildMenu();
-  }
-
-  function nearbyGatherSpot() {
-    if (!survivalWorld || !inField() || lookout || riding || player.boat || player.level !== 0) return null;
-    let nearest = null, range = 3.8;
-    for (const spot of gatherSpots) {
-      if (spot.ready > survivalTime) continue;
-      const distance = Math.hypot(player.x - spot.x, player.z - spot.z);
-      if (distance > range) continue;
-      nearest = spot;
-      range = distance;
-    }
-    return nearest;
-  }
-
-  function reportSurvivalSupply(to, message) {
-    if (to) online.link.send({ type: 'survival-supply', ...message }, to);
-    else applySurvivalSupply(message);
-  }
-
-  function takeSurvivalSupply(id, walker, to) {
-    if (!Number.isInteger(id) || id < 0 || id >= gatherSpots.length) return false;
-    const spot = gatherSpots[id];
-    if (!spot || spot.ready > survivalTime || Math.hypot(walker.x - spot.x, walker.z - spot.z) > 4.6 ||
-        walker.riding || walker.boat || walker.level !== 0) return false;
-    if (spot.kind === 'wood') {
-      spot.ready = survivalTime + (difficultyId === 'easy' ? 27 : 48);
-      const balance = Math.min(Number.MAX_SAFE_INTEGER, (to ? walker.wood ?? 0 : wood) + difficulty.yield);
-      if (to) walker.wood = balance;
-      reportSurvivalSupply(to, { action: 'wood', wood: balance });
-    } else if (spot.kind === 'food') {
-      spot.ready = survivalTime + 30;
-      reportSurvivalSupply(to, { action: 'berries' });
-    } else {
-      reportSurvivalSupply(to, { action: 'water' });
-    }
-    return true;
-  }
-
-  function requestGather(spot) {
-    if (guestOnline()) online.link.send({ type: 'survival-gather', id: spot.id });
-    else takeSurvivalSupply(spot.id, player);
-  }
-
-  function applySurvivalSupply(message) {
-    if (survivalOut) return;
-    if (message.action === 'wood' && Number.isSafeInteger(message.wood) && message.wood >= 0) {
-      wood = message.wood;
-      tellPlayer('Wood added to your building supplies.');
-    } else if (message.action === 'berries') {
-      if (snacks < 6) snacks++;
-      else hunger = Math.min(100, hunger + 22);
-      tellPlayer('Berries collected for food.');
-    } else if (message.action === 'water') {
-      thirst = 100;
-      tellPlayer('You drank clean water.');
-    } else if (message.action === 'built' && Number.isSafeInteger(message.wood) && message.wood >= 0) {
-      wood = message.wood;
-      showBuildStatus(message.kind === 'fire' ? 'Campfire built. Everyone can warm up here.' : 'Shelter built. Everyone can rest under it.');
-    } else if (message.action === 'blocked') {
-      showBuildStatus('Find a clear, dry patch with room to build.');
-    } else if (message.action === 'short') {
-      showBuildStatus('Gather more wood first.');
-    }
-    syncVitals();
-  }
-
-  const buildCost = { fire: 3, shelter: 6 };
-  const buildStatus = document.querySelector('#build-status');
-  const buildFireButton = document.querySelector('#build-fire');
-  const buildShelterButton = document.querySelector('#build-shelter');
-  const craftCoatButton = document.querySelector('#craft-coat');
-
-  function showBuildStatus(message = '') {
-    buildStatus.hidden = !message;
-    showText(buildStatus, message);
-  }
-
-  function syncBuildMenu() {
-    showText(document.querySelector('#survival-materials'), `Wood ${wood} · Leather ${leather}`);
-    buildFireButton.disabled = wood < buildCost.fire;
-    buildShelterButton.disabled = wood < buildCost.shelter;
-    craftCoatButton.disabled = winterGear || leather < 3;
-    showText(craftCoatButton, winterGear ? 'Winter gear equipped' : 'Winter gear · 3 leather');
-  }
-
-  function survivalBuildRows() {
-    return Array.from(survivalBuilds, ([id, { kind, x, z }]) => [id, kind, x, z]);
-  }
-
-  function loadSurvivalBuilds(rows) {
-    survivalBuilds.clear();
-    nextBuildId = 1;
-    if (!survivalWorld || !Array.isArray(rows)) return;
-    for (const row of rows) {
-      if (!Array.isArray(row) || row.length !== 4) continue;
-      const [id, kind, x, z] = row;
-      if (!Number.isSafeInteger(id) || (kind !== 'fire' && kind !== 'shelter') ||
-          !Number.isFinite(x) || !Number.isFinite(z) || Math.max(Math.abs(x), Math.abs(z)) >= mapEdge) continue;
-      survivalBuilds.set(id, { kind, x, z });
-      nextBuildId = Math.max(nextBuildId, id + 1);
-    }
-  }
-
-  function placeSurvivalBuild(kind, walker, to) {
-    if (!Object.hasOwn(buildCost, kind) || walker.riding || walker.boat || walker.stand || walker.stairs || walker.level !== 0) return false;
-    const balance = to ? walker.wood ?? 0 : wood;
-    const cost = buildCost[kind];
-    if (balance < cost) {
-      reportSurvivalSupply(to, { action: 'short' });
-      return false;
-    }
-    const distance = kind === 'shelter' ? 4 : 2.6;
-    let spot = null;
-    for (const offset of [0, -.55, .55, -1.05, 1.05]) {
-      const yaw = walker.yaw + offset;
-      const x = walker.x + Math.sin(yaw) * distance, z = walker.z - Math.cos(yaw) * distance;
-      if (!canWalkOutside(x, z) || Number.isFinite(waterSurface(x, z)) ||
-          trailSites.some(site => Math.hypot(site.x - x, site.z - z) < 4)) continue;
-      if ([...survivalBuilds.values()].some(item => Math.hypot(item.x - x, item.z - z) < 3.2)) continue;
-      spot = { x, z, kind };
-      break;
-    }
-    if (!spot) {
-      reportSurvivalSupply(to, { action: 'blocked' });
-      return false;
-    }
-    survivalBuilds.set(nextBuildId++, spot);
-    if (to) walker.wood = balance - cost;
-    reportSurvivalSupply(to, { action: 'built', kind, wood: balance - cost });
-    return true;
-  }
-
-  function askToBuild(kind) {
-    if (!survivalBuildMenu.open || survivalOut) return;
-    showBuildStatus();
-    if (guestOnline()) online.link.send({ type: 'survival-build', kind });
-    else placeSurvivalBuild(kind, player);
-  }
-
-  survivalBuildButton.addEventListener('click', () => {
-    if (!survivalWorld || !inField() || riding || player.boat || player.level !== 0) return;
-    showBuildStatus();
-    syncBuildMenu();
-    openExtra(survivalBuildMenu);
-  });
-  buildFireButton.addEventListener('click', () => askToBuild('fire'));
-  buildShelterButton.addEventListener('click', () => askToBuild('shelter'));
-  craftCoatButton.addEventListener('click', () => {
-    if (!survivalBuildMenu.open || winterGear || leather < 3) return;
-    leather -= 3;
-    winterGear = true;
-    showBuildStatus('Winter gear equipped. You lose warmth more slowly.');
-    syncSurvivalKit();
-  });
-
-  function survivalExposure(step) {
-    if (!survivalWorld) return false;
-    thirst = Math.max(0, thirst - difficulty.thirst * step);
-    if (difficulty.cold) {
-      let warming = nearCabin() || campInReach() ? .47 : 0;
-      for (const build of survivalBuilds.values()) {
-        const distance = Math.hypot(player.x - build.x, player.z - build.z);
-        if (build.kind === 'fire' && distance <= 5.5) warming = Math.max(warming, 1.25);
-        if (build.kind === 'shelter' && distance <= 2.5) warming = Math.max(warming, .55);
-      }
-      const chill = (daylight > .5 ? .54 : .32) * (winterGear ? .34 : 1);
-      warmth = clamp(warmth + (warming - chill) * step, 0, 100);
-    }
-    if (thirst > 0 && warmth > 0) {
-      exposureTime = 0;
-      return false;
-    }
-    exposureTime += step;
-    if (exposureTime < 3.5) return false;
-    exposureTime = 0;
-    health = Math.max(0, health - (thirst === 0 && warmth === 0 ? 15 : 8));
-    if (health === 0) {
-      endSurvival(false);
-      return true;
-    }
-    tellPlayer(thirst === 0 ? 'You need to find clean water.' : 'You’re freezing. Find a fire or make winter gear.');
-    return false;
-  }
-
-  function consumeHunger(step, rate) {
-    hunger = Math.max(0, hunger - step * rate);
-    if (hunger > 0) {
-      hungerDamageTime = 0;
-      return false;
-    }
-    hungerDamageTime += step;
-    if (hungerDamageTime < 4) return false;
-    hungerDamageTime = 0;
-    health = Math.max(survivalMode ? 0 : 1, health - (survivalMode ? 9 : 2));
-    if (health === 0 && survivalMode) {
-      endSurvival(false);
-      return true;
-    }
-    showSupplies();
-    return false;
-  }
+  trailSiteButton.addEventListener('click', interactTrailSite);
 
   function trailAction(label, action, disabled = false) {
     const button = document.createElement('button');
@@ -8628,8 +8223,16 @@ function start() {
     const foodDrain = survivalMode
       ? (running ? .58 : .32) + ((weather === 'snow' || weather === 'thunderstorm') && !nearCabin() && !campInReach() ? .13 : 0)
       : running ? .34 : .12;
-    if (consumeHunger(step, foodDrain)) return;
-    if (survivalExposure(step)) return;
+    hunger = Math.max(0, hunger - step * foodDrain);
+    if (hunger === 0) {
+      hungerDamageTime += step;
+      if (hungerDamageTime >= 4) {
+        hungerDamageTime = 0;
+        health = Math.max(survivalMode ? 0 : 1, health - (survivalMode ? 9 : 2));
+        if (health === 0 && survivalMode) { endSurvival(false); return; }
+        showSupplies();
+      }
+    }
     syncVitals();
     const postureHeight = player.stand ? .96 : riding ? (savanna ? jeepEyeHeight : 1.54) : movementModes[movingStance]?.height ?? 1.66;
     eyeHeight = mix(eyeHeight, postureHeight, Math.min(1, step * 10));
@@ -8710,10 +8313,6 @@ function start() {
   function updateOnline(step, covered, send = true) {
     const { link, friends } = online;
     online.clock += step;
-    if (survivalWorld && survivalStarted && !survivalOut && (covered || restTime > 0)) {
-      if (!consumeHunger(step, .32)) survivalExposure(step);
-      syncVitals();
-    }
     if (link.isHost) {
       advanceDaylight(step);
       for (const friend of friends.values()) {
@@ -8748,14 +8347,12 @@ function start() {
         peers.push([id, friend.name, friend.x, friend.z, friend.boat ? lake.level : ground(friend.x, friend.z),
           friend.yaw, friend.boat ? 2 : friend.jeepDriver ? 3 : friend.riding ? 1 : 0, online.walls.get(id)?.tag ?? '', friend.jeepDriver, friend.paint ?? 0]);
       }
-      link.send({ type: 'players', map: mapId, peers, survival: survivalMode, difficulty: difficultyId });
+      link.send({ type: 'players', map: mapId, peers, survival: survivalMode });
       if (online.clock - (online.lastWorld ?? -1) < .10 - 1e-9) return;
       online.lastWorld = online.clock;
       link.send({
         type: 'world', map: mapId, peers, light: daylight, herd: herdPresent,
-        survival: survivalMode, difficulty: difficultyId, nights: survivalNights, survivalTime,
-        builds: survivalWorld ? survivalBuildRows() : undefined,
-        gathered: survivalWorld ? gatherSpots.filter(spot => spot.ready > survivalTime).map(spot => [spot.id, spot.ready]) : undefined,
+        survival: survivalMode, nights: survivalNights, survivalTime,
         drops: Array.from(drops.values(), ({ id, x, z, fall }) => fall
           ? [id, x, z, fall.index, fall.yaw, fall.time, fall.antlers, fall.drink] : [id, x, z]),
         animals: wildlife.map(animal => [animal.x, animal.z, animal.yaw, animal.moving ? animal.gait : -1,
@@ -8768,7 +8365,7 @@ function start() {
         type: 'input', name: online.name, map: mapId, forward, strafe, stance,
         yaw: player.yaw, pitch: player.pitch,
         quietBoots: supplies.quietBoots, camo: supplies.camo, lightPack: supplies.lightPack,
-        paint: supplies.jeepPaint, survival: survivalMode, difficulty: difficultyId, out: survivalOut
+        paint: supplies.jeepPaint, survival: survivalMode, out: survivalOut
       });
     }
   }
@@ -8797,13 +8394,6 @@ function start() {
     gl.vertexAttribPointer(scene.position, 3, gl.FLOAT, false, 24, 0);
     gl.vertexAttribPointer(scene.color, 3, gl.FLOAT, false, 24, 12);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
-  }
-
-  function drawSurvivalProp(scene, kind, x, y, z, yaw = 0) {
-    const mesh = survivalProps[kind];
-    gl.uniform3f(scene.uniforms.uSceneryOffset, x, y, z);
-    gl.uniform1f(scene.uniforms.uSceneryYaw, yaw);
-    drawTrailProp(scene, mesh);
   }
 
   function clearPlayerLabels() {
@@ -8953,17 +8543,7 @@ function start() {
     } else {
       const { uniforms, position, color } = scene;
       const fireScale = campsite ? campPieceScale(campsite, .57, .38) : 0;
-      let litCamp = fireScale > .1 ? campsite.light : [0, -110, 0];
-      let fireDistance = Math.hypot(litCamp[0] - eye[0], litCamp[1] - eye[1], litCamp[2] - eye[2]);
-      for (const build of survivalBuilds.values()) {
-        if (build.kind !== 'fire') continue;
-        const y = ground(build.x, build.z) + .68;
-        const distance = Math.hypot(build.x - eye[0], y - eye[1], build.z - eye[2]);
-        if (distance < fireDistance) {
-          litCamp = [build.x, y, build.z];
-          fireDistance = distance;
-        }
-      }
+      const litCamp = fireScale > .1 ? campsite.light : [0, -110, 0];
       let nearestLamp = Infinity, cabinLamp = [0, -110, 0];
       const nearLodge = visible(camp.cabinX, cabinFloor + 5, camp.cabinZ, 28, 164);
       if (nearLodge) {
@@ -9054,19 +8634,6 @@ function start() {
         gl.uniform1f(uniforms.uWater, 1);
         drawTrailProp(scene, creekMesh);
         gl.uniform1f(uniforms.uWater, 0);
-      }
-      if (survivalWorld) {
-        for (const spot of gatherSpots) {
-          if (spot.ready > survivalTime) continue;
-          const y = ground(spot.x, spot.z);
-          if (visible(spot.x, y, spot.z, 1, 85)) drawSurvivalProp(scene, spot.kind, spot.x, y, spot.z, spot.yaw);
-        }
-        for (const build of survivalBuilds.values()) {
-          const y = ground(build.x, build.z);
-          if (visible(build.x, y + 1, build.z, 3, 135)) drawSurvivalProp(scene, build.kind, build.x, y, build.z);
-        }
-        gl.uniform3f(uniforms.uSceneryOffset, 0, 0, 0);
-        gl.uniform1f(uniforms.uSceneryYaw, 0);
       }
       if (footprints.length) {
         gl.bindBuffer(gl.ARRAY_BUFFER, trailTrackMesh.buffer);
