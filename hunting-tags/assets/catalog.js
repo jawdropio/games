@@ -1,11 +1,13 @@
 const huntingSpinPrice = 500;
+const huntingTagReserveMap = 'tag-reserve';
+const huntingTagReserveName = 'Tag Reserve';
 const HuntingTagCatalog = [
-  { name: 'Deer', rarity: 'Common', weight: 240_000, icon: '🦌', price: 20, spot: 'deer-meadows', location: 'Deer Meadows', animal: 'Trophy Deer' },
-  { name: 'Moose', rarity: 'Uncommon', weight: 120_000, icon: '🫎', price: 45, spot: 'moose-wetlands', location: 'Moose Wetlands', animal: 'Trophy Moose' },
-  { name: 'Elk', rarity: 'Uncommon', weight: 120_000, icon: '🦌', price: 45, spot: 'elk-clearing', location: 'Elk Clearing', animal: 'Trophy Elk' },
-  { name: 'Bear', rarity: 'Uncommon', weight: 120_000, icon: '🐻', price: 45, spot: 'bear-woods', location: 'Bear Woods', animal: 'Trophy Bear' },
-  { name: 'Mountain Lion', rarity: 'Rare', weight: 160_000, icon: '🐾', price: 100, spot: 'mountain-lion-range', location: 'Mountain Lion Range', animal: 'Trophy Mountain Lion' },
-  { name: 'Trophy Moose', rarity: 'Ultra Legendary', weight: 1_000, icon: '🏆', spot: 'trophy-moose-sanctuary', location: 'Trophy Moose Sanctuary', animal: 'Ultra Legendary Trophy Moose', reward: 1_000_000 }
+  { name: 'Deer', rarity: 'Common', weight: 240_000, icon: '🦌', animal: 'Trophy Deer' },
+  { name: 'Moose', rarity: 'Uncommon', weight: 120_000, icon: '🫎', animal: 'Trophy Moose' },
+  { name: 'Elk', rarity: 'Uncommon', weight: 120_000, icon: '🦌', animal: 'Trophy Elk' },
+  { name: 'Bear', rarity: 'Uncommon', weight: 120_000, icon: '🐻', animal: 'Trophy Bear' },
+  { name: 'Mountain Lion', rarity: 'Rare', weight: 160_000, icon: '🐾', animal: 'Trophy Mountain Lion' },
+  { name: 'Trophy Moose', rarity: 'Ultra Legendary', weight: 1_000, icon: '🏆', animal: 'Ultra Legendary Trophy Moose', reward: 1_000_000 }
 ].map(tag => ({ ...tag, odds: tag.weight / 10_000 }));
 
 const HuntingLegacyTags = [
@@ -20,6 +22,15 @@ const HuntingLegacyTags = [
 
 const HuntingKnownTags = [...HuntingTagCatalog, ...HuntingLegacyTags];
 const huntingGuestTagsKey = 'hunting-tag-guest';
+
+function formatHuntingCoins(value) {
+  return value.toLocaleString('en-US') + ' C';
+}
+
+function activeHuntingTag(save) {
+  const hunt = save?.tagHunt;
+  return !hunt?.completed ? HuntingTagCatalog.find(tag => tag.name === hunt?.name) : undefined;
+}
 
 function huntingTagCount(save, name) {
   const count = save?.tagCounts?.[name];

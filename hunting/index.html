@@ -468,6 +468,7 @@
       <option value="waterhole-savanna">Waterhole Savanna</option>
       <option value="safari-room">Online World</option>
       <option value="trophy-reserve">Trophy Reserve</option>
+      <option value="tag-reserve">Tag Reserve</option>
     </select>
     <button id="map-travel-button" type="submit">Travel</button>
   </form>
@@ -650,10 +651,10 @@
 </dialog>
 <dialog id="tags-menu" aria-labelledby="tags-title">
   <h2 id="tags-title">Tag inventory</h2>
-  <p id="tag-result" role="status">Trophy hunts use one matching tag.</p>
+  <p id="tag-result" role="status">Cash in a tag to hunt its matching trophy at the Tag Reserve.</p>
   <p><label>Equipped tag <select id="tag-select"></select></label></p>
-  <p><button id="tag-visit" type="button" hidden>Visit trophy spot</button></p>
-  <p><a href="../hunting-tags/" style="color: inherit">Visit the tag shop</a></p>
+  <p><button id="tag-visit" type="button" hidden>Cash in tag</button></p>
+  <p><a href="../hunting-tags/" style="color: inherit">Spin for tags</a></p>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
 <dialog id="wall-menu" aria-labelledby="wall-title">
@@ -751,18 +752,17 @@ const gunsButton = document.querySelector('#guns-toggle');
 const gunsMenu = document.querySelector('#guns-menu');
 const playButton = document.querySelector('#play');
 const ammoMenu = document.querySelector('#ammo-menu');
-const tagSpots = new Map(HuntingTagCatalog.map(tag => [tag.spot, tag]));
 const mapNames = {
   island: 'Island Plains', forest: 'Pinewood Plains', lake: 'Big Lake Plains',
   'golden-savanna': 'Golden Savanna', 'acacia-savanna': 'Acacia Savanna', 'waterhole-savanna': 'Waterhole Savanna',
   'safari-room': 'Online World', 'trophy-reserve': 'Trophy Reserve',
-  ...Object.fromEntries(HuntingTagCatalog.map(tag => [tag.spot, tag.location]))
+  [huntingTagReserveMap]: huntingTagReserveName
 };
 const pageParams = new URLSearchParams(window.location.search);
 const requestedMap = pageParams.get('map');
 const tagShopSignIn = pageParams.get('tag-shop') === 'signin';
 const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
-const trophySpot = tagSpots.get(mapId);
+const tagReserve = mapId === huntingTagReserveMap;
 const compactGallery = matchMedia('(max-width: 680px), (max-height: 500px)');
 const animalStats = gallery.querySelector('.animal-stats');
 animalStats.open = !compactGallery.matches;
@@ -1204,7 +1204,7 @@ function start() {
   const islandSeatTreeHeight = 12;
   const shadeCells = new Map();
   const shadeCellSize = 16;
-  let seed = 18247 + (trophySpot ? HuntingTagCatalog.indexOf(trophySpot) * 119 + 31 : 0);
+  let seed = tagReserve ? 18278 : 18247;
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -2627,7 +2627,6 @@ function start() {
   const travelStatus = document.querySelector('#travel-status');
   const lakeName = safariRoom ? mapNames[mapId] : savanna ? 'Waterhole' : originalMap ? 'Lake' : forestMap ? 'Forest Pond' : 'Big Lake';
   mapTitle.textContent = mapNames[mapId];
-  for (const tag of HuntingTagCatalog) mapDestination.add(new Option(tag.location, tag.spot));
   mapDestination.value = mapId;
   travelButton.disabled = true;
   let showCampMap = false;
@@ -3547,7 +3546,7 @@ function start() {
   ];
   const animals = [...regularAnimals, ...trophyAnimals, ...savannaAnimals, ...reserveAnimals, ...tagOnlyAnimals].sort((a, b) => b.points - a.points);
   const animalByName = new Map(animals.map(animal => [animal.name, animal]));
-  const spotAnimal = trophySpot ? animalByName.get(trophySpot.animal) : null;
+  const tagReserveAnimals = HuntingTagCatalog.map(tag => animalByName.get(tag.animal));
   const trophyNames = [...animalByName.keys()];
   const coinsPerAntlerPoint = 8;
   const animalCoins = (animal, points = animal.antlerPoints ?? 0) =>
@@ -3657,7 +3656,7 @@ function start() {
     title.textContent = item.name;
     const price = document.createElement('span');
     price.className = 'gun-price';
-    price.textContent = `${item.price.toLocaleString()} coins`;
+    price.textContent = `${formatHuntingCoins(item.price)}`;
     heading.append(title, price);
     const description = document.createElement('p');
     description.className = 'gun-description';
@@ -3686,7 +3685,7 @@ function start() {
     details.append(subtitle);
     const cost = document.createElement('span');
     cost.className = 'gun-price';
-    cost.textContent = price ? `${price} coins` : 'Free starter';
+    cost.textContent = price ? `${formatHuntingCoins(price)}` : 'Free starter';
     heading.append(details, cost);
     const description = document.createElement('p');
     description.className = 'gun-description';
@@ -3819,10 +3818,11 @@ function start() {
     }
   }
 
-  if (spotAnimal) {
-    const side = HuntingTagCatalog.indexOf(trophySpot) % 2 === 0 ? 1 : -1;
-    const sites = trophySpot.reward ? [[52, -66]] : [[48, -74], [84, -63], [115, -51], [60, 55], [94, 69]];
-    for (const [index, [x, z]] of sites.entries()) wildlife.push(makeWildlife(spotAnimal, camp.x + side * x, camp.z + z, index));
+  if (tagReserve) {
+    const sites = [[48, -74], [-84, -63], [115, -51], [-60, 55], [94, 69], [-135, 25]];
+    for (const [index, [x, z]] of sites.entries()) {
+      wildlife.push(makeWildlife(tagReserveAnimals[index], camp.x + x, camp.z + z, index));
+    }
   } else if (savanna) populateSavanna();
   else if (trophyReserve) {
     for (const [index, animal] of reserveAnimals.entries()) {
@@ -3853,7 +3853,7 @@ function start() {
       wildlife.push(creature);
     }
   }
-  if (!trophyReserve && !trophySpot) addShoreVisitors(lake, shoreSpecies, 1);
+  if (!trophyReserve && !tagReserve) addShoreVisitors(lake, shoreSpecies, 1);
   if (island) addShoreVisitors(island, [moose, elk, bear], -1);
   const drinkingSpots = [];
   let herdPresent = false;
@@ -4088,8 +4088,8 @@ function start() {
   const ammoPack = { rounds: 100, cost: 100 };
   const starterRounds = 500;
   const quiverPack = { arrows: 100, bolts: 100, cost: 50 };
-  buyButton.textContent = `${ammoPack.rounds} rounds · ${ammoPack.cost} coins`;
-  quiverButton.textContent = `${quiverPack.arrows} bow arrows + ${quiverPack.bolts} crossbow bolts · ${quiverPack.cost} coins`;
+  buyButton.textContent = `${ammoPack.rounds} rounds · ${formatHuntingCoins(ammoPack.cost)}`;
+  quiverButton.textContent = `${quiverPack.arrows} bow arrows + ${quiverPack.bolts} crossbow bolts · ${formatHuntingCoins(quiverPack.cost)}`;
   const legacySaveKey = 'hunting-camp-supplies';
   const lastNicknameKey = 'hunting-last-nickname';
   const rememberedAccountKey = 'hunting-remembered-account';
@@ -4378,12 +4378,11 @@ function start() {
   function syncPlayMapChoice() {
     const destination = playMapChoices.find(input => input.checked)?.value;
     const needsPass = destination === 'trophy-reserve' && !supplies.reservePass;
-    const tag = tagSpots.get(destination);
-    const needsTag = tag && !supplies.tags.includes(tag.name);
+    const needsTag = destination === huntingTagReserveMap && !activeHuntingTag(supplies);
     playMapGo.disabled = Boolean(needsTag);
     playMapGo.textContent = needsPass && destination !== mapId ? 'Buy pass & play' : pickingOnlineMap ? 'Open online room' : 'Play';
-    showPlayMapStatus(needsTag ? `Collect the ${tag.name} tag to visit ${tag.location}.`
-      : needsPass ? `One-time Trophy Reserve pass · ${reservePrice.toLocaleString()} coins` : '');
+    showPlayMapStatus(needsTag ? 'Cash in a tag from the Tags menu to enter the Tag Reserve.'
+      : needsPass ? `One-time Trophy Reserve pass · ${formatHuntingCoins(reservePrice)}` : '');
   }
 
   function openPlayMapPicker(onlineMode) {
@@ -4395,8 +4394,8 @@ function start() {
     const destination = onlineMode && !savanna ? 'safari-room' : mapId;
     for (const input of playMapChoices) {
       input.checked = input.value === destination;
-      input.disabled = Boolean((online && input.value !== mapId) || (onlineMode && tagSpots.has(input.value)));
-      input.parentElement.hidden = onlineMode && tagSpots.has(input.value);
+      input.disabled = Boolean((online && input.value !== mapId) || (onlineMode && input.value === huntingTagReserveMap));
+      input.parentElement.hidden = onlineMode && input.value === huntingTagReserveMap;
     }
     syncPlayMapChoice();
     openExtra(playMapMenu);
@@ -4443,14 +4442,13 @@ function start() {
   mapButton.addEventListener('click', toggleMap);
   mapDestination.addEventListener('change', () => {
     const destination = mapDestination.value;
-    const tag = tagSpots.get(destination);
-    const needsTag = tag && !supplies.tags.includes(tag.name);
+    const needsTag = destination === huntingTagReserveMap && !activeHuntingTag(supplies);
     travelButton.disabled = destination === mapId || Boolean(needsTag);
     const buyingPass = destination === 'trophy-reserve' && !supplies.reservePass && !travelButton.disabled;
     travelButton.textContent = buyingPass ? 'Buy pass & travel' : 'Travel';
     travelStatus.hidden = !buyingPass && !needsTag;
-    if (needsTag) travelStatus.textContent = `Collect the ${tag.name} tag to visit ${tag.location}.`;
-    else if (buyingPass) travelStatus.textContent = `One-time Trophy Reserve pass · ${reservePrice.toLocaleString()} coins`;
+    if (needsTag) travelStatus.textContent = 'Cash in a tag from the Tags menu to enter the Tag Reserve.';
+    else if (buyingPass) travelStatus.textContent = `One-time Trophy Reserve pass · ${formatHuntingCoins(reservePrice)}`;
   });
   document.querySelector('#map-travel').addEventListener('submit', event => {
     event.preventDefault();
@@ -4469,19 +4467,18 @@ function start() {
       return;
     }
     syncTagShop();
-    const tag = tagSpots.get(destination);
-    if (tag && !supplies.tags.includes(tag.name)) {
-      report(`Collect the ${tag.name} tag to visit ${tag.location}.`);
+    if (destination === huntingTagReserveMap && !activeHuntingTag(supplies)) {
+      report('Cash in a tag from the Tags menu to enter the Tag Reserve.');
       return;
     }
-    if (tag && openRoom) {
-      report('Trophy tag spots are single player.');
+    if (destination === huntingTagReserveMap && openRoom) {
+      report('The Tag Reserve is single player.');
       return;
     }
     const buyingPass = destination === 'trophy-reserve' && !supplies.reservePass;
     if (buyingPass && (!supplies.nickname || !canAfford(reservePrice))) {
-      const price = reservePrice.toLocaleString();
-      report(supplies.nickname ? `The Trophy Reserve pass costs ${price} coins.` : `Sign in to buy the ${price}-coin Trophy Reserve pass.`);
+      const price = reservePrice;
+      report(supplies.nickname ? `The Trophy Reserve pass costs ${formatHuntingCoins(price)}.` : `Sign in to buy the Trophy Reserve pass for ${formatHuntingCoins(price)}.`);
       return;
     }
     const previousCoins = supplies.coins;
@@ -4505,13 +4502,13 @@ function start() {
   }
 
   function canEnterMap() {
-    const needsTag = trophySpot && !supplies.tags.includes(trophySpot.name);
+    const needsTag = tagReserve && !activeHuntingTag(supplies);
     if (!needsTag && (!trophyReserve || supplies.reservePass)) return true;
     showingAnimals = true;
     showingMap = true;
     syncView();
-    travelStatus.textContent = needsTag ? `Collect the ${trophySpot.name} tag to visit ${trophySpot.location}.`
-      : `A Trophy Reserve pass costs ${reservePrice.toLocaleString()} coins. Buy it from Map on another trail.`;
+    travelStatus.textContent = needsTag ? 'Cash in a tag from the Tags menu to start a hunt.'
+      : `A Trophy Reserve pass costs ${formatHuntingCoins(reservePrice)}. Buy it from Map on another trail.`;
     travelStatus.hidden = false;
     return false;
   }
@@ -4660,7 +4657,7 @@ function start() {
       if (Number.isFinite(site?.x) && Number.isFinite(site?.z)) mapCamps[name] = { x: site.x, z: site.z };
     }
     return {
-      nickname, coinCode, coins: count(saved?.coins, 50), points: count(saved?.points, 0),
+      nickname, coinCode, coins: Number.isSafeInteger(saved?.coins) ? saved.coins : 50, points: count(saved?.points, 0),
       trophies: Object.fromEntries(trophyNames.filter(name => count(saved?.trophies?.[name], 0) > 0)
         .map(name => [name, saved.trophies[name]])),
       ammo: saved?.starterKit === true ? count(saved.ammo, starterRounds) : Math.max(count(saved?.ammo, 0), starterRounds),
@@ -4675,8 +4672,12 @@ function start() {
       tags: tagPool.filter(tag => huntingTagCount(saved, tag.name) > 0).map(tag => tag.name),
       tagCounts: { ...saved?.tagCounts, ...Object.fromEntries(HuntingTagCatalog.map(tag => [tag.name, huntingTagCount(saved, tag.name)])) },
       equippedTag: huntingTagCount(saved, saved?.equippedTag) > 0 ? validTag(saved.equippedTag) : '',
-      tagShopVersion: count(saved?.tagShopVersion, 0), tagShopSpent: count(saved?.tagShopSpent, 0),
+      tagHunt: HuntingTagCatalog.some(tag => tag.name === saved?.tagHunt?.name)
+        ? { name: saved.tagHunt.name, completed: saved.tagHunt.completed === true } : null,
+      tagShopVersion: count(saved?.tagShopVersion, 0),
+      tagShopSpent: Number.isSafeInteger(saved?.tagShopSpent) ? saved.tagShopSpent : 0,
       tagShopAwards: Object.fromEntries(HuntingTagCatalog.map(tag => [tag.name, count(saved?.tagShopAwards?.[tag.name], 0)])),
+      tagRedemptions: Object.fromEntries(HuntingTagCatalog.map(tag => [tag.name, count(saved?.tagRedemptions?.[tag.name], 0)])),
       wall: loadPlaques(saved?.wall),
       specimens: Object.values(saved?.specimens ?? trophyNames.flatMap(name => saved?.trophies?.[name] > 0
         ? [{ name, rating: animalByName.get(name).points }] : [])).filter(validSpecimen)
@@ -4870,7 +4871,7 @@ function start() {
       writeAccountSave(lastNicknameKey, lastNickname);
     }
     accountsButton.textContent = supplies.nickname ? 'Accounts' : 'Sign in to save';
-    showGallery(trophySpot ? 'spot' : savanna ? 'savanna' : 'wildlife');
+    showGallery(tagReserve ? 'spot' : savanna ? 'savanna' : 'wildlife');
     syncTags();
     showOnlineStatus(!supplies.nickname || progressSaved ? '' : 'This browser blocked saves. Try Full screen to keep your progress.');
     return progressSaved;
@@ -4900,7 +4901,7 @@ function start() {
     if (travel?.to !== mapId || !Number.isFinite(travel.time) || Date.now() - travel.time > 60000 || !travel.supplies) return false;
     const nickname = cleanNickname(travel.supplies.nickname);
     activateAccount(loadAccountSupplies(travel.supplies, nickname, nickname ? accountCode(nickname, travel.supplies) : null));
-    showingAnimals = trophyReserve && !supplies.reservePass;
+    showingAnimals = (trophyReserve && !supplies.reservePass) || (tagReserve && !activeHuntingTag(supplies));
     openRoomAfterTravel = travel.openRoom === true && (!trophyReserve || supplies.reservePass);
     return true;
   }
@@ -4922,7 +4923,7 @@ function start() {
   }
 
   async function openOnlineLobby() {
-    if (onlineButton.disabled || trophySpot || !canEnterMap()) return;
+    if (onlineButton.disabled || tagReserve || !canEnterMap()) return;
     freeMouse();
     clearInput();
     onlineButton.disabled = true;
@@ -5904,11 +5905,11 @@ function start() {
   }
 
   function unlimitedCoins() {
-    return supplies.nickname === bonusNickname && supplies.coinCode !== null;
+    return supplies.coins >= 0 && supplies.nickname === bonusNickname && supplies.coinCode !== null;
   }
 
   function coinBalance() {
-    return unlimitedCoins() ? '∞ coins' : `${supplies.coins.toLocaleString()} coins`;
+    return supplies.coins < 0 ? `Debt ${formatHuntingCoins(-supplies.coins)}` : unlimitedCoins() ? '∞ C' : formatHuntingCoins(supplies.coins);
   }
 
   function canAfford(price) {
@@ -5934,8 +5935,11 @@ function start() {
     showText(touchShoot, equipment[kind].automatic ? 'Hold Fire' : 'Fire');
     showText(equippedLabel, riding ? `${savanna ? 'Jeep' : 'Bike'} · ${weapon.name}` : supplies.equipped);
     const tag = tagPool.find(tag => tag.name === supplies.equippedTag);
-    equippedTagLabel.hidden = !tag;
-    if (tag) showText(equippedTagLabel, `${tag.icon} ${tag.name}`);
+    equippedTagLabel.hidden = !tagReserve && !tag;
+    if (tagReserve) {
+      const target = activeHuntingTag(supplies);
+      showText(equippedTagLabel, target ? `Tag hunt · ${target.icon} ${target.name}` : 'Cash in a tag to hunt');
+    } else if (tag) showText(equippedTagLabel, `${tag.icon} ${tag.name}`);
     const balance = coinBalance();
     showText(fieldStock, `${balance} · ${supplies[supply]} ${unit}`);
     showText(shopStock, `${balance} · ${supplies.ammo} gun rounds · ${supplies.arrows} bow arrows · ${supplies.bolts} crossbow bolts`);
@@ -5990,7 +5994,7 @@ function start() {
     freeMouse();
     clearInput();
     showSupplies();
-    shopMessage.textContent = canAfford(ammoPack.cost) ? '' : `You need ${ammoPack.cost} coins for a pack of rounds.`;
+    shopMessage.textContent = canAfford(ammoPack.cost) ? '' : `You need ${formatHuntingCoins(ammoPack.cost)} for a pack of rounds.`;
     ammoMenu.showModal();
   }
 
@@ -6068,7 +6072,7 @@ function start() {
       supplies.specimens.push({ name, rating: specimenRating });
     }
     saveSupplies();
-    if (inField()) tellPlayer(`${name} packed! +${coins} coins · +${points} pts`);
+    if (inField()) tellPlayer(`${name} packed! +${formatHuntingCoins(coins)} · +${points} pts`);
   }
 
   function syncOnlineDrops(rows) {
@@ -6213,18 +6217,21 @@ function start() {
     if (!supplies.nickname) return;
     const saved = readAccountSave(accountKey(supplies.nickname));
     if (!Number.isSafeInteger(saved?.tagShopVersion) || saved.tagShopVersion <= supplies.tagShopVersion ||
-        !Number.isSafeInteger(saved.tagShopSpent) || saved.tagShopSpent < 0 || !Array.isArray(saved.tags)) return;
-    // Apply wallet changes over local earnings and tags already used in this hunting tab.
-    supplies.coins = Math.max(0, supplies.coins - (saved.tagShopSpent - supplies.tagShopSpent));
+        !Number.isSafeInteger(saved.tagShopSpent) || !Array.isArray(saved.tags)) return;
+    // Apply shared wallet changes over other activity in this hunting tab.
+    supplies.coins = clamp(supplies.coins - (saved.tagShopSpent - supplies.tagShopSpent), Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
     supplies.tagShopVersion = saved.tagShopVersion;
     supplies.tagShopSpent = saved.tagShopSpent;
     for (const tag of HuntingTagCatalog) {
       const awarded = saved.tagShopAwards?.[tag.name];
-      if (!Number.isSafeInteger(awarded) || awarded <= supplies.tagShopAwards[tag.name]) continue;
-      const gained = awarded - supplies.tagShopAwards[tag.name];
-      setHuntingTagCount(supplies, tag.name, huntingTagCount(supplies, tag.name) + gained);
-      supplies.tagShopAwards[tag.name] = awarded;
+      const redeemed = saved.tagRedemptions?.[tag.name];
+      const gained = Number.isSafeInteger(awarded) ? Math.max(0, awarded - supplies.tagShopAwards[tag.name]) : 0;
+      const used = Number.isSafeInteger(redeemed) ? Math.max(0, redeemed - supplies.tagRedemptions[tag.name]) : 0;
+      if (gained || used) setHuntingTagCount(supplies, tag.name, Math.max(0, huntingTagCount(supplies, tag.name) + gained - used));
+      supplies.tagShopAwards[tag.name] += gained;
+      supplies.tagRedemptions[tag.name] += used;
     }
+    supplies.tagHunt = saved.tagHunt ?? null;
     supplies.equippedTag = supplies.tags.includes(saved.equippedTag) ? saved.equippedTag : '';
     showSupplies();
     syncTags();
@@ -6254,9 +6261,43 @@ function start() {
     }
     tagSelect.replaceChildren(...options);
     tagSelect.value = supplies.equippedTag;
+    const active = activeHuntingTag(supplies);
     const tag = HuntingTagCatalog.find(tag => tag.name === supplies.equippedTag);
-    tagVisit.hidden = !tag || tag.spot === mapId;
-    if (tag) tagVisit.textContent = `Visit ${tag.location}`;
+    tagVisit.hidden = active ? tagReserve : !tag || !supplies.nickname;
+    tagVisit.textContent = active ? `Resume ${active.name} hunt` : tag ? `Cash in one ${tag.name} tag` : 'Cash in tag';
+  }
+
+  function cashInTag(name, report) {
+    syncTagShop();
+    if (activeHuntingTag(supplies)) return true;
+    if (!supplies.nickname) {
+      report('Sign in to HUNTING to cash in a tag.');
+      return false;
+    }
+    const tag = HuntingTagCatalog.find(tag => tag.name === name);
+    const count = huntingTagCount(supplies, name);
+    if (!tag || count <= 0) {
+      report('You need a matching tag. Spin for one in HUNTING TAGS.');
+      return false;
+    }
+    const priorHunt = supplies.tagHunt;
+    const equipped = supplies.equippedTag;
+    setHuntingTagCount(supplies, name, count - 1);
+    supplies.tagHunt = { name, completed: false };
+    supplies.tagRedemptions[name]++;
+    supplies.tagShopVersion++;
+    if (!saveSupplies()) {
+      setHuntingTagCount(supplies, name, count);
+      supplies.tagHunt = priorHunt;
+      supplies.equippedTag = equipped;
+      supplies.tagRedemptions[name]--;
+      supplies.tagShopVersion--;
+      saveSupplies();
+      report('Your tag could not be cashed in. Try again in a full browser tab.');
+      return false;
+    }
+    syncTags();
+    return true;
   }
 
   function saveTagSelection() {
@@ -6269,6 +6310,10 @@ function start() {
     const remaining = huntingTagCount(supplies, name);
     if (remaining === 0) return false;
     setHuntingTagCount(supplies, name, remaining - 1);
+    if (supplies.nickname) {
+      supplies.tagRedemptions[name]++;
+      supplies.tagShopVersion++;
+    }
     syncTags();
     saveTagSelection();
     return true;
@@ -6293,12 +6338,23 @@ function start() {
   document.querySelector('#tags-toggle').addEventListener('click', () => {
     syncTagShop();
     syncTags();
-    tagResult.textContent = 'Trophy hunts use one matching tag.';
+    const active = activeHuntingTag(supplies);
+    tagResult.textContent = active ? `Tag Reserve hunt · ${active.name}` : 'Cash in a tag to hunt its matching trophy at the Tag Reserve.';
     openExtra(tagsMenu);
   });
   tagVisit.addEventListener('click', () => {
-    const tag = HuntingTagCatalog.find(tag => tag.name === supplies.equippedTag);
-    if (tag) travelToMap(tag.spot, { report: message => { tagResult.textContent = message; } });
+    if (online || onlineButton.disabled) {
+      tagResult.textContent = 'Leave online play to enter the Tag Reserve.';
+      return;
+    }
+    const report = message => { tagResult.textContent = message; };
+    if (!cashInTag(supplies.equippedTag, report)) return;
+    if (tagReserve) {
+      const target = activeHuntingTag(supplies);
+      for (const creature of wildlife) if (creature.animal.name === target.animal) creature.respawn = 0;
+      tagsMenu.close();
+      playCurrentMap();
+    } else travelToMap(huntingTagReserveMap, { report });
   });
   tagSelect.addEventListener('change', () => {
     const selectedTag = tagSelect.value;
@@ -6598,10 +6654,10 @@ function start() {
     const rarity = animal.rarity ?? animal.habitat?.rarity ?? 'Undecided';
     animalRarity.textContent = rarity;
     animalRarity.dataset.tier = rarity.toLowerCase();
-    animalHabitat.textContent = animal === spotAnimal ? trophySpot.location : animal.habitat?.label ?? 'Undecided';
+    animalHabitat.textContent = tagReserve && tagReserveAnimals.includes(animal) ? huntingTagReserveName : animal.habitat?.label ?? 'Undecided';
     const range = animal.antlerRange;
     coinValue.textContent = range
-      ? `${animalCoins(animal, range[0])}–${animalCoins(animal, range[1])} coins` : `${animalCoins(animal)} coins`;
+      ? `${animalCoins(animal, range[0]).toLocaleString()}–${formatHuntingCoins(animalCoins(animal, range[1]))}` : formatHuntingCoins(animalCoins(animal));
     antlerStat.hidden = !animal.antlerPoints;
     antlerPoints.textContent = range ? range.map(antlerPair).join('–') : animal.antlerPoints ? antlerPair(animal.antlerPoints) : '';
     for (const stat of stats) {
@@ -6635,7 +6691,7 @@ function start() {
   }
 
   function showGallery(collection) {
-    const visible = collection === 'spot' ? [spotAnimal] : collection === 'savanna' ? savannaAnimals
+    const visible = collection === 'spot' ? tagReserveAnimals : collection === 'savanna' ? savannaAnimals
       : collection === 'trophies' ? (supplies.reservePass ? [...trophyAnimals, ...reserveAnimals] : trophyAnimals) : regularAnimals;
     wildlifeGalleryButton.setAttribute('aria-pressed', collection === 'wildlife');
     trophyGalleryButton.setAttribute('aria-pressed', collection === 'trophies');
@@ -6680,7 +6736,7 @@ function start() {
       if (event.repeat) return;
       supplies.coins = Math.min(Number.MAX_SAFE_INTEGER, supplies.coins + coinShortcutReward);
       saveSupplies();
-      tellPlayer(`+${coinShortcutReward.toLocaleString()} coins!`);
+      tellPlayer(`+${formatHuntingCoins(coinShortcutReward)}!`);
       return;
     }
     if (event.code === 'Escape' && (mouseLookPending || document.pointerLockElement === canvas || performance.now() - mouseUnlockedAt < 200)) {
@@ -6963,7 +7019,7 @@ function start() {
     const dock = nearbyDock(player);
     boatButton.hidden = !safariRoom || !inField() || (!dock && !player.boat);
     boatButton.disabled = !dock;
-    showText(boatButton, player.boat ? 'Dock boat' : supplies.boat ? 'Board boat' : `Buy boat · ${boatPrice.toLocaleString()} coins`);
+    showText(boatButton, player.boat ? 'Dock boat' : supplies.boat ? 'Board boat' : `Buy boat · ${formatHuntingCoins(boatPrice)}`);
   }
 
   function useBoat() {
@@ -6974,7 +7030,7 @@ function start() {
     }
     if (!supplies.boat) {
       if (!supplies.nickname || !spendCoins(boatPrice)) {
-        tellPlayer(`Sign in and bring ${boatPrice.toLocaleString()} coins to buy a boat.`);
+        tellPlayer(`Sign in and bring ${formatHuntingCoins(boatPrice)} to buy a boat.`);
         return;
       }
       supplies.boat = true;
@@ -7049,7 +7105,7 @@ function start() {
   function inHabitat(creature, x, z) {
     const bank = shoreline(x, z, lake);
     const dryBank = bank >= 2 || (bank > -2 && ground(x, z) >= lake.level);
-    if (trophySpot) return dryBank && Math.hypot(x - creature.homeX, z - creature.homeZ) < 68
+    if (tagReserve) return dryBank && Math.hypot(x - creature.homeX, z - creature.homeZ) < 68
       && Math.hypot(x - camp.cabinX, z - camp.cabinZ) > 23;
     if (safariRoom && shoreline(creature.homeX, creature.homeZ, island) < 0) {
       return shoreline(x, z, island) < 1 && !Number.isFinite(waterSurface(x, z));
@@ -7534,7 +7590,19 @@ function start() {
       const { label } = hitEffects[region];
       const tag = trophyTags.get(target.animal.name);
       const remote = shooterId !== 'host';
-      if (tag && !(remote ? remoteTags.includes(tag) : huntingTagCount(supplies, tag) > 0)) {
+      if (tagReserve) {
+        const permit = activeHuntingTag(supplies);
+        if (!permit) return { hit: false, text: 'Cash in a tag to start a new hunt.' };
+        if (permit.animal !== target.animal.name) {
+          const fine = animalCoins(target.animal, target.antlerPoints);
+          supplies.coins = Math.max(Number.MIN_SAFE_INTEGER, supplies.coins - fine);
+          supplies.tagShopSpent += fine;
+          supplies.tagShopVersion++;
+          saveSupplies();
+          const debt = supplies.coins < 0 ? ` · Debt ${formatHuntingCoins(-supplies.coins)}` : '';
+          return { hit: false, text: `Wrong trophy! Fine ${formatHuntingCoins(fine)}${debt}` };
+        }
+      } else if (tag && !(remote ? remoteTags.includes(tag) : huntingTagCount(supplies, tag) > 0)) {
         return { hit: false, text: `You need a ${tag} tag to hunt this trophy.` };
       }
       const damage = shotDamage(baseDamage, region, target.endurance);
@@ -7544,12 +7612,12 @@ function start() {
         startFleeing(target, 8, eye[0], eye[2]);
         return { hit: true, text: `${target.animal.name} · ${label} · −${damage} HP · Wounded and slower` };
       }
-      if (tag && !remote && !consumeTrophyTag(tag)) {
+      if (!tagReserve && tag && !remote && !consumeTrophyTag(tag)) {
         target.endurance += damage;
         return { hit: false, text: `You need a ${tag} tag to hunt this trophy.` };
       }
       const id = nextDropId++;
-      drops.set(id, {
+      const drop = {
         id, x: target.x, z: target.z, name: target.animal.name,
         coins: animalCoins(target.animal, target.antlerPoints), points: target.animal.points,
         rating: target.animal.points + Math.round(target.scale * 100) + (target.antlerPoints ?? 0) * 12,
@@ -7557,7 +7625,13 @@ function start() {
           index: wildlife.indexOf(target), model: target.model, scale: target.scale, yaw: target.yaw,
           drink: drinkDepth(target), antlers: target.antlerPoints ?? 0, time: 0
         }
-      });
+      };
+      if (tagReserve) {
+        supplies.tagHunt.completed = true;
+        supplies.tagShopVersion++;
+        supplies.tagShopSpent -= drop.coins;
+        addTrophy(drop);
+      } else drops.set(id, drop);
       target.respawn = target.animal.species ? 105 : 35;
       target.x = target.homeX;
       target.z = target.homeZ;
@@ -7567,6 +7641,7 @@ function start() {
       target.drinkTime = target.drinkPose = 0;
       target.legInjury = false;
       target.endurance = target.strength;
+      if (tagReserve) return { hit: true, text: `Hunt complete! ${tag} trophy packed · +${formatHuntingCoins(drop.coins)}` };
       return { hit: true, usedTag: remote ? tag : undefined,
         text: tag ? `${target.animal.name} down! ${tag} tag used. Walk up to collect.`
           : `${target.animal.name} · ${label} · Down! Walk up to collect.` };
@@ -8472,13 +8547,25 @@ function start() {
     creature.drinkPose = 1;
   }
   if (!resumeMapTravel() && !resumeRememberedAccount()) startGuest();
-  if (trophySpot && supplies.tags.includes(trophySpot.name)) {
-    showingAnimals = false;
-    tellPlayer(trophySpot.location);
-  }
   syncOnlineIcon();
   syncView();
   draw();
+  if (tagReserve) {
+    const requestedTag = pageParams.get('cash-in');
+    if (requestedTag !== null) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('cash-in');
+      window.history.replaceState(null, '', url);
+      cashInTag(requestedTag, showOnlineStatus);
+    }
+    const active = activeHuntingTag(supplies);
+    if (active) {
+      showingAnimals = false;
+      showingMap = false;
+      syncView();
+      tellPlayer(`Tag Reserve · Hunt ${active.animal}`);
+    }
+  }
   if (tagShopSignIn) openNickname();
   if (openRoomAfterTravel) requestAnimationFrame(openOnlineLobby);
   requestAnimationFrame(frame);

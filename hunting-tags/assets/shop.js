@@ -1,12 +1,10 @@
 const $ = selector => document.querySelector(selector);
-const money = value => '$' + value.toLocaleString('en-US');
 const rememberedKey = 'hunting-remembered-account';
 const machine = $('#machine');
 const paused = $('#paused');
 const cabinet = $('.cabinet');
 const result = $('#result');
 const spinButton = $('#spin');
-const shopStatus = $('#shop-status');
 const walker = $('#walker');
 const huntingLink = $('#hunting-link');
 const machineSignIn = $('#machine-signin');
@@ -40,11 +38,7 @@ function profile() {
 
 function coins(account) {
   const { saved, key } = account;
-  return Number.isSafeInteger(saved.coins) && saved.coins >= 0 ? saved.coins : key ? 50 : 0;
-}
-
-function unlimited(saved) {
-  return saved.coinCode?.millionCoinBoost === true;
+  return Number.isSafeInteger(saved.coins) ? saved.coins : key ? 50 : 0;
 }
 
 function saveWallet(account, next, cost = 0) {
@@ -81,21 +75,6 @@ function canAutoSpin(account) {
   return account.key === 'hunting-profile:jaw123';
 }
 
-async function buyTag(tag) {
-  await withWallet(account => {
-    const { saved } = account;
-    if (!unlimited(saved) && coins(account) < tag.price) {
-      shopStatus.textContent = `You need ${money(tag.price)} for a ${tag.name} tag.`;
-      return;
-    }
-    const next = { ...saved };
-    awardTag(next, tag);
-    shopStatus.textContent = saveWallet(account, next, unlimited(saved) ? 0 : tag.price)
-      ? `${tag.name} tag added to inventory.` : 'Your purchase could not be saved.';
-  });
-  render();
-}
-
 const cards = HuntingTagCatalog.map(tag => {
   const card = document.createElement('article');
   card.className = 'tag';
@@ -108,18 +87,9 @@ const cards = HuntingTagCatalog.map(tag => {
   title.textContent = tag.name;
   const rarity = document.createElement('p');
   rarity.className = 'rarity';
-  rarity.textContent = tag.reward ? `${tag.rarity} · ${money(tag.reward)} trophy` : tag.rarity;
+  rarity.textContent = tag.reward ? `${tag.rarity} · ${formatHuntingCoins(tag.reward)} trophy` : tag.rarity;
   const count = document.createElement('p');
   card.append(icon, title, rarity, count);
-  let buy;
-  if (tag.price !== undefined) {
-    buy = document.createElement('button');
-    buy.type = 'button';
-    buy.textContent = `Buy · ${money(tag.price)}`;
-    buy.setAttribute('aria-label', `Buy ${tag.name} tag for ${money(tag.price)}`);
-    buy.addEventListener('click', () => buyTag(tag));
-    card.append(buy);
-  }
   const visit = document.createElement('a');
   card.append(visit);
   $('#tag-list').append(card);
@@ -129,9 +99,10 @@ const cards = HuntingTagCatalog.map(tag => {
   const name = document.createElement('span');
   name.textContent = tag.name + ' Tag';
   const quantity = document.createElement('strong');
-  inventoryRow.append(name, quantity);
+  const cashIn = document.createElement('a');
+  inventoryRow.append(name, quantity, cashIn);
   $('#machine-tags').append(inventoryRow);
-  return { tag, count, quantity, visit, buy };
+  return { tag, count, quantity, visit, cashIn };
 });
 
 const lossOdds = (1_000_000 - HuntingTagCatalog.reduce((total, tag) => total + tag.weight, 0)) / 10_000;
@@ -154,11 +125,12 @@ function render() {
   autoToggle.hidden = !autoAllowed;
   autoToggle.textContent = autoSpin ? 'Auto-spin on · Shift+3' : 'Auto-spin off · Shift+3';
   autoToggle.setAttribute('aria-pressed', String(autoSpin));
-  $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Sign in to HUNTING to buy or spin for tags.';
-  const balance = unlimited(saved) ? 'Unlimited funds' : money(coins(account));
+  $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Sign in to HUNTING to spin for tags.';
+  const amount = coins(account);
+  const balance = amount < 0 ? `Debt ${formatHuntingCoins(-amount)}` : formatHuntingCoins(amount);
   $('#balance').textContent = key ? balance : '';
-  $('#machine-balance').textContent = key ? 'Balance ' + money(coins(account)) : '';
-  $('#spin-price').textContent = money(huntingSpinPrice) + ' per spin';
+  $('#machine-balance').textContent = key ? (amount < 0 ? balance : 'Balance ' + balance) : '';
+  $('#spin-price').textContent = formatHuntingCoins(huntingSpinPrice) + ' per spin';
   spinButton.disabled = !key || busy || Boolean(spin) || !canAffordSpin;
   $('#machine-close').disabled = busy || Boolean(spin);
   machineSignIn.hidden = Boolean(key);
@@ -168,14 +140,19 @@ function render() {
   huntingLink.textContent = key && huntingOpen ? 'Play HUNTING ↗' : machineSignIn.textContent;
   spinButton.textContent = saved.pendingTagSpin && !spin ? 'RESUME SPIN' : 'SPIN';
   $('#collection').textContent = `${HuntingTagCatalog.reduce((total, tag) => total + huntingTagCount(saved, tag.name), 0)} tags`;
-  for (const { tag, count, quantity, visit, buy } of cards) {
+  const active = activeHuntingTag(saved);
+  const reserveUrl = `../hunting/?map=${huntingTagReserveMap}`;
+  for (const { tag, count, quantity, visit, cashIn } of cards) {
     const owned = huntingTagCount(saved, tag.name);
     count.textContent = `In inventory · ${owned}`;
     quantity.textContent = String(owned);
-    if (buy) buy.disabled = !key;
-    visit.hidden = owned === 0;
-    visit.href = huntingOpen ? `../hunting/?map=${tag.spot}` : '../';
-    visit.textContent = huntingOpen ? `Visit ${tag.location} ↗` : 'Unlock HUNTING in the Arcade ↗';
+    const resume = active === tag;
+    for (const link of [visit, cashIn]) {
+      link.hidden = Boolean(spin) || busy || !(resume || (!active && owned > 0));
+      link.href = huntingOpen ? (resume ? reserveUrl : `${reserveUrl}&cash-in=${encodeURIComponent(tag.name)}`) : '../';
+      link.textContent = huntingOpen ? (resume ? 'Resume hunt ↗' : 'Cash in one tag ↗') : 'Unlock HUNTING ↗';
+      link.setAttribute('aria-label', resume ? `Resume ${tag.name} hunt` : `Cash in one ${tag.name} tag`);
+    }
   }
 }
 
@@ -265,7 +242,7 @@ async function startSpin() {
           autoSpin = false;
           cabinet.dataset.state = 'idle';
           result.textContent = saveWallet(account, next, -huntingSpinPrice)
-            ? 'That reel lineup changed. Your $500 was returned.' : 'The refund could not be saved.';
+            ? 'That reel lineup changed. Your 500 C was returned.' : 'The refund could not be saved.';
           return;
         }
         startReels(account, saved.pendingTagSpin);
@@ -325,6 +302,7 @@ async function finishSpin(current, tag) {
     } else {
       result.textContent = tag.rarity === 'Ultra Legendary' ? `ULTRA LEGENDARY TAG UNLOCKED! ${tag.name.toUpperCase()}`
         : tag.rarity === 'Rare' ? 'RARE TAG WON! MOUNTAIN LION' : `${tag.name.toUpperCase()} TAG WON!`;
+      if (!current.fast && tag.rarity !== 'Ultra Legendary') result.textContent += ' Cash it in from MY TAGS.';
       const fanfare = tag.reward ? [392, 523, 659, 784, 1047, 1319]
         : tag.rarity === 'Ultra Legendary' ? [330, 440, 554, 660, 880] : [440, 554, 659];
       if (current.fast && tag.rarity !== 'Ultra Legendary') tone(fanfare.at(-1), .025, .1);
@@ -399,7 +377,7 @@ function toggleAutoSpin() {
   const account = profile();
   if (!machine.open || paused.open || !canAutoSpin(account)) return;
   if (!autoSpin && !spin && !account.saved.pendingTagSpin && coins(account) < huntingSpinPrice) {
-    result.textContent = 'You need $500 to spin.';
+    result.textContent = 'You need 500 C to spin.';
     return;
   }
   wakeAudio();
