@@ -5,7 +5,6 @@ const HuntingTagCatalog = [
   { name: 'Elk', rarity: 'Uncommon', weight: 120_000, icon: '🦌', price: 45, spot: 'elk-clearing', location: 'Elk Clearing', animal: 'Trophy Elk' },
   { name: 'Bear', rarity: 'Uncommon', weight: 120_000, icon: '🐻', price: 45, spot: 'bear-woods', location: 'Bear Woods', animal: 'Trophy Bear' },
   { name: 'Mountain Lion', rarity: 'Rare', weight: 160_000, icon: '🐾', price: 100, spot: 'mountain-lion-range', location: 'Mountain Lion Range', animal: 'Trophy Mountain Lion' },
-  { name: 'Dall Sheep', rarity: 'Ultra Legendary', weight: 39_000, icon: '🐏', spot: 'dall-sheep-ridge', location: 'Dall Sheep Ridge', animal: 'Trophy Dall Sheep' },
   { name: 'Trophy Moose', rarity: 'Ultra Legendary', weight: 1_000, icon: '🏆', spot: 'trophy-moose-sanctuary', location: 'Trophy Moose Sanctuary', animal: 'Ultra Legendary Trophy Moose', reward: 1_000_000 }
 ].map(tag => ({ ...tag, odds: tag.weight / 10_000 }));
 

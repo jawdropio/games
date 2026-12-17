@@ -134,7 +134,8 @@ const cards = HuntingTagCatalog.map(tag => {
   return { tag, count, quantity, visit, buy };
 });
 
-for (const { name, odds } of [...HuntingTagCatalog, { name: 'No win', odds: 20 }]) {
+const lossOdds = (1_000_000 - HuntingTagCatalog.reduce((total, tag) => total + tag.weight, 0)) / 10_000;
+for (const { name, odds } of [...HuntingTagCatalog, { name: 'No win', odds: lossOdds }]) {
   const line = document.createElement('li');
   const label = document.createElement('span');
   const chance = document.createElement('strong');
@@ -256,6 +257,17 @@ async function startSpin() {
     await withWallet(account => {
       const { saved } = account;
       if (saved.pendingTagSpin) {
+        const { symbols } = saved.pendingTagSpin;
+        if (!Array.isArray(symbols) || symbols.length !== 3 ||
+            !symbols.every(name => HuntingTagCatalog.some(tag => tag.name === name))) {
+          const next = { ...saved };
+          delete next.pendingTagSpin;
+          autoSpin = false;
+          cabinet.dataset.state = 'idle';
+          result.textContent = saveWallet(account, next, -huntingSpinPrice)
+            ? 'That reel lineup changed. Your $500 was returned.' : 'The refund could not be saved.';
+          return;
+        }
         startReels(account, saved.pendingTagSpin);
         return;
       }
