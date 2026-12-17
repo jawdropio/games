@@ -5,13 +5,250 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HUNTING TAGS</title>
 <style>
-  html, body { margin:0; height:100%; background:#120b2e; color:#f4f1ff; font-family:system-ui, sans-serif; display:grid; place-items:center; text-align:center; }
-  a { position:fixed; top:12px; left:12px; color:#a99ee0; text-decoration:none; font-weight:700; }
-  h1 { font-size:48px; margin:0 0 12px; }
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; color: #fff4dc; background: #142018; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #354b2f, #142018 65%); }
+  header, main { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+  header { min-height: 4.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+  header button { margin-left: auto; }
+  a { color: #ffe1a0; font-weight: 750; text-underline-offset: .25em; }
+  main { padding: clamp(1rem, 4vw, 3rem) 0; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font: 900 clamp(2.2rem, 7vw, 5rem)/.95 Georgia, serif; letter-spacing: -.055em; }
+  h2 { font: 800 1.8rem/1.1 Georgia, serif; }
+  h3 { font-size: 1.05rem; }
+  button { font: inherit; font-weight: 800; min-height: 2.75rem; border-radius: .55rem; border: 1px solid #ecc26b; color: #251b10; background: #f5cd7a; padding: .5rem .85rem; cursor: pointer; }
+  button:hover:not(:disabled) { background: #ffe3a5; }
+  button:disabled { color: #c3c9b8; background: #303b30; border-color: #54614e; cursor: default; }
+  :focus-visible { outline: 3px solid #fff4dc; outline-offset: 3px; }
+  #profile { color: #d2d9c3; margin-top: .75rem; }
+  #balance { display: inline-block; margin-top: 1rem; border: 1px solid #78855c; border-radius: 2rem; padding: .45rem .8rem; color: #ffe1a0; font-weight: 800; }
+  .counter { display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr); gap: 1.25rem; margin-top: 2rem; align-items: start; }
+  .spin, .tag, dialog { border: 1px solid #697754; border-radius: 1rem; background: #202c21; }
+  .spin { padding: 1.4rem; text-align: center; }
+  .reel { display: grid; place-items: center; margin: 1rem auto; height: 6.25rem; max-width: 12rem; overflow: hidden; border: 1px solid #866e45; border-radius: .75rem; background: #151d16; font-size: 3.4rem; }
+  .spin button { width: 100%; }
+  #result { min-height: 3rem; margin-bottom: .7rem; color: #ffe1a0; }
+  .shop-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .75rem; }
+  #collection { color: #d2d9c3; }
+  #shop-status { color: #ffe1a0; }
+  #shop-status:not(:empty) { margin-bottom: .75rem; }
+  #tag-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; }
+  .tag { padding: .85rem; display: grid; gap: .35rem; border-top: 3px solid var(--rarity, #b7c5a9); }
+  .tag[data-rarity="Uncommon"] { --rarity: #91d5a5; }
+  .tag[data-rarity="Rare"] { --rarity: #a6ccff; }
+  .tag[data-rarity="Epic"] { --rarity: #e0b6ff; }
+  .tag[data-rarity="Legendary"] { --rarity: #ffd579; }
+  .tag-icon { font-size: 2rem; }
+  .rarity { color: var(--rarity, #c8d4bc); font-size: .85rem; }
+  .tag button { margin-top: .35rem; }
+  dialog { color: inherit; text-align: center; padding: 1.5rem; }
+  dialog button { margin-top: 1rem; }
+  dialog::backdrop { background: #090e0be0; }
+  @media (max-width: 48rem) { .counter { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<a href="../">← Arcade</a>
-<div><h1>🔥 HUNTING TAGS</h1><p>🚧 Under construction. Tell your buddy what to build!</p></div>
+<header>
+  <a href="../">← Arcade</a>
+  <a id="hunting-link" href="../">HUNTING in the Arcade ↗</a>
+  <button id="pause" type="button" aria-keyshortcuts="P Escape">Pause</button>
+</header>
+<main>
+  <h1>HUNTING TAGS</h1>
+  <p id="profile"></p>
+  <p id="balance"></p>
+  <div class="counter">
+    <section class="spin" aria-labelledby="spin-heading">
+      <h2 id="spin-heading">Tag spin</h2>
+      <div class="reel" aria-hidden="true"><span id="reel-icon">🎰</span></div>
+      <p id="result" role="status">Diamond Ranger has a 1% chance!</p>
+      <button id="spin" type="button">Free spin</button>
+    </section>
+    <section aria-labelledby="shop-heading">
+      <div class="shop-heading">
+        <h2 id="shop-heading">Tag shop</h2>
+        <p id="collection"></p>
+      </div>
+      <p id="shop-status" role="status"></p>
+      <div id="tag-list"></div>
+    </section>
+  </div>
+</main>
+<dialog id="paused" aria-labelledby="pause-title">
+  <h2 id="pause-title">Paused</h2>
+  <button id="resume" type="button" autofocus>Resume</button>
+</dialog>
+<script src="assets/catalog.js"></script>
+<script>
+  const $ = selector => document.querySelector(selector);
+  const huntingLink = $('#hunting-link');
+  const pause = $('#paused');
+  const spinButton = $('#spin');
+  const result = $('#result');
+  const shopStatus = $('#shop-status');
+  const reel = $('#reel-icon');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const rememberedKey = 'hunting-remembered-account';
+  let guest = { coins: 50, tags: [], equippedTag: '' };
+  let spinReadyAt = 0;
+
+  function readSave(key) {
+    try { return JSON.parse(localStorage.getItem(key)); }
+    catch { return null; }
+  }
+
+  function profile() {
+    const name = readSave(rememberedKey);
+    if (typeof name === 'string' && /^[a-z0-9 ]{2,16}$/i.test(name)) {
+      const key = 'hunting-profile:' + name.toLowerCase();
+      const saved = readSave(key);
+      if (saved?.nickname === name && typeof saved.coinCode?.hash === 'string' && typeof saved.coinCode?.salt === 'string') {
+        return { key, saved };
+      }
+    }
+    return { key: null, saved: guest };
+  }
+
+  function coins(saved) {
+    return Number.isSafeInteger(saved.coins) && saved.coins >= 0 ? saved.coins : 50;
+  }
+
+  function ownedTags(saved) {
+    return HuntingTagCatalog.filter(tag => Array.isArray(saved.tags) && saved.tags.includes(tag.name)).map(tag => tag.name);
+  }
+
+  function unlimited(saved) {
+    return saved.coinCode?.millionCoinBoost === true;
+  }
+
+  function updateTag(account, name, price = 0) {
+    const { key, saved } = account;
+    const tags = ownedTags(saved);
+    if (name && !tags.includes(name)) tags.push(name);
+    const next = { ...saved, tags, equippedTag: name };
+    const cost = unlimited(saved) ? 0 : price;
+    next.coins = coins(saved) - cost;
+    if (!key) {
+      guest = next;
+      return true;
+    }
+    next.tagShopVersion = (Number.isSafeInteger(saved.tagShopVersion) ? saved.tagShopVersion : 0) + 1;
+    next.tagShopSpent = (Number.isSafeInteger(saved.tagShopSpent) ? saved.tagShopSpent : 0) + cost;
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function shopAction(tag) {
+    const account = profile();
+    const { saved } = account;
+    const owned = ownedTags(saved).includes(tag.name);
+    if (saved.equippedTag === tag.name && owned) {
+      shopStatus.textContent = updateTag(account, '') ? 'Tag removed.' : 'The change could not be saved.';
+    } else if (!owned && !unlimited(saved) && coins(saved) < tag.price) {
+      shopStatus.textContent = `You need ${tag.price} coins for ${tag.name}.`;
+    } else if (updateTag(account, tag.name, owned ? 0 : tag.price)) {
+      shopStatus.textContent = `${tag.icon} ${tag.name} equipped!`;
+    } else {
+      shopStatus.textContent = 'The change could not be saved.';
+    }
+    render();
+  }
+
+  const cards = HuntingTagCatalog.map(tag => {
+    const card = document.createElement('article');
+    card.className = 'tag';
+    card.dataset.rarity = tag.rarity;
+    const icon = document.createElement('span');
+    icon.className = 'tag-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = tag.icon;
+    const title = document.createElement('h3');
+    title.textContent = tag.name;
+    const rarity = document.createElement('p');
+    rarity.className = 'rarity';
+    rarity.textContent = `${tag.rarity} · ${tag.weight}% spin chance`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.addEventListener('click', () => shopAction(tag));
+    card.append(icon, title, rarity, button);
+    $('#tag-list').append(card);
+    return { tag, button };
+  });
+
+  function render() {
+    const { key, saved } = profile();
+    const tags = ownedTags(saved);
+    $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Guest shop · Use “Keep me signed in on this browser” in HUNTING to share your coins and tags.';
+    $('#balance').textContent = unlimited(saved) ? '🪙 ∞ coins' : `🪙 ${coins(saved).toLocaleString()} coins`;
+    $('#collection').textContent = `${tags.length} / ${HuntingTagCatalog.length} collected`;
+    for (const { tag, button } of cards) {
+      const owned = tags.includes(tag.name);
+      const equipped = owned && saved.equippedTag === tag.name;
+      const label = equipped ? 'Unequip' : owned ? 'Equip' : `Buy · ${tag.price} coins`;
+      button.textContent = equipped ? 'Equipped · Unequip' : label;
+      button.setAttribute('aria-label', equipped || owned ? `${label} ${tag.name}` : `Buy ${tag.name} for ${tag.price} coins`);
+    }
+  }
+
+  spinButton.addEventListener('click', () => {
+    const now = performance.now();
+    if (now < spinReadyAt) return;
+    spinReadyAt = now + 650;
+    const account = profile();
+    const drawn = drawHuntingTag();
+    const duplicate = ownedTags(account.saved).includes(drawn.name);
+    if (!duplicate && !updateTag(account, drawn.name)) {
+      result.textContent = 'The spin could not be saved. Try again.';
+      return;
+    }
+    reel.textContent = drawn.icon;
+    if (!reducedMotion.matches) reel.animate?.([
+      { transform: 'translateY(-90%)', opacity: 0 },
+      { transform: 'translateY(12%)', opacity: 1, offset: .7 },
+      { transform: 'translateY(0)' }
+    ], 360);
+    result.textContent = `${drawn.name} · ${drawn.rarity} · ${duplicate ? 'Already collected' : 'Equipped!'}`;
+    render();
+  });
+
+  $('#pause').addEventListener('click', () => pause.showModal());
+  $('#resume').addEventListener('click', () => pause.close());
+  document.addEventListener('keydown', event => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key.toLowerCase() === 'p' || (event.key === 'Escape' && !pause.open)) {
+      event.preventDefault();
+      if (pause.open) pause.close();
+      else pause.showModal();
+    }
+  });
+  window.addEventListener('storage', render);
+  window.addEventListener('pageshow', render);
+  fetch('../games.json', { cache: 'no-store' })
+    .then(response => response.json())
+    .then(games => {
+      const hunting = games.find(game => game.slug === 'hunting');
+      function refreshHuntingLink() {
+        let unlocked = false;
+        try { unlocked = localStorage.getItem('earlybird:hunting') === hunting?.earlyBird; } catch {}
+        if (hunting && (!hunting.comingSoon || !hunting.earlyBird || unlocked)) {
+          huntingLink.href = '../hunting/';
+          huntingLink.textContent = 'Play HUNTING ↗';
+        } else {
+          huntingLink.href = '../';
+          huntingLink.textContent = 'HUNTING in the Arcade ↗';
+        }
+      }
+      refreshHuntingLink();
+      window.addEventListener('storage', refreshHuntingLink);
+      window.addEventListener('pageshow', refreshHuntingLink);
+    })
+    .catch(() => {});
+  render();
+</script>
 </body>
 </html>

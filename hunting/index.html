@@ -655,6 +655,7 @@
   <p id="tag-result" role="status">Spin to collect a tag.</p>
   <button id="tag-spin" type="button">Free spin</button>
   <p><label>Equipped tag <select id="tag-select"></select></label></p>
+  <p><a href="../hunting-tags/" style="color: inherit">Visit the tag shop</a></p>
   <button class="dialog-close" type="button">Close</button>
 </dialog>
 <dialog id="wall-menu" aria-labelledby="wall-title">
@@ -738,6 +739,7 @@
   <p id="survival-status" role="status"></p>
 </dialog>
 <script src="../lib/jaw.js"></script>
+<script src="../hunting-tags/assets/catalog.js"></script>
 <script>
 const canvas = document.querySelector('#world');
 const pauseButton = document.querySelector('#pause');
@@ -4079,15 +4081,7 @@ function start() {
   const mapTravelKey = 'hunting-map-travel';
   let openRoomAfterTravel = false;
   const sessionSaves = new Map();
-  const tagPool = [
-    { name: 'Trail Scout', rarity: 'Common', weight: 32, icon: '🌿' },
-    { name: 'Mud Runner', rarity: 'Common', weight: 28, icon: '🥾' },
-    { name: 'Lake Skipper', rarity: 'Uncommon', weight: 18, icon: '🌊' },
-    { name: 'Savanna Sprinter', rarity: 'Uncommon', weight: 12, icon: '☀️' },
-    { name: 'Moon Tracker', rarity: 'Rare', weight: 7, icon: '🌙' },
-    { name: 'Golden Tusker', rarity: 'Epic', weight: 2, icon: '⭐' },
-    { name: 'Diamond Ranger', rarity: 'Legendary', weight: 1, icon: '💎' }
-  ];
+  const tagPool = HuntingTagCatalog;
   const legacySave = readAccountSave(legacySaveKey);
   let lastNickname = cleanNickname(readAccountSave(lastNicknameKey)) || cleanNickname(legacySave?.nickname);
   let legacyOwner = cleanNickname(legacySave?.nickname) || cleanNickname(readAccountSave(legacyOwnerKey));
@@ -4448,6 +4442,7 @@ function start() {
       report('Leave online play before traveling.');
       return;
     }
+    syncTagShop();
     const buyingPass = destination === 'trophy-reserve' && !supplies.reservePass;
     if (buyingPass && (!supplies.nickname || !canAfford(reservePrice))) {
       const price = reservePrice.toLocaleString();
@@ -4456,7 +4451,7 @@ function start() {
     }
     const previousCoins = supplies.coins;
     if (buyingPass) {
-      spendCoins(reservePrice);
+      if (!spendCoins(reservePrice)) return;
       supplies.reservePass = true;
     }
     try {
@@ -4642,6 +4637,7 @@ function start() {
       reservePass: saved?.reservePass === true, boat: saved?.boat === true,
       tags: tagPool.filter(tag => Array.isArray(saved?.tags) && saved.tags.includes(tag.name)).map(tag => tag.name),
       equippedTag: Array.isArray(saved?.tags) && saved.tags.includes(saved.equippedTag) ? validTag(saved.equippedTag) : '',
+      tagShopVersion: count(saved?.tagShopVersion, 0), tagShopSpent: count(saved?.tagShopSpent, 0),
       wall: loadPlaques(saved?.wall),
       specimens: Object.values(saved?.specimens ?? trophyNames.flatMap(name => saved?.trophies?.[name] > 0
         ? [{ name, rating: animalByName.get(name).points }] : [])).filter(validSpecimen)
@@ -5868,6 +5864,7 @@ function start() {
   }
 
   function spendCoins(price) {
+    syncTagShop();
     if (!canAfford(price)) return false;
     if (!unlimitedCoins()) supplies.coins -= price;
     return true;
@@ -5898,6 +5895,7 @@ function start() {
   }
 
   function saveSupplies() {
+    syncTagShop();
     if (supplies.camp) supplies.mapCamps[mapId] = { ...supplies.camp };
     else delete supplies.mapCamps[mapId];
     showSupplies();
@@ -6154,6 +6152,27 @@ function start() {
   const tagReels = tagsMenu.querySelectorAll('.slot-reels span');
   let lastTagSpin = -Infinity;
 
+  function syncTagShop() {
+    if (!supplies.nickname) return;
+    const saved = readAccountSave(accountKey(supplies.nickname));
+    if (!Number.isSafeInteger(saved?.tagShopVersion) || saved.tagShopVersion <= supplies.tagShopVersion ||
+        !Number.isSafeInteger(saved.tagShopSpent) || saved.tagShopSpent < supplies.tagShopSpent || !Array.isArray(saved.tags)) return;
+    // Apply shop purchases once, even if the hunting tab already earned coins before the storage event.
+    supplies.coins = Math.max(0, supplies.coins - (saved.tagShopSpent - supplies.tagShopSpent));
+    supplies.tagShopVersion = saved.tagShopVersion;
+    supplies.tagShopSpent = saved.tagShopSpent;
+    supplies.tags = tagPool.filter(tag => supplies.tags.includes(tag.name) || saved.tags.includes(tag.name)).map(tag => tag.name);
+    supplies.equippedTag = supplies.tags.includes(saved.equippedTag) ? saved.equippedTag : '';
+    showSupplies();
+    syncTags();
+    publishWall();
+  }
+
+  window.addEventListener('storage', event => {
+    if (supplies.nickname && event.key === accountKey(supplies.nickname)) syncTagShop();
+  });
+  window.addEventListener('pageshow', syncTagShop);
+
   function syncTags() {
     const options = [new Option('No tag', '')];
     for (const tag of tagPool) {
@@ -6180,6 +6199,7 @@ function start() {
   }, { capture: true });
 
   document.querySelector('#tags-toggle').addEventListener('click', () => {
+    syncTagShop();
     syncTags();
     tagResult.textContent = 'Spin to collect a tag.';
     openExtra(tagsMenu);
@@ -6188,8 +6208,8 @@ function start() {
     const now = performance.now();
     if (!tagsMenu.open || now - lastTagSpin < 650) return;
     lastTagSpin = now;
-    let roll = Math.random() * 100;
-    const drawn = tagPool.find(tag => (roll -= tag.weight) < 0) ?? tagPool.at(-1);
+    syncTagShop();
+    const drawn = drawHuntingTag();
     for (const reel of tagReels) {
       reel.textContent = drawn.icon;
       if (!reducedMotion.matches) reel.animate?.([{ transform: 'translateY(-8px)' }, { transform: 'translateY(0)' }], 230);
@@ -6205,8 +6225,11 @@ function start() {
     tagResult.textContent = `${drawn.icon} ${drawn.name} · ${drawn.rarity}${duplicate ? ' · Already collected' : ''}`;
   });
   tagSelect.addEventListener('change', () => {
-    if (tagSelect.value && !supplies.tags.includes(tagSelect.value)) return;
-    supplies.equippedTag = tagSelect.value;
+    const selectedTag = tagSelect.value;
+    syncTagShop();
+    if (selectedTag && !supplies.tags.includes(selectedTag)) return;
+    supplies.equippedTag = selectedTag;
+    tagSelect.value = selectedTag;
     saveSupplies();
     publishWall();
   });
