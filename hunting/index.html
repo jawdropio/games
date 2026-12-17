@@ -372,6 +372,20 @@
   dialog { width: min(300px, 88vw); padding: 25px; border: 1px solid #fff6df66; border-radius: 16px; background: #192e27; color: inherit; text-align: center; }
   dialog h2 { margin: 0 0 16px; }
   dialog::backdrop { background: #101c17a6; }
+  .survival-wall-buttons { display: inline-grid; justify-items: start; gap: 5px; vertical-align: top; }
+  #survival-menu { width: min(760px, 96vw); max-height: 96dvh; padding: clamp(9px, 2vw, 18px); }
+  #survival-menu h2 { margin: 0; }
+  .survival-top, .survival-actions, .survival-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .survival-top { align-items: center; justify-content: space-between; }
+  .survival-choices label { padding: 8px 10px; border: 1px solid #fff6df55; border-radius: 8px; cursor: pointer; }
+  .survival-choices label:has(:checked) { background: #f1ca87; color: #192436; }
+  #survival-board { position: relative; height: min(53dvh, 480px); margin: 6px 0; overflow: hidden; border-radius: 10px; background: #142722; }
+  #survival-canvas { cursor: crosshair; }
+  #survival-weather, #survival-stock, #survival-status, #survival-help, #survival-vitals { margin: 5px 0; font-size: 13px; }
+  #survival-weather { color: #f1ca87; }
+  #survival-vitals { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 12px; }
+  #survival-vitals progress { width: clamp(38px, 10vw, 90px); accent-color: #8ace98; vertical-align: middle; }
+  .survival-actions button { min-height: 40px; padding: 5px 8px; font-size: 13px; }
   #call-menu { width: min(380px, 92vw); padding: 16px; }
   #call-menu h2 { margin-bottom: 12px; }
   #call-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
@@ -442,7 +456,10 @@
     <button id="online-play" type="button" aria-label="Play online" title="Play online" aria-haspopup="dialog" aria-controls="play-map-menu">🌐</button>
     <button id="accounts" type="button">Accounts</button>
     <button id="room-chat" type="button" aria-haspopup="dialog" aria-controls="chat-menu" hidden>Chat</button>
-    <button id="wall-toggle" type="button">Trophy wall</button>
+    <div class="survival-wall-buttons">
+      <button id="survival-toggle" type="button" aria-haspopup="dialog" aria-controls="survival-menu">Survival Mode</button>
+      <button id="wall-toggle" type="button">Trophy wall</button>
+    </div>
     <button id="other-walls" type="button" hidden>View other trophy walls</button>
     <p id="online-status" role="status" hidden></p>
     <p id="room-players" aria-label="Other players and directions" hidden></p>
@@ -634,6 +651,46 @@
     <button id="play-map-go" type="submit">Play</button>
     <button class="dialog-close" type="button">Back</button>
   </form>
+</dialog>
+<dialog id="survival-menu" aria-labelledby="survival-title">
+  <div class="survival-top">
+    <h2 id="survival-title">Survival Mode</h2>
+    <button class="dialog-close" type="button">Back to Hunting</button>
+  </div>
+  <section id="survival-setup">
+    <p>Gather supplies and stay warm when the rain rolls in.</p>
+    <div class="survival-choices" role="group" aria-label="Difficulty">
+      <label><input name="survival-level" type="radio" value="easy" checked> Easy</label>
+      <label><input name="survival-level" type="radio" value="medium"> Medium</label>
+      <label><input name="survival-level" type="radio" value="hard"> Hard</label>
+    </div>
+    <p id="survival-level-help"></p>
+    <div class="survival-actions">
+      <button id="survival-solo" type="button">Play solo</button>
+      <button id="survival-online" type="button">🔗 Play online (2–4)</button>
+    </div>
+  </section>
+  <section id="survival-game" hidden>
+    <p id="survival-weather"></p>
+    <div id="survival-vitals">
+      <label>Health <progress id="survival-health" max="100" value="100"></progress></label>
+      <label>Hunger <progress id="survival-hunger" max="100" value="100"></progress></label>
+      <label>Thirst <progress id="survival-thirst" max="100" value="100"></progress></label>
+      <label>Warmth <progress id="survival-warmth" max="100" value="100"></progress></label>
+    </div>
+    <div id="survival-board"><canvas id="survival-canvas" aria-label="Survival campsite map"></canvas></div>
+    <p id="survival-stock"></p>
+    <div class="survival-actions">
+      <button data-survival-action="gather" type="button">Gather (E)</button>
+      <button data-survival-action="fire" type="button">Campfire (2 wood)</button>
+      <button data-survival-action="shelter" type="button">Shelter (4 wood)</button>
+      <button data-survival-action="coat" type="button">Warm coat (2 leather)</button>
+      <button id="survival-pause" type="button">Pause</button>
+      <button id="survival-retry" type="button" hidden>Play again</button>
+    </div>
+    <p id="survival-help">WASD, arrows, or tap the map to move. Gather berries, spring water, logs, and leather bundles.</p>
+  </section>
+  <p id="survival-status" role="status"></p>
 </dialog>
 <script src="../lib/jaw.js"></script>
 <script>
@@ -3882,7 +3939,10 @@ function start() {
   const playMapOptions = document.querySelector('#play-map-options');
   const playMapStatus = document.querySelector('#play-map-status');
   const playMapGo = document.querySelector('#play-map-go');
-  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu];
+  const survivalMenu = document.querySelector('#survival-menu');
+  const extraDialogs = [tagsMenu, wallMenu, chatMenu, playMapMenu, survivalMenu];
+  let survivalLobbyPending = false;
+  const extraDialogOpen = () => survivalLobbyPending || extraDialogs.some(dialog => dialog.open);
   let pickingOnlineMap = false;
   const boatButton = document.querySelector('#boat-toggle');
   const hungerBar = document.querySelector('#hunger-bar');
@@ -4454,7 +4514,7 @@ function start() {
   function inField() {
     return !paused && !showingAnimals && !showingMap &&
       !gunsMenu.open && !ammoMenu.open && !callMenu.open && !nicknameMenu.open && !backpack.open &&
-      !extraDialogs.some(dialog => dialog.open) && restTime === 0;
+      !extraDialogOpen() && restTime === 0;
   }
 
   function guestOnline() {
@@ -6425,7 +6485,7 @@ function start() {
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
     'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
   window.addEventListener('keydown', event => {
-    if (gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open)) return;
+    if (gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogOpen()) return;
     if (showingAnimals && !showingMap && !paused && !online &&
         event.code === 'KeyC' && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
@@ -7441,7 +7501,7 @@ function start() {
   }
 
   function update(step) {
-    if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open)) return;
+    if (paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogOpen()) return;
     advanceCamp(step);
     if (messageTime > 0) {
       messageTime = Math.max(0, messageTime - step);
@@ -8142,7 +8202,7 @@ function start() {
   function frame(now) {
     const elapsed = Math.min((now - previous) / 1000, .1);
     previous = now;
-    const covered = paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogs.some(dialog => dialog.open);
+    const covered = paused || showingMap || gunsMenu.open || ammoMenu.open || callMenu.open || nicknameMenu.open || backpack.open || extraDialogOpen();
     if ((covered && !online) || document.hidden) {
       accumulated = 0;
     } else {
@@ -8231,5 +8291,6 @@ try {
   document.body.append(message);
 }
 </script>
+<script src="survival.js"></script>
 </body>
 </html>
