@@ -1,5 +1,6 @@
 (() => {
   const get = id => document.getElementById('survival-' + id);
+  const survivalMenu = get('menu');
   const setup = get('setup');
   const game = get('game');
   const status = get('status');
@@ -505,13 +506,10 @@
   }
 
   get('toggle').addEventListener('click', () => {
-    if (online || onlineButton.disabled) {
-      showOnlineStatus('Leave the online hunt to start Survival Mode.');
-      return;
-    }
     showSetup();
-    openExtra(survivalMenu);
+    survivalMenu.showModal();
   });
+  survivalMenu.querySelector('.dialog-close').addEventListener('click', () => survivalMenu.close());
   setup.addEventListener('change', () => showSetup());
   get('solo').addEventListener('click', () => {
     round = newRound(selectedLevel(), ['solo']);
@@ -519,16 +517,16 @@
   });
   get('online').addEventListener('click', async () => {
     const level = selectedLevel();
-    survivalLobbyPending = true;
+    survivalMenu.dataset.lobbyPending = 'true';
     survivalMenu.close();
     try {
       link = await Jaw.init({ game: 'hunting' }).link.lobby({ players: 4 });
     } catch {
       status.textContent = 'Couldn’t open the online lobby. Try again.';
     } finally {
-      survivalLobbyPending = false;
+      delete survivalMenu.dataset.lobbyPending;
     }
-    openExtra(survivalMenu);
+    survivalMenu.showModal();
     if (!link) return;
     const connected = link;
     if (connected.isHost) round = newRound(level, [connected.id, ...connected.players]);
@@ -575,7 +573,7 @@
   });
 
   survivalMenu.addEventListener('close', () => {
-    if (!survivalLobbyPending && !survivalMenu.open) {
+    if (!survivalMenu.dataset.lobbyPending && !survivalMenu.open) {
       resetRound();
       get('solo').disabled = get('online').disabled = false;
     }
