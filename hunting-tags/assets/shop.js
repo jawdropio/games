@@ -9,14 +9,15 @@ const spinButton = $('#spin');
 const shopStatus = $('#shop-status');
 const walker = $('#walker');
 const huntingLink = $('#hunting-link');
+const machineSignIn = $('#machine-signin');
+const autoToggle = $('#auto-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const guestStart = 1_500;
 const keys = new Set();
 const player = { x: 50, y: 79 };
-let guest = readHuntingGuestTags() ?? { coins: guestStart, tags: [], equippedTag: '' };
 let huntingOpen = false;
 let approaching = false;
 let busy = false;
+let autoSpin = false;
 let spin = null;
 let audioContext;
 
@@ -34,12 +35,12 @@ function profile() {
       return { key, saved };
     }
   }
-  return { key: null, saved: readHuntingGuestTags() ?? guest };
+  return { key: null, saved: {} };
 }
 
 function coins(account) {
   const { saved, key } = account;
-  return Number.isSafeInteger(saved.coins) && saved.coins >= 0 ? saved.coins : key ? 50 : guestStart;
+  return Number.isSafeInteger(saved.coins) && saved.coins >= 0 ? saved.coins : key ? 50 : 0;
 }
 
 function unlimited(saved) {
@@ -47,12 +48,8 @@ function unlimited(saved) {
 }
 
 function saveWallet(account, next, cost = 0) {
+  if (!account.key) return false;
   next.coins = coins(account) - cost;
-  if (!account.key) {
-    guest = next;
-    writeHuntingGuestTags(next);
-    return true;
-  }
   const { saved } = account;
   next.tagShopVersion = (saved.tagShopVersion ?? 0) + 1;
   next.tagShopSpent = (saved.tagShopSpent ?? 0) + cost;
@@ -72,11 +69,16 @@ function awardTag(save, tag) {
 
 function withWallet(action) {
   const key = profile().key;
+  if (!key) return Promise.resolve();
   const apply = () => {
     const account = profile();
     if (account.key === key) return action(account);
   };
-  return key && navigator.locks ? navigator.locks.request(key + ':tag-wallet', apply) : Promise.resolve(apply());
+  return navigator.locks ? navigator.locks.request(key + ':tag-wallet', apply) : Promise.resolve(apply());
+}
+
+function canAutoSpin(account) {
+  return account.key === 'hunting-profile:jaw123';
 }
 
 async function buyTag(tag) {
@@ -109,8 +111,9 @@ const cards = HuntingTagCatalog.map(tag => {
   rarity.textContent = tag.reward ? `${tag.rarity} · ${money(tag.reward)} trophy` : tag.rarity;
   const count = document.createElement('p');
   card.append(icon, title, rarity, count);
+  let buy;
   if (tag.price !== undefined) {
-    const buy = document.createElement('button');
+    buy = document.createElement('button');
     buy.type = 'button';
     buy.textContent = `Buy · ${money(tag.price)}`;
     buy.setAttribute('aria-label', `Buy ${tag.name} tag for ${money(tag.price)}`);
@@ -120,7 +123,15 @@ const cards = HuntingTagCatalog.map(tag => {
   const visit = document.createElement('a');
   card.append(visit);
   $('#tag-list').append(card);
-  return { tag, count, visit };
+
+  const inventoryRow = document.createElement('li');
+  inventoryRow.dataset.rarity = tag.rarity;
+  const name = document.createElement('span');
+  name.textContent = tag.name + ' Tag';
+  const quantity = document.createElement('strong');
+  inventoryRow.append(name, quantity);
+  $('#machine-tags').append(inventoryRow);
+  return { tag, count, quantity, visit, buy };
 });
 
 for (const { name, odds } of [...HuntingTagCatalog, { name: 'No win', odds: 20 }]) {
@@ -136,18 +147,31 @@ for (const { name, odds } of [...HuntingTagCatalog, { name: 'No win', odds: 20 }
 function render() {
   const account = profile();
   const { key, saved } = account;
-  $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Guest wallet stays in this tab. Stay signed in to HUNTING to use your profile.';
+  const autoAllowed = canAutoSpin(account);
+  const canAffordSpin = Boolean(saved.pendingTagSpin) || coins(account) >= huntingSpinPrice;
+  if (!autoAllowed || !canAffordSpin) autoSpin = false;
+  autoToggle.hidden = !autoAllowed;
+  autoToggle.textContent = autoSpin ? 'Auto-spin on · Shift+3' : 'Auto-spin off · Shift+3';
+  autoToggle.setAttribute('aria-pressed', String(autoSpin));
+  $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Sign in to HUNTING to buy or spin for tags.';
   const balance = unlimited(saved) ? 'Unlimited funds' : money(coins(account));
-  $('#balance').textContent = balance;
-  $('#machine-balance').textContent = 'Balance ' + money(coins(account));
+  $('#balance').textContent = key ? balance : '';
+  $('#machine-balance').textContent = key ? 'Balance ' + money(coins(account)) : '';
   $('#spin-price').textContent = money(huntingSpinPrice) + ' per spin';
-  spinButton.disabled = busy || Boolean(spin) || (!saved.pendingTagSpin && coins(account) < huntingSpinPrice);
+  spinButton.disabled = !key || busy || Boolean(spin) || !canAffordSpin;
   $('#machine-close').disabled = busy || Boolean(spin);
+  machineSignIn.hidden = Boolean(key);
+  machineSignIn.href = huntingOpen ? '../hunting/?tag-shop=signin' : '../';
+  machineSignIn.textContent = huntingOpen ? 'Sign in to HUNTING ↗' : 'Unlock HUNTING in the Arcade ↗';
+  huntingLink.href = key && huntingOpen ? '../hunting/' : machineSignIn.href;
+  huntingLink.textContent = key && huntingOpen ? 'Play HUNTING ↗' : machineSignIn.textContent;
   spinButton.textContent = saved.pendingTagSpin && !spin ? 'RESUME SPIN' : 'SPIN';
   $('#collection').textContent = `${HuntingTagCatalog.reduce((total, tag) => total + huntingTagCount(saved, tag.name), 0)} tags`;
-  for (const { tag, count, visit } of cards) {
+  for (const { tag, count, quantity, visit, buy } of cards) {
     const owned = huntingTagCount(saved, tag.name);
     count.textContent = `In inventory · ${owned}`;
+    quantity.textContent = String(owned);
+    if (buy) buy.disabled = !key;
     visit.hidden = owned === 0;
     visit.href = huntingOpen ? `../hunting/?map=${tag.spot}` : '../';
     visit.textContent = huntingOpen ? `Visit ${tag.location} ↗` : 'Unlock HUNTING in the Arcade ↗';
@@ -187,14 +211,17 @@ const reelCells = [...document.querySelectorAll('.reel')].map(reel => Array.from
   return { cell, icon, name };
 }));
 const reelPositions = [0, 1, 2];
-const reelTimes = [3.2, 4.15, 5.15];
+const reelStrips = reelPositions.map(() => HuntingTagCatalog);
+const normalStops = [192, 249, 309];
+const fastStops = [6, 9, 12];
 const mod = (value, count) => ((value % count) + count) % count;
 
 function renderReel(reel, position) {
   const index = Math.floor(position);
   const offset = position - index;
+  const strip = reelStrips[reel];
   for (const [slot, { cell, icon, name }] of reelCells[reel].entries()) {
-    const tag = HuntingTagCatalog[mod(index - slot + 1, HuntingTagCatalog.length)];
+    const tag = strip[mod(index - slot + 1, strip.length)];
     if (name.textContent !== tag.name) {
       name.textContent = tag.name;
       icon.textContent = tag.icon;
@@ -204,20 +231,24 @@ function renderReel(reel, position) {
 }
 
 function startReels(account, pending) {
-  const stops = pending.symbols.map((name, reel) => {
-    const count = HuntingTagCatalog.length;
-    const start = reelPositions[reel];
-    const target = HuntingTagCatalog.findIndex(tag => tag.name === name);
-    return start + (reel + 5) * count + mod(target - start, count);
-  });
-  spin = { pending, key: account.key, starts: [...reelPositions], stops, time: 0, finishing: false };
+  const fast = autoSpin && canAutoSpin(account);
+  const distances = fast ? [7, 10, 13] : [32, 42, 53];
+  for (const [reel, distance] of distances.entries()) {
+    const previous = reelStrips[reel][Math.floor(reelPositions[reel])];
+    const strip = Array.from({ length: distance + 2 }, () => HuntingTagCatalog[Math.floor(Math.random() * HuntingTagCatalog.length)]);
+    strip[0] = previous;
+    strip[distance] = HuntingTagCatalog.find(tag => tag.name === pending.symbols[reel]);
+    reelStrips[reel] = strip;
+    reelPositions[reel] = 0;
+  }
+  spin = { pending, key: account.key, distances, deadlines: fast ? fastStops : normalStops, tick: 0, fast, finishing: false };
   cabinet.dataset.state = 'spin';
   result.textContent = 'Spinning…';
-  tone(155, .035, .2);
+  if (!fast) tone(155, .035, .2);
 }
 
 async function startSpin() {
-  if (busy || spin) return;
+  if (busy || spin || !profile().key) return;
   wakeAudio();
   busy = true;
   render();
@@ -231,11 +262,15 @@ async function startSpin() {
       if (coins(account) < huntingSpinPrice) return;
       const pending = { id: Date.now(), symbols: drawHuntingReels() };
       if (!saveWallet(account, { ...saved, pendingTagSpin: pending }, huntingSpinPrice)) {
+        autoSpin = false;
         result.textContent = 'The spin could not be saved.';
         return;
       }
       startReels(account, pending);
     });
+  } catch {
+    autoSpin = false;
+    result.textContent = 'The spin could not be saved.';
   } finally {
     busy = false;
     render();
@@ -264,38 +299,50 @@ async function finishSpin(current, tag) {
       if (tag) awardTag(next, tag);
       settled = saveWallet(account, next);
     });
+  } catch {
+    settled = false;
   } finally {
     spin = null;
     cabinet.dataset.state = settled ? tag?.rarity ?? 'loss' : 'idle';
     if (!settled) {
+      autoSpin = false;
       result.textContent = 'Open the machine again to finish saving your spin.';
     } else if (!tag) {
       result.textContent = 'NO WIN!';
-      tone(130, .05, .28);
+      if (!current.fast) tone(130, .05, .28);
     } else {
       result.textContent = tag.rarity === 'Ultra Legendary' ? `ULTRA LEGENDARY TAG UNLOCKED! ${tag.name.toUpperCase()}`
         : tag.rarity === 'Rare' ? 'RARE TAG WON! MOUNTAIN LION' : `${tag.name.toUpperCase()} TAG WON!`;
       const fanfare = tag.reward ? [392, 523, 659, 784, 1047, 1319]
         : tag.rarity === 'Ultra Legendary' ? [330, 440, 554, 660, 880] : [440, 554, 659];
-      fanfare.forEach((note, index) => tone(note, .07, .4, index * .12));
+      if (current.fast && tag.rarity !== 'Ultra Legendary') tone(fanfare.at(-1), .025, .1);
+      else fanfare.forEach((note, index) => tone(note, .07, .4, index * .12));
+      if (current.fast && tag.rarity === 'Ultra Legendary') $('#auto-jackpot').textContent = result.textContent;
     }
     render();
+    if (autoSpin && machine.open && !paused.open) void startSpin();
   }
 }
 
-function updateReels(step) {
-  if (!spin || spin.finishing) return;
-  spin.time += step;
-  for (const [reel, duration] of reelTimes.entries()) {
-    const progress = Math.min(1, spin.time / duration);
-    const position = spin.starts[reel] + (spin.stops[reel] - spin.starts[reel]) * (1 - (1 - progress) ** 3);
-    if (Math.floor(position) !== Math.floor(reelPositions[reel]) && progress > .6) tone(240 + reel * 62, .04, .05);
+function updateReels() {
+  if (!spin) {
+    if (autoSpin && !busy) void startSpin();
+    return;
+  }
+  if (spin.finishing) return;
+  spin.tick++;
+  for (const [reel, deadline] of spin.deadlines.entries()) {
+    const progress = Math.min(1, spin.tick / deadline);
+    const position = spin.distances[reel] * (1 - (1 - progress) ** (spin.fast ? 1 : 3));
+    if (!spin.fast && Math.floor(position) !== Math.floor(reelPositions[reel]) && progress > .6) tone(240 + reel * 62, .04, .05);
     reelPositions[reel] = position;
     if (!reducedMotion.matches || progress === 1) renderReel(reel, position);
   }
-  if (spin.time < reelTimes.at(-1)) return;
-  const tag = winningTag(spin.pending.symbols);
-  if (tag?.rarity === 'Ultra Legendary' && spin.time < reelTimes.at(-1) + .6) {
+  const lastStop = spin.deadlines.at(-1);
+  if (spin.tick < lastStop) return;
+  const symbols = reelPositions.map((position, reel) => reelStrips[reel][position].name);
+  const tag = winningTag(symbols);
+  if (!spin.fast && tag?.rarity === 'Ultra Legendary' && spin.tick < lastStop + 36) {
     cabinet.dataset.state = 'blackout';
     result.textContent = '';
     return;
@@ -313,6 +360,7 @@ function openMachine() {
 
 function closeMachine() {
   if (spin || busy) return;
+  autoSpin = false;
   machine.close();
   player.y = 53;
   walker.style.top = player.y + '%';
@@ -335,8 +383,27 @@ function updateLodge(step) {
 }
 
 const walkKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD', 'KeyW', 'KeyS']);
+function toggleAutoSpin() {
+  const account = profile();
+  if (!machine.open || paused.open || !canAutoSpin(account)) return;
+  if (!autoSpin && !spin && !account.saved.pendingTagSpin && coins(account) < huntingSpinPrice) {
+    result.textContent = 'You need $500 to spin.';
+    return;
+  }
+  wakeAudio();
+  autoSpin = !autoSpin;
+  if (autoSpin) $('#auto-jackpot').textContent = '';
+  render();
+  if (autoSpin && !spin && !busy) void startSpin();
+}
+
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.shiftKey && event.code === 'Digit3' && machine.open && canAutoSpin(profile())) {
+    event.preventDefault();
+    if (!event.repeat) toggleAutoSpin();
+    return;
+  }
   if (event.code === 'KeyP' && !event.repeat) {
     event.preventDefault();
     if (paused.open) paused.close();
@@ -370,6 +437,7 @@ $('#pause').addEventListener('click', () => { keys.clear(); paused.showModal(); 
 $('#machine-pause').addEventListener('click', () => paused.showModal());
 $('#resume').addEventListener('click', () => paused.close());
 spinButton.addEventListener('click', startSpin);
+autoToggle.addEventListener('click', toggleAutoSpin);
 
 let previousFrame;
 let lag = 0;
@@ -379,7 +447,7 @@ function frame(now) {
   previousFrame = now;
   while (lag >= step) {
     if (!paused.open) {
-      if (machine.open) updateReels(step);
+      if (machine.open) updateReels();
       else updateLodge(step);
     }
     lag -= step;
@@ -397,8 +465,6 @@ fetch('../games.json', { cache: 'no-store' })
       let unlocked = false;
       try { unlocked = localStorage.getItem('earlybird:hunting') === hunting?.earlyBird; } catch {}
       huntingOpen = Boolean(hunting && (!hunting.comingSoon || !hunting.earlyBird || unlocked));
-      huntingLink.href = huntingOpen ? '../hunting/' : '../';
-      huntingLink.textContent = huntingOpen ? 'Play HUNTING ↗' : 'HUNTING in the Arcade ↗';
       render();
     };
     refreshLink();
@@ -408,4 +474,5 @@ fetch('../games.json', { cache: 'no-store' })
   .catch(() => {});
 reelPositions.forEach((position, reel) => renderReel(reel, position));
 render();
+if (window.location.hash === '#machine' && profile().key) openMachine();
 requestAnimationFrame(frame);

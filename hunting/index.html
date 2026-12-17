@@ -603,6 +603,7 @@
     <label id="coin-code-label" for="coin-code">Nickname code</label>
     <input id="coin-code" type="password" minlength="4" maxlength="32" autocomplete="off" required>
     <label class="remember-account"><input id="remember-account" type="checkbox" checked> Keep me signed in on this browser</label>
+    <p id="tag-signin-note" hidden>Stay signed in to use your HUNTING account at the tag machine.</p>
     <p id="nickname-error" role="status" hidden></p>
     <button type="submit">Continue</button>
     <button id="guest-play" type="button" hidden>Play as guest</button>
@@ -757,7 +758,9 @@ const mapNames = {
   'safari-room': 'Online World', 'trophy-reserve': 'Trophy Reserve',
   ...Object.fromEntries(HuntingTagCatalog.map(tag => [tag.spot, tag.location]))
 };
-const requestedMap = new URLSearchParams(window.location.search).get('map');
+const pageParams = new URLSearchParams(window.location.search);
+const requestedMap = pageParams.get('map');
+const tagShopSignIn = pageParams.get('tag-shop') === 'signin';
 const mapId = Object.hasOwn(mapNames, requestedMap) ? requestedMap : 'island';
 const trophySpot = tagSpots.get(mapId);
 const compactGallery = matchMedia('(max-width: 680px), (max-height: 500px)');
@@ -4775,10 +4778,12 @@ function start() {
     if (online || onlineButton.disabled) return;
     freeMouse();
     clearInput();
-    guestPlay.hidden = !supplies.nickname;
+    guestPlay.hidden = tagShopSignIn || !supplies.nickname;
     nicknameInput.value = lastNickname;
     coinCodeInput.value = '';
-    rememberAccount.checked = !supplies.nickname || readAccountSave(rememberedAccountKey) === supplies.nickname;
+    rememberAccount.checked = tagShopSignIn || !supplies.nickname || readAccountSave(rememberedAccountKey) === supplies.nickname;
+    rememberAccount.required = tagShopSignIn;
+    document.querySelector('#tag-signin-note').hidden = !tagShopSignIn;
     refreshNicknameForm();
     nicknameMenu.showModal();
     if (lastNickname) coinCodeInput.focus();
@@ -4854,6 +4859,15 @@ function start() {
       const progressSaved = activateAccount(next);
       const signInSaved = writeAccountSave(rememberedAccountKey, remember && progressSaved ? nextNickname : null);
       coinCodeInput.value = '';
+      if (tagShopSignIn) {
+        if (progressSaved && signInSaved && remember) {
+          window.location.replace('../hunting-tags/#machine');
+        } else {
+          nicknameError.textContent = 'This browser could not save your sign-in. Try opening HUNTING in Full screen.';
+          nicknameError.hidden = false;
+        }
+        return;
+      }
       nicknameMenu.close();
       syncView();
       if (progressSaved && !signInSaved) showOnlineStatus('This browser blocked saving your sign-in choice.');
@@ -8498,6 +8512,7 @@ function start() {
   syncOnlineIcon();
   syncView();
   draw();
+  if (tagShopSignIn) openNickname();
   if (openRoomAfterTravel) requestAnimationFrame(openOnlineLobby);
   requestAnimationFrame(frame);
 }
