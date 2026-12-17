@@ -9,9 +9,15 @@ const huntingLink = $('#hunting-link');
 const machineSignIn = $('#machine-signin');
 const autoToggle = $('#auto-toggle');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const updatesPerSecond = 60;
+const autoSpinsPerSecond = 100;
+const autoBatchSize = 5;
 let huntingOpen = false;
 let busy = false;
 let autoSpin = false;
+let autoCredit = 0;
+let autoSpins = 0;
+let autoWins = 0;
 let spin = null;
 let audioContext;
 
@@ -101,7 +107,7 @@ function render() {
   const canAffordSpin = Boolean(saved.pendingTagSpin) || coins(account) >= huntingSpinPrice;
   if (!autoAllowed || !canAffordSpin) autoSpin = false;
   autoToggle.hidden = !autoAllowed;
-  autoToggle.textContent = autoSpin ? 'Auto-spin on · Shift+3' : 'Auto-spin off · Shift+3';
+  autoToggle.textContent = autoSpin ? 'Stop auto-spin · Shift+3' : 'Auto-spin 100/s · Shift+3';
   autoToggle.setAttribute('aria-pressed', String(autoSpin));
   profileLabel.hidden = !key;
   profileLabel.textContent = key ? `Playing as ${saved.nickname}` : '';
@@ -109,7 +115,7 @@ function render() {
   const balance = amount < 0 ? `Debt ${formatHuntingCoins(-amount)}` : formatHuntingCoins(amount);
   $('#machine-balance').textContent = key ? (amount < 0 ? balance : 'Balance ' + balance) : '';
   $('#spin-price').textContent = formatHuntingCoins(huntingSpinPrice) + ' per spin';
-  spinButton.disabled = !key || busy || Boolean(spin) || !canAffordSpin;
+  spinButton.disabled = !key || busy || Boolean(spin) || autoSpin || !canAffordSpin;
   machineSignIn.hidden = Boolean(key);
   machineSignIn.href = huntingOpen ? '../hunting/?tag-shop=signin' : '../';
   machineSignIn.textContent = huntingOpen ? 'Sign in to HUNTING ↗' : 'Unlock HUNTING in the Arcade ↗';
@@ -123,7 +129,7 @@ function render() {
     const owned = huntingTagCount(saved, tag.name);
     quantity.textContent = String(owned);
     const resume = active === tag;
-    cashIn.hidden = Boolean(spin) || busy || !(resume || (!active && owned > 0));
+    cashIn.hidden = Boolean(spin) || busy || autoSpin || !(resume || (!active && owned > 0));
     cashIn.href = huntingOpen ? (resume ? reserveUrl : `${reserveUrl}&cash-in=${encodeURIComponent(tag.name)}`) : '../';
     cashIn.textContent = huntingOpen ? (resume ? 'Resume hunt ↗' : 'Cash in one tag ↗') : 'Unlock HUNTING ↗';
     cashIn.setAttribute('aria-label', huntingOpen ? (resume ? `Resume ${tag.name} hunt` : `Cash in one ${tag.name} tag`) : 'Unlock HUNTING');
@@ -165,7 +171,7 @@ const reelCells = [...document.querySelectorAll('.reel')].map(reel => Array.from
 const reelPositions = [0, 1, 2];
 const reelStrips = reelPositions.map(() => HuntingTagCatalog);
 const normalStops = [192, 249, 309];
-const fastStops = [6, 9, 12];
+const normalDistances = [32, 42, 53];
 const mod = (value, count) => ((value % count) + count) % count;
 
 function renderReel(reel, position) {
@@ -183,9 +189,7 @@ function renderReel(reel, position) {
 }
 
 function startReels(account, pending) {
-  const fast = autoSpin && canAutoSpin(account);
-  const distances = fast ? [7, 10, 13] : [32, 42, 53];
-  for (const [reel, distance] of distances.entries()) {
+  for (const [reel, distance] of normalDistances.entries()) {
     const previous = reelStrips[reel][Math.floor(reelPositions[reel])];
     const strip = Array.from({ length: distance + 2 }, () => HuntingTagCatalog[Math.floor(Math.random() * HuntingTagCatalog.length)]);
     strip[0] = previous;
@@ -193,14 +197,15 @@ function startReels(account, pending) {
     reelStrips[reel] = strip;
     reelPositions[reel] = 0;
   }
-  spin = { pending, key: account.key, distances, deadlines: fast ? fastStops : normalStops, tick: 0, fast, finishing: false };
+  spin = { pending, key: account.key, tick: 0, finishing: false };
   cabinet.dataset.state = 'spin';
   result.textContent = 'Spinning…';
-  if (!fast) tone(155, .035, .2);
+  tone(155, .035, .2);
 }
 
 async function startSpin() {
-  if (busy || spin || paused.open || !profile().key) return;
+  const account = profile();
+  if (busy || spin || paused.open || !account.key || (autoSpin && !account.saved.pendingTagSpin)) return;
   wakeAudio();
   busy = true;
   render();
@@ -245,6 +250,11 @@ function winningTag(symbols) {
   return HuntingTagCatalog.find(tag => tag.name === symbols[0]) ?? null;
 }
 
+function playWinSound(tag) {
+  const fanfare = tag.reward ? [392, 523, 659, 784, 1047, 1319] : [440, 554, 659];
+  fanfare.forEach((note, index) => tone(note, .07, .4, index * .12));
+}
+
 async function finishSpin(current, tag) {
   current.finishing = true;
   let settled = false;
@@ -272,46 +282,95 @@ async function finishSpin(current, tag) {
       result.textContent = 'Press Resume Spin to finish saving your spin.';
     } else if (!tag) {
       result.textContent = 'NO WIN!';
-      if (!current.fast) tone(130, .05, .28);
+      tone(130, .05, .28);
     } else {
       result.textContent = tag.rarity === 'Ultra Legendary' ? `ULTRA LEGENDARY TAG UNLOCKED! ${tag.name.toUpperCase()}`
         : tag.rarity === 'Rare' ? 'RARE TAG WON! MOUNTAIN LION' : `${tag.name.toUpperCase()} TAG WON!`;
-      if (!current.fast && tag.rarity !== 'Ultra Legendary') result.textContent += ' Cash it in from MY TAGS.';
-      const fanfare = tag.reward ? [392, 523, 659, 784, 1047, 1319]
-        : tag.rarity === 'Ultra Legendary' ? [330, 440, 554, 660, 880] : [440, 554, 659];
-      if (current.fast && tag.rarity !== 'Ultra Legendary') tone(fanfare.at(-1), .025, .1);
-      else fanfare.forEach((note, index) => tone(note, .07, .4, index * .12));
-      if (current.fast && tag.rarity === 'Ultra Legendary') $('#auto-jackpot').textContent = result.textContent;
+      if (tag.rarity !== 'Ultra Legendary') result.textContent += ' Cash it in from MY TAGS.';
+      playWinSound(tag);
     }
     render();
-    if (autoSpin && !paused.open) void startSpin();
   }
 }
 
-function updateReels() {
-  if (!spin) {
-    if (autoSpin && !busy) void startSpin();
-    return;
-  }
+function updateSpin() {
   if (spin.finishing) return;
   spin.tick++;
-  for (const [reel, deadline] of spin.deadlines.entries()) {
+  for (const [reel, deadline] of normalStops.entries()) {
     const progress = Math.min(1, spin.tick / deadline);
-    const position = spin.distances[reel] * (1 - (1 - progress) ** (spin.fast ? 1 : 3));
-    if (!spin.fast && Math.floor(position) !== Math.floor(reelPositions[reel]) && progress > .6) tone(240 + reel * 62, .04, .05);
+    const position = normalDistances[reel] * (1 - (1 - progress) ** 3);
+    if (Math.floor(position) !== Math.floor(reelPositions[reel]) && progress > .6) tone(240 + reel * 62, .04, .05);
     reelPositions[reel] = position;
     if (!reducedMotion.matches || progress === 1) renderReel(reel, position);
   }
-  const lastStop = spin.deadlines.at(-1);
+  const lastStop = normalStops.at(-1);
   if (spin.tick < lastStop) return;
   const symbols = reelPositions.map((position, reel) => reelStrips[reel][position].name);
   const tag = winningTag(symbols);
-  if (!spin.fast && tag?.rarity === 'Ultra Legendary' && spin.tick < lastStop + 36) {
+  if (tag?.rarity === 'Ultra Legendary' && spin.tick < lastStop + 36) {
     cabinet.dataset.state = 'blackout';
     result.textContent = '';
     return;
   }
   void finishSpin(spin, tag);
+}
+
+function showAutoResults() {
+  result.textContent = `${autoSpins.toLocaleString()} spins · ${autoWins.toLocaleString()} tags won`;
+}
+
+async function runAutoSpins(requested) {
+  busy = true;
+  try {
+    await withWallet(account => {
+      if (!autoSpin || paused.open || !canAutoSpin(account)) return;
+      if (account.saved.pendingTagSpin) {
+        autoSpin = false;
+        result.textContent = 'Press Resume Spin to finish your saved spin.';
+        return;
+      }
+      const count = Math.min(requested, Math.floor(coins(account) / huntingSpinPrice));
+      if (count <= 0) return;
+      const next = { ...account.saved };
+      let wins = 0;
+      let symbols;
+      let jackpot;
+      for (let index = 0; index < count; index++) {
+        symbols = drawHuntingReels();
+        const tag = winningTag(symbols);
+        if (!tag) continue;
+        awardTag(next, tag);
+        wins++;
+        if (tag.reward) jackpot = tag;
+      }
+      if (!saveWallet(account, next, count * huntingSpinPrice)) throw new Error('Auto-spin save failed');
+      const previous = autoSpins;
+      autoSpins += count;
+      autoWins += wins;
+      cabinet.dataset.state = jackpot ? jackpot.rarity : 'spin';
+      (jackpot ? [jackpot.name, jackpot.name, jackpot.name] : symbols).forEach((name, reel) => {
+        reelStrips[reel] = HuntingTagCatalog;
+        reelPositions[reel] = HuntingTagCatalog.findIndex(tag => tag.name === name);
+        renderReel(reel, reelPositions[reel]);
+      });
+      if (jackpot) {
+        $('#auto-jackpot').textContent = 'ULTRA LEGENDARY TAG UNLOCKED! TROPHY MOOSE';
+        playWinSound(jackpot);
+      }
+      if (coins(account) - count * huntingSpinPrice < huntingSpinPrice) {
+        autoSpin = false;
+        cabinet.dataset.state = jackpot?.rarity ?? 'idle';
+        showAutoResults();
+      } else if (Math.floor(previous / 10) !== Math.floor(autoSpins / 10)) showAutoResults();
+    });
+  } catch {
+    autoSpin = false;
+    cabinet.dataset.state = 'idle';
+    result.textContent = 'Auto-spin stopped. The last batch could not be saved.';
+  } finally {
+    busy = false;
+    render();
+  }
 }
 
 function toggleAutoSpin() {
@@ -323,9 +382,20 @@ function toggleAutoSpin() {
   }
   wakeAudio();
   autoSpin = !autoSpin;
-  if (autoSpin) $('#auto-jackpot').textContent = '';
+  autoCredit = 0;
+  if (autoSpin) {
+    autoSpins = 0;
+    autoWins = 0;
+    $('#auto-jackpot').textContent = '';
+    if (!spin && !busy) {
+      if (account.saved.pendingTagSpin) void startSpin();
+      else result.textContent = 'Auto-spinning at 100 spins per second…';
+    }
+  } else if (!spin) {
+    cabinet.dataset.state = 'idle';
+    showAutoResults();
+  }
   render();
-  if (autoSpin && !spin && !busy) void startSpin();
 }
 
 document.addEventListener('keydown', event => {
@@ -348,13 +418,21 @@ autoToggle.addEventListener('click', toggleAutoSpin);
 
 let previousFrame;
 let lag = 0;
-const step = 1 / 60;
+const step = 1 / updatesPerSecond;
 function frame(now) {
   lag += Math.min(.15, (now - (previousFrame ?? now)) / 1000);
   previousFrame = now;
-  while (lag >= step) {
-    if (!paused.open) updateReels();
+  while (lag >= step - 1e-9) {
+    if (!paused.open) {
+      if (spin) updateSpin();
+      else if (autoSpin) autoCredit = Math.min(autoCredit + autoSpinsPerSecond, 15 * updatesPerSecond);
+    }
     lag -= step;
+  }
+  if (autoSpin && !spin && !busy && !paused.open && autoCredit >= autoBatchSize * updatesPerSecond) {
+    const count = Math.floor(autoCredit / updatesPerSecond);
+    autoCredit -= count * updatesPerSecond;
+    void runAutoSpins(count);
   }
   requestAnimationFrame(frame);
 }
