@@ -34,14 +34,16 @@
   #shop-status { color: #ffe1a0; }
   #shop-status:not(:empty) { margin-bottom: .75rem; }
   #tag-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; }
+  .ultra { margin-top: 1.6rem; }
+  .ultra h2 { margin-bottom: .75rem; }
   .tag { padding: .85rem; display: grid; gap: .35rem; border-top: 3px solid var(--rarity, #b7c5a9); }
   .tag[data-rarity="Uncommon"] { --rarity: #91d5a5; }
   .tag[data-rarity="Rare"] { --rarity: #a6ccff; }
-  .tag[data-rarity="Epic"] { --rarity: #e0b6ff; }
-  .tag[data-rarity="Legendary"] { --rarity: #ffd579; }
+  .tag[data-rarity="Ultra Legendary"] { --rarity: #ffd579; }
   .tag-icon { font-size: 2rem; }
   .rarity { color: var(--rarity, #c8d4bc); font-size: .85rem; }
   .tag button { margin-top: .35rem; }
+  .tag a { padding: .35rem 0; }
   dialog { color: inherit; text-align: center; padding: 1.5rem; }
   dialog button { margin-top: 1rem; }
   dialog::backdrop { background: #090e0be0; }
@@ -62,7 +64,7 @@
     <section class="spin" aria-labelledby="spin-heading">
       <h2 id="spin-heading">Tag spin</h2>
       <div class="reel" aria-hidden="true"><span id="reel-icon">🎰</span></div>
-      <p id="result" role="status">Diamond Ranger has a 1% chance!</p>
+      <p id="result" role="status">Trophy Moose has a 1 in 1,000,000 chance!</p>
       <button id="spin" type="button">Free spin</button>
     </section>
     <section aria-labelledby="shop-heading">
@@ -72,6 +74,10 @@
       </div>
       <p id="shop-status" role="status"></p>
       <div id="tag-list"></div>
+      <section class="ultra" aria-labelledby="ultra-heading">
+        <h2 id="ultra-heading">Ultra Legendary Animals</h2>
+        <div id="ultra-tags"></div>
+      </section>
     </section>
   </div>
 </main>
@@ -90,7 +96,8 @@
   const reel = $('#reel-icon');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const rememberedKey = 'hunting-remembered-account';
-  let guest = { coins: 50, tags: [], equippedTag: '' };
+  let guest = readHuntingGuestTags() ?? { coins: 50, tags: [], equippedTag: '' };
+  let huntingOpen = false;
   let spinReadyAt = 0;
 
   function readSave(key) {
@@ -115,7 +122,7 @@
   }
 
   function ownedTags(saved) {
-    return HuntingTagCatalog.filter(tag => Array.isArray(saved.tags) && saved.tags.includes(tag.name)).map(tag => tag.name);
+    return HuntingKnownTags.filter(tag => Array.isArray(saved.tags) && saved.tags.includes(tag.name)).map(tag => tag.name);
   }
 
   function unlimited(saved) {
@@ -131,6 +138,7 @@
     next.coins = coins(saved) - cost;
     if (!key) {
       guest = next;
+      writeHuntingGuestTags(guest);
       return true;
     }
     next.tagShopVersion = (Number.isSafeInteger(saved.tagShopVersion) ? saved.tagShopVersion : 0) + 1;
@@ -147,6 +155,7 @@
     const account = profile();
     const { saved } = account;
     const owned = ownedTags(saved).includes(tag.name);
+    if (!owned && tag.price === undefined) return;
     if (saved.equippedTag === tag.name && owned) {
       shopStatus.textContent = updateTag(account, '') ? 'Tag removed.' : 'The change could not be saved.';
     } else if (!owned && !unlimited(saved) && coins(saved) < tag.price) {
@@ -171,27 +180,37 @@
     title.textContent = tag.name;
     const rarity = document.createElement('p');
     rarity.className = 'rarity';
-    rarity.textContent = `${tag.rarity} · ${tag.weight}% spin chance`;
+    rarity.textContent = tag.reward
+      ? `${tag.rarity} · 1 in 1,000,000 · $${tag.reward.toLocaleString('en-US')} trophy value`
+      : `${tag.rarity} · ${tag.weight / 10_000}% spin chance`;
+    const location = document.createElement('p');
+    location.textContent = tag.location;
     const button = document.createElement('button');
     button.type = 'button';
     button.addEventListener('click', () => shopAction(tag));
-    card.append(icon, title, rarity, button);
-    $('#tag-list').append(card);
-    return { tag, button };
+    const visit = document.createElement('a');
+    card.append(icon, title, rarity, location, button, visit);
+    $(tag.reward ? '#ultra-tags' : '#tag-list').append(card);
+    return { tag, button, visit };
   });
 
   function render() {
     const { key, saved } = profile();
     const tags = ownedTags(saved);
-    $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Guest shop · Use “Keep me signed in on this browser” in HUNTING to share your coins and tags.';
+    $('#profile').textContent = key ? `Playing as ${saved.nickname}` : 'Guest tags stay in this tab. Stay signed in to HUNTING to collect tags on your profile.';
     $('#balance').textContent = unlimited(saved) ? '🪙 ∞ coins' : `🪙 ${coins(saved).toLocaleString()} coins`;
-    $('#collection').textContent = `${tags.length} / ${HuntingTagCatalog.length} collected`;
-    for (const { tag, button } of cards) {
+    $('#collection').textContent = `${HuntingTagCatalog.filter(tag => tags.includes(tag.name)).length} / ${HuntingTagCatalog.length} collected`;
+    for (const { tag, button, visit } of cards) {
       const owned = tags.includes(tag.name);
       const equipped = owned && saved.equippedTag === tag.name;
+      button.disabled = !owned && tag.price === undefined;
       const label = equipped ? 'Unequip' : owned ? 'Equip' : `Buy · ${tag.price} coins`;
-      button.textContent = equipped ? 'Equipped · Unequip' : label;
-      button.setAttribute('aria-label', equipped || owned ? `${label} ${tag.name}` : `Buy ${tag.name} for ${tag.price} coins`);
+      button.textContent = button.disabled ? 'Spin only' : equipped ? 'Equipped · Unequip' : label;
+      button.setAttribute('aria-label', button.disabled ? 'Trophy Moose is spin only'
+        : owned ? `${label} ${tag.name}` : `Buy ${tag.name} for ${tag.price} coins`);
+      visit.hidden = !owned;
+      visit.href = huntingOpen ? `../hunting/?map=${tag.spot}` : '../';
+      visit.textContent = huntingOpen ? `Visit ${tag.location} ↗` : 'Unlock HUNTING in the Arcade ↗';
     }
   }
 
@@ -227,7 +246,10 @@
     }
   });
   window.addEventListener('storage', render);
-  window.addEventListener('pageshow', render);
+  window.addEventListener('pageshow', () => {
+    guest = readHuntingGuestTags() ?? guest;
+    render();
+  });
   fetch('../games.json', { cache: 'no-store' })
     .then(response => response.json())
     .then(games => {
@@ -235,13 +257,15 @@
       function refreshHuntingLink() {
         let unlocked = false;
         try { unlocked = localStorage.getItem('earlybird:hunting') === hunting?.earlyBird; } catch {}
-        if (hunting && (!hunting.comingSoon || !hunting.earlyBird || unlocked)) {
+        huntingOpen = Boolean(hunting && (!hunting.comingSoon || !hunting.earlyBird || unlocked));
+        if (huntingOpen) {
           huntingLink.href = '../hunting/';
           huntingLink.textContent = 'Play HUNTING ↗';
         } else {
           huntingLink.href = '../';
           huntingLink.textContent = 'HUNTING in the Arcade ↗';
         }
+        render();
       }
       refreshHuntingLink();
       window.addEventListener('storage', refreshHuntingLink);
