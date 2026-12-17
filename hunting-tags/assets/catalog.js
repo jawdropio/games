@@ -2,11 +2,11 @@ const huntingSpinPrice = 500;
 const huntingTagReserveMap = 'tag-reserve';
 const huntingTagReserveName = 'Tag Reserve';
 const HuntingTagCatalog = [
-  { name: 'Deer', rarity: 'Common', weight: 240_000, icon: '🦌', animal: 'Trophy Deer' },
-  { name: 'Moose', rarity: 'Uncommon', weight: 120_000, icon: '🫎', animal: 'Trophy Moose' },
-  { name: 'Elk', rarity: 'Uncommon', weight: 120_000, icon: '🦌', animal: 'Trophy Elk' },
-  { name: 'Bear', rarity: 'Uncommon', weight: 120_000, icon: '🐻', animal: 'Trophy Bear' },
-  { name: 'Mountain Lion', rarity: 'Rare', weight: 160_000, icon: '🐾', animal: 'Trophy Mountain Lion' },
+  { name: 'Deer', rarity: 'Common', weight: 99_000, icon: '🦌', animal: 'Trophy Deer' },
+  { name: 'Moose', rarity: 'Uncommon', weight: 45_000, icon: '🫎', animal: 'Trophy Moose' },
+  { name: 'Elk', rarity: 'Uncommon', weight: 45_000, icon: '🦌', animal: 'Trophy Elk' },
+  { name: 'Bear', rarity: 'Uncommon', weight: 45_000, icon: '🐻', animal: 'Trophy Bear' },
+  { name: 'Mountain Lion', rarity: 'Rare', weight: 15_000, icon: '🐾', animal: 'Trophy Mountain Lion' },
   { name: 'Trophy Moose', rarity: 'Ultra Legendary', weight: 1_000, icon: '🏆', animal: 'Ultra Legendary Trophy Moose', reward: 1_000_000 }
 ].map(tag => ({ ...tag, odds: tag.weight / 10_000 }));
 
